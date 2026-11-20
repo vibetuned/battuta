@@ -498,12 +498,19 @@ describe("when the platform is not there", () => {
     expect(f.savedFolder()).toBe(ROOT);
   });
 
-  it("a folder that is genuinely gone IS forgotten, with a message", async () => {
+  it("a folder the desktop shell will not reopen IS forgotten, with a message that says why it may be", async () => {
+    // Since phase 12 the desktop shell reopens only a folder picked in
+    // battuta: false is "gone" OR "not granted yet" — the case of every
+    // folder remembered before that record existed, which is still there.
     const f = fixture({ saved: "/scores/moved" });
     await f.host.fireStartupEvents({ coarsePointer: false });
     await flush();
     expect(f.savedFolder()).toBe("");
-    expect(f.panel().state.get().error).toContain("no longer available");
+    const error = f.panel().state.get().error ?? "";
+    expect(error).toContain("/scores/moved");
+    expect(error).toMatch(/moved or deleted/);
+    expect(error).toMatch(/choose it again/i);
+    expect(error).not.toContain("no longer available");
   });
 });
 

@@ -32,6 +32,13 @@
  *     is not replaced under the edit: it asks
  * 11. a path the shell does not hold as granted (slice 5) is not a failed
  *     save: the save-as dialog names the file, and the tab follows
+ * 12. a restored tab whose path the shell does not hold as granted — every
+ *     tab of a session 1.3.0 stored, until its file or folder is opened
+ *     again — cannot be checked against its file: it is said, not passed
+ *     over in silence, and the tab is neither replaced nor asked about
+ *
+ * The stand-in refuses an ungranted path in `file_mtime`, `read_score` and
+ * `save_score` alike, as the desktop shell does.
  *
  * Run from the repo root:  node spikes/verify-save.mjs
  */
@@ -90,6 +97,9 @@ async function installation({ launchWith = [P, score()], saveDelay = 0 } = {}) {
       shell.launch = null;
       return r;
     }
+    // The desktop shell answers only for a granted path (slice 5): the three file commands alike.
+    const NOT_GRANTED = { __reject: `not granted: ${args?.path} was not opened, saved or picked in battuta` };
+    if (shell.ungranted && (cmd === "file_mtime" || cmd === "read_score")) return NOT_GRANTED;
     if (cmd === "file_mtime") {
       if (shell.slowMtime) await new Promise((r) => setTimeout(r, shell.slowMtime));
       return disk.get(args.path)?.mtime ?? null;
@@ -98,7 +108,7 @@ async function installation({ launchWith = [P, score()], saveDelay = 0 } = {}) {
       const f = disk.get(args.path);
       return f ? f.text : { __reject: "No such file or directory" };
     }
-    if (cmd === "save_score" && shell.ungranted) return { __reject: `not granted: ${args.path} was not opened, saved or picked in battuta` };
+    if (cmd === "save_score" && shell.ungranted) return NOT_GRANTED;
     if (cmd === "save_score_as") {
       const path = "/disk/named-again.mei";
       disk.set(path, { text: args.contents, mtime: 1 });
@@ -351,6 +361,21 @@ try {
     const s = await a.stored();
     check("11. a save the shell refuses as not granted goes to the save-as dialog", calls.includes("save_score_as") && a.shell.savedAs.length === 1 && a.disk.get("/disk/named-again.mei")?.text.includes(MINE), calls.join(","));
     check("11. …and the tab follows the file named there, saved", s?.docs?.[0]?.path === "/disk/named-again.mei" && s.docs[0].dirty === false, JSON.stringify(s?.docs?.map((d) => [d.path, d.dirty])));
+    await a.close();
+  }
+
+  // --- 12. a restored tab whose path is not granted ---
+  {
+    const a = await installation();
+    await a.launch();
+    await a.page.waitForTimeout(1500);
+    a.external(); // the file changed while battuta was closed…
+    a.shell.ungranted = true; // …and the shell will not look at it
+    await a.relaunch();
+    const text = await a.text();
+    check("12. a restored tab the shell will not check against its file: it is said", /could not check/i.test(text) && text.includes("a.mei"), text.slice(0, 300));
+    check("12. …and the tab is kept as it was, not replaced", (await a.doc()).includes('pname="d"') && !(await a.doc()).includes(EXTERNAL));
+    check("12. …without a question", a.shell.asked.length === 0 && !a.shell.calls.includes("read_score"), a.shell.calls.join(","));
     await a.close();
   }
 } catch (e) {

@@ -132,6 +132,14 @@ the end of the phase tried it in both tablets' WebViews; it is every
 platform's since. The record starts empty, so
 the first launch after this version asks once for the folder view's
 folder and for each restored tab's file at its first save.
+**Decided (the user, 2026-11-20, after the phase's review).** The record
+stays the desktop's, for the moment: managing folders on a tablet is hard
+enough already. So on Android `read_score` (new in slice 4), `save_score`
+and `file_mtime` take any document-tree path without the picked-tree check
+the workspace commands make, and `capabilities/mobile.json` keeps the fs
+plugin's file reads and writes, which open a `file://` or `content://` URL
+with no scope — the system's own permissions are the limit there, and the
+policy, now every platform's, keeps a score's markup from running.
 **Gates.** A test that renders a score carrying foreign markup and finds
 none of it live in the output; Rust tests that the file commands refuse a
 path never granted.
@@ -216,6 +224,90 @@ after changing the document.
 changes written inline in a layer; a context change at measure 1 behind a
 leading `scoreDef`. They are about files from other tools, which is where
 that phase begins.
+
+### Slice 9 — The upgrade path (the user, 2026-11-20: "ok with your view")
+
+Found by a second review of the phase before its release: two things every
+desktop user meets on the first launch after this version, the shell's
+record of grants starting empty.
+
+- A restored tab whose path is not granted — every tab of a session 1.3.0
+  stored, until its file or folder is opened in battuta again — was not
+  checked against its file at restore, and nothing said so: `file_mtime`
+  is refused, and the refusal was taken for "the shell cannot say". At
+  every launch, until the tab was saved through the dialog, it could show
+  an old version of its file without a word (the review's first finding,
+  for those tabs).
+- The folder view said its folder "is no longer available" when the shell
+  would not reopen it — a folder that is still there, not granted yet.
+
+**As built (2026-11-20).** Each is a message, nothing more. The restore
+names the tabs it could not check and says what does: close the tab and
+open the file again — the one way the tab gets both the file as it is and
+the time a later save compares against (a grant alone, its folder picked
+or the file opened again while the tab is open, would let it save over the
+file without the changed-on-disk question). The folder view's desktop
+message says the folder was moved or deleted, or needs picking once more,
+and names it; the tablets' notice is unchanged, the grants being the
+desktop's. Not built: the restore check run again when a grant arrives,
+`workspace_open_folder` telling "gone" from "not granted" (what it returns
+is the API's), or the picker opening at the old folder (`pickFolder` takes
+no starting folder).
+**Gates.** `verify-save.mjs` case 12, written first and seen to fail — the
+stand-in now refuses an ungranted path in `file_mtime` and `read_score`
+too, as the shell does; the folder view's test of a folder the desktop
+shell will not reopen.
+
+### Before the store builds (the user, 2026-11-20)
+
+On the iPad, a new score in a picked iCloud Drive folder saved twice: the
+write that replaces it runs inside a security-scoped folder there, and
+falls back to writing in place without a word — the file's creation time
+tells which ran. With it, the tablet pass's untried checks under the
+policy: the pen, the PDF reference, the pitch reference and the share
+sheet, on both tablets.
+
+### Held from the phase's second review (2026-11-20)
+
+The second review read the first one's three reports against the phase and
+found these in no slice and no deferral. All are older than 1.3.0; none
+was made by this phase.
+
+- **Windows.** A rename or a new file named `C:x.mei` lands outside its
+  folder, and `a.mei:x` writes a hidden stream: `valid_name` accepts `:`.
+- **Robustness on reading.** `dots="x"` overflows the stack and
+  `<tuplet num="0">` throws "zero denominator" in `layerDuration`; the
+  page view stays on "laying out pages…" when Verovio throws
+  (`renderPages` has no catch), and the restored session brings that
+  score back at each launch; a clef displacement given alone
+  (`clef.dis` without a shape) is ignored; `<?foo?>` is saved as
+  `<?foo ?>`.
+- **Drawing.** An ottava's bracket is missing from every tile after its
+  first measure: `octave` is not among the spanning elements a tile
+  carries over.
+- **Saving.** Nothing asks before quitting with unsaved tabs: they live in
+  the stored session alone. Android's fallback write mode (`"w"`, where a
+  provider has no truncate) can leave the old file's tail after a shorter
+  save. "A file is open once" compares paths as text: besides Windows'
+  forms, `/tmp` against `/private/tmp` or a folder reached through a link
+  opens a second tab (the changed-on-disk question still stands between
+  them). In the browser build a save marks the tab clean even when the
+  download is cancelled, and every browser tab of battuta writes the same
+  stored session.
+- **The shell's surface.** No app manifest, so the page may call every
+  command; `core:default` untrimmed, so the page may emit the shell's own
+  events (MIDI, stylus, folder changes). The policy keeps a score's markup
+  from running, which both assume.
+- **The tablets' native code.** A second folder pick before the first
+  answers leaves the first unanswered (iOS); a non-finite stroke
+  coordinate traps the rasteriser (iOS); shared temporary files are never
+  deleted, and Android's persisted folder permissions never released.
+- **The gates and the code.** No check in CI for Swift, Kotlin, lint or the
+  50 ms budget; no React error boundary in the editor.
+- **The repository.** Two `tsconfig.tsbuildinfo` files and a root
+  `test.mei` are tracked; the v0.0.3 release is still a draft; the `pages`
+  workflow fails on every release tag (the environment admits `main`
+  only), the site deploying from `main` anyway.
 
 ## Phase 11 — The stylus (decided 2026-10-29 and 2026-11-01)
 

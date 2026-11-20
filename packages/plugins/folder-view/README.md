@@ -54,7 +54,7 @@ shortcut editor.
 
 | Key | Where | Meaning |
 | --- | --- | --- |
-| `folder` | settings | The folder you opened, as a full path. It is re-opened at startup — and that is what brings the panel back, so closing the panel is for this session only. |
+| `folder` | settings | The folder you opened, as a full path. It is re-opened at startup — and that is what brings the panel back, so closing the panel is for this session only. In the desktop app the shell re-opens only a folder picked in battuta, so a folder remembered before that record existed is picked once more: the panel says the folder could not be reopened, and choosing it again keeps it. |
 | — | storage | nothing |
 
 ## What it does not do

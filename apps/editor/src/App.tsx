@@ -827,6 +827,8 @@ export default function App() {
     async (tabs: { id: number; stored: StoredDoc }[]) => {
       const invoke = tauriInvoke();
       if (!invoke) return;
+      /** Tabs the shell would not look at: their paths were not granted (slice 5). */
+      const unchecked: string[] = [];
       for (const { id, stored } of tabs) {
         const path = stored.path;
         if (!path) continue;
@@ -834,7 +836,11 @@ export default function App() {
         try {
           const m = await invoke("file_mtime", { path });
           onDisk = typeof m === "number" ? m : null;
-        } catch {
+        } catch (e) {
+          // Not granted: every tab of a session 1.3.0 stored, until its file
+          // or folder is opened in battuta again. It cannot be checked, and
+          // that is said rather than passed over (phase 12, the upgrade path).
+          if (String(e instanceof Error ? e.message : e).includes("not granted")) unchecked.push(path);
           continue; // the shell cannot say: as before
         }
         // The tab as it is NOW, not as it was stored: the shell answers late
@@ -878,6 +884,16 @@ export default function App() {
         } catch (e) {
           setNotice(`could not read ${shownPath(path)}: ${e instanceof Error ? e.message : e}`);
         }
+      }
+      // Only closing the tab and opening the file again gives it the file as
+      // it is AND the time a later save compares against: a grant alone (its
+      // folder picked, the file opened again while the tab is open) would let
+      // the tab save over the file without the changed-on-disk question.
+      if (unchecked.length > 0) {
+        const one = unchecked.length === 1;
+        setNotice(
+          `could not check ${unchecked.map(shownPath).join(", ")} against ${one ? "its file" : "their files"} on disk — battuta reads unasked only the files and folders opened in it. If ${one ? "the file" : "one"} may have changed, close the tab and open the file again.`,
+        );
       }
     },
     [replaceDocSession],

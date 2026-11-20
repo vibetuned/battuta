@@ -111,7 +111,10 @@ manager, and any folder you picked in the [folder view](../folder-view/) —
 with everything inside it, however deep. It remembers them between sessions.
 A score held at any other path gets the save-as dialog once, and is
 remembered from then on. (After updating from 1.3.0 this happens once for the
-scores and the folder you already had open.)
+scores and the folder you already had open: the folder view asks for its folder
+again, and as it starts battuta names the restored tabs it could not check
+against their files, until their file or folder is opened in battuta again. If
+a file may have changed meanwhile, close its tab and open the file again.)
 
 A save never leaves a half-written score: battuta writes the new file beside the
 old one and swaps them, so a crash or a full disk in the middle leaves the score

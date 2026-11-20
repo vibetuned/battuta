@@ -252,7 +252,10 @@ export default definePlugin({
             ctx.notice(`The folder "${baseOf(saved)}" is no longer available — back to battuta's folder.`);
             return adopt(home);
           }
-          patch({ error: `The folder "${baseOf(saved)}" is no longer available. Choose another one.` });
+          // The desktop shell reopens only a folder picked in battuta (phase
+          // 12): false is "gone" or "not granted yet" — every folder
+          // remembered before that record existed, still where it was.
+          patch({ error: `battuta could not reopen the folder ${saved}: it was moved or deleted, or it needs to be picked once more. Choose it again, or another one.` });
           return undefined;
         });
       })

@@ -14,7 +14,8 @@ below, and changes since the last tag gather under *Unreleased*.
 Phase 12 — hardening ([PLANNING.md](PLANNING.md)): no feature; what a
 review of 1.3.0 found on 2026-11-20, slice by slice, each with the test
 that would have caught it. No version has moved and `@battuta/api` is
-untouched.
+untouched; one plugin changed, the folder view (slice 9), whose version
+moves with the release.
 
 - **Slice 1: the corpus in the repository, the properties in CI
   (2026-11-20).** The four sample-encodings scores the tests read are
@@ -99,8 +100,8 @@ untouched.
   1.3.0 stored has no time and is trusted once, as before. The tab is
   judged as it is when the shell answers, not as it was stored: one edited
   meanwhile asks. That a tab with nothing unsaved reloads WITHOUT a
-  question is this session's reading of "at restore", for the user to
-  confirm. The shell answers a new command for it, `read_score` (the text
+  question is this session's reading of "at restore", which the user
+  confirmed the same day. The shell answers a new command for it, `read_score` (the text
   at a tab's path — given any path it reads it, as `save_score` writes and
   `file_mtime` looks: slice 5 holds the three to what the user granted). (2)
   A save writes beside the file and renames over it (`write_replacing`,
@@ -188,7 +189,8 @@ untouched.
   styles inline as before (Verovio's and React's). It is one text in
   `tauri.macos.conf.json`, `tauri.linux.conf.json` and
   `tauri.windows.conf.json` (`shell-config.test.ts` holds them to one), so
-  the tablets keep the shared file's `csp: null` until it is tried there;
+  the tablets keep the shared file's `csp: null` until it is tried there
+  (the tablet pass, below, tried it and adopted it);
   `devCsp` is the dev server's. A debug shell logs what the policy blocks
   (`csp: …`), and the smoke gained probe9: the policy is in force, and
   blocked nothing of what the smoke drives (tiles, the page view and
@@ -246,7 +248,8 @@ untouched.
   not a development log. `test.yml` now runs, after the build,
   `verify-save.mjs`, `verify-render.mjs` and `verify-overlays.mjs` in
   headless Chromium, and a second job, `shell`, runs `cargo test --lib`
-  (13 tests) on Ubuntu — written here and not yet run on GitHub.
+  (13 tests) on Ubuntu — both ran green on GitHub on the phase's push
+  (every browser check printing its lines, nothing skipped).
   `verify-overlays.mjs` had failed on the committed code since 1.3.0, by
   two checks that were stale and not a fault of the editor: "disposing
   removes every layer" counted every layer on the page, and the Add measure
@@ -257,8 +260,8 @@ untouched.
   machine's path unless `BATTUTA_ROOT` said otherwise: they find it from
   where they are. `.gitignore` names
   `apps/editor/src-tauri/gen/schemas/acl-manifests.json`, which every build
-  of the shell rewrites with what that build contains (`git rm --cached`
-  it once: left to the user, with the commit). The README is a welcome —
+  of the shell rewrites with what that build contains (untracked with the
+  phase's commit). The README is a welcome —
   what battuta is, where to get it on each platform, what it does, how to
   run it from source, what is where — and what it held for builders moved
   to a new `BUILDING.md` with a section on the tests, its stale parts
@@ -305,6 +308,42 @@ untouched.
   writing in place where no file can be made beside it); on both, the
   pen, the PDF reference, the pitch reference and the share sheet under
   the policy; a restored tab whose file changed while battuta was closed.
+- **The phase's second review (2026-11-20).** Before the release, the
+  first review's three reports were read again against the phase, finding
+  by finding. CI on the phase's push ran every new check; the release
+  profile compiles for macOS, iOS and Android (Windows cannot be compiled
+  on a Mac — its first compile is the tag's build); the policy was read
+  against what the parts never run under it load, and blocks none of it;
+  slice 6's whitespace breaks no code that reads children by position;
+  `@battuta/api` and the plugins had not changed. What it found in no
+  slice and no deferral is written down in PLANNING.md (*Held from the
+  phase's second review*): all of it older than 1.3.0. The user's
+  decisions: the record of grants stays the desktop's for the moment —
+  managing folders on a tablet is hard enough already — with what that
+  leaves on Android written down in slice 5; the upgrade path is closed
+  as slice 9; and before the store builds, a score in a picked iCloud
+  folder is saved twice on the iPad, with the tablet pass's untried
+  checks.
+- **Slice 9: the upgrade path (2026-11-20).** The shell's record of
+  grants starts empty, so on the first launch after this version every
+  restored tab's path and the folder view's folder are not granted. A
+  restored tab's refused `file_mtime` was taken for "the shell cannot
+  say": the tab was not checked against its file, at that launch or any
+  later one until it was saved through the dialog, and could show an old
+  version of the file without a word. The restore now names the tabs it
+  could not check and says what does — close the tab and open the file
+  again: a grant alone, the folder picked or the file opened while the tab
+  is open, would let the tab save over the file without the
+  changed-on-disk question, its time never having been read. The folder
+  view said its folder "is no longer available" when the desktop shell
+  would not reopen it; it says now that the folder was moved or deleted,
+  or needs picking once more, and names it (its README too; the tablets'
+  notice is unchanged). Each is a message only. Gates: `verify-save.mjs`
+  case 12, seen to fail first — its stand-in refuses an ungranted path in
+  `file_mtime` and `read_score` too now, as the shell does, and case 11
+  holds under it — 25 checks; the folder view's test of a folder the
+  shell will not reopen, seen to fail first. The whole `test.yml`
+  sequence and `cargo test` pass.
 
 ## 1.3.0 — 2026-11-12 (Phase 11 — The stylus)
 
