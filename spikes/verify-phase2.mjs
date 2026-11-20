@@ -15,7 +15,7 @@ import { openFixture, setPerf } from "./lib/e2e.mjs";
 // Portable defaults: BATTUTA_ROOT points at the checkout, CHROME at a
 // browser binary ("bundled" = Playwright's own Chromium), SCRATCH at a
 // writable folder for artefacts. The originals were one machine's paths.
-const ROOT = process.env.BATTUTA_ROOT ?? "/home/flux/projects/battuta";
+const ROOT = process.env.BATTUTA_ROOT ?? new URL("..", import.meta.url).pathname.replace(/\/$/, "");
 const CHROME = process.env.CHROME ?? "/usr/bin/google-chrome";
 
 const scratch = process.env.SCRATCH ?? "/tmp/claude-1000/-home-flux-projects-battuta/6232b880-dd50-4f19-a593-9bf21de90cbb/scratchpad";

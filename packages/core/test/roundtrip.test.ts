@@ -55,7 +55,7 @@ describe("corpus round-trip", () => {
     const p2 = parseDocument(out1);
     const out2 = serializeDocument(p2.root, p2.prologue);
     expect(out2).toBe(out1); // fixpoint
-    expect(JSON.stringify(p2.root)).toBe(JSON.stringify(p1.root)); // no content lost
+    expect(JSON.stringify(p2.root)).toBe(JSON.stringify(p1.root)); // a second reading is the first — NOT "no content lost": what the first reading drops is missing from both (source-fidelity.test.ts compares with the source)
   });
 
   it.each(corpus)("%s: ids are stable across save/load", (name) => {

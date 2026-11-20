@@ -7,22 +7,13 @@
  * the case that showed the bug: make something, edit what was made, undo
  * both, redo both.
  *
- * The session parses with the browser's DOMParser; here @xmldom/xmldom
- * stands in for it (the core's own tests parse with it too).
+ * The session parses with the browser's DOMParser; ./domParser stands in.
  */
 import { describe, it, expect, beforeAll } from "vitest";
-import { DOMParser as XmlDomParser } from "@xmldom/xmldom";
 import { DocumentSession } from "../src/session";
+import { installDomParser } from "./domParser";
 
-beforeAll(() => {
-  (globalThis as unknown as { DOMParser: unknown }).DOMParser = class {
-    parseFromString(xml: string, type: string): unknown {
-      const doc = new XmlDomParser().parseFromString(xml, type) as unknown as Record<string, unknown>;
-      doc["querySelector"] = () => null; // the session asks for <parsererror>; xmldom throws instead
-      return doc;
-    }
-  };
-});
+beforeAll(installDomParser);
 
 const XML = `<?xml version="1.0" encoding="UTF-8"?>
 <mei xmlns="http://www.music-encoding.org/ns/mei" meiversion="5.0"><music><body><mdiv><score>

@@ -144,6 +144,13 @@ One compatibility adjustment: comments sitting *before* the root element are mov
 just inside `<mei>`, because Verovio rejects a document with them outside.
 Processing instructions such as `<?xml-model?>` are left where they are.
 
+Text keeps its spaces: the space between two inline elements, as in
+`Sonata <rend>in</rend> <rend>C</rend>`, is part of the text and is written back,
+while the indentation between elements is battuta's own. A file that spells MEI with a prefix
+(`<mei:mei>`) is saved in the usual unprefixed spelling, with the same meaning.
+Characters XML cannot hold — a stray control character in a pasted title — are
+left out of the file: with one in it, no program could open the score again.
+
 ### Sounding accidentals
 
 MEI keeps two accidentals on a note: `@accid`, the one printed, and `@accid.ges`,

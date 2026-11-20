@@ -209,6 +209,68 @@ untouched.
   fails on the committed code too ("disposing removes every layer"), and
   the older e2e scripts default to another machine's path
   (`BATTUTA_ROOT`).
+- **Slice 6: the loader keeps what it reads (2026-11-20; built at the
+  user's word, described in PLANNING.md after).** The round-trip sweep
+  compared a saved file with a second parse of ITSELF, so what the first
+  parse dropped was missing from both sides. Compared with its SOURCE —
+  each read by a parser that is not the core's (`source-fidelity.test.ts`)
+  — three of the four corpus scores had lost something: in their headers,
+  `Kennedyallee 40 Bonn Germany` came back as `Kennedyallee 40BonnGermany`.
+  `fromDom` dropped every text node that was only whitespace. It now keeps
+  one as text when it is under `xml:space="preserve"`, when its parent or
+  an element above it has text of its own, or when it has no line break (a
+  space between two inline elements: `<rend>in</rend> <rend>C</rend>` was
+  saved as "inC"); whitespace with a line break between elements is still
+  indentation; and in the music's own structure none is ever text, since
+  the commands address children by position. A no-break space is text (it
+  went with `String.prototype.trim`). A file that writes MEI with a prefix
+  (`<mei:mei xmlns:mei="…">`) was saved as `<mei>` in no namespace — not an
+  MEI file any more: it is saved with MEI as the default namespace, an
+  element of another namespace keeping its prefix. Characters XML cannot
+  carry are not written (a title pasted from a PDF could hold one; the
+  saved file then opened nowhere, and took the stored session with it
+  before slice 4); a carriage return, and in an attribute a line feed and
+  a tab, are written as references instead of being read back as
+  something else. The escaping tests a string once and returns it when it
+  holds nothing of interest — most ids and numbers — where it ran four
+  replacements. `ensureIds` no longer counts a comment or a processing
+  instruction. Gates: the sweep of the five corpus scores against
+  their sources and a case per rule (21 tests), three through the session,
+  the properties at 1,500 runs, and the browser scripts (`verify-app`,
+  `phase4`, `phase5`, `formats`, `lyrics`, `save`, `render`). Checked in
+  Chromium on the way: a byte-order mark at the start of a file parses.
+- **Slice 7: the gates CI did not have, and the documents (2026-11-20).**
+  The user's decisions: the two new browser checks into CI; the overlays
+  check fixed, the overlays needing a verification of some kind; the
+  generated schema file untracked; the README restructured as a welcome,
+  not a development log. `test.yml` now runs, after the build,
+  `verify-save.mjs`, `verify-render.mjs` and `verify-overlays.mjs` in
+  headless Chromium, and a second job, `shell`, runs `cargo test --lib`
+  (13 tests) on Ubuntu — written here and not yet run on GitHub.
+  `verify-overlays.mjs` had failed on the committed code since 1.3.0, by
+  two checks that were stale and not a fault of the editor: "disposing
+  removes every layer" counted every layer on the page, and the Add measure
+  plugin draws one of its own since 1.3.0 — it now counts the rehearsal
+  plugin's and asserts the other's stays; "the caret lands on the note
+  clicked" read the caret before it had moved — it waits for the move. The
+  twelve older `verify-*.mjs` scripts found the repository at another
+  machine's path unless `BATTUTA_ROOT` said otherwise: they find it from
+  where they are. `.gitignore` names
+  `apps/editor/src-tauri/gen/schemas/acl-manifests.json`, which every build
+  of the shell rewrites with what that build contains (`git rm --cached`
+  it once: left to the user, with the commit). The README is a welcome —
+  what battuta is, where to get it on each platform, what it does, how to
+  run it from source, what is where — and what it held for builders moved
+  to a new `BUILDING.md` with a section on the tests, its stale parts
+  corrected on the way (the layout without the api and the plugins,
+  "Tauri shell later", a packaging section dated 0.0.1, an icon-cache
+  block twice, unsigned-build advice beside a notarized release). The
+  README and the guide's policy page now say that the store apps are
+  published from the maintainer's machine — "nothing that ships is built
+  on a developer's machine" was true of the desktop bundles only — and
+  that the Windows installer is unsigned (the user, the same day), verified
+  by the SHA-256 GitHub shows beside each release file. DESIGN.md's record of the phase waits for its close, after the
+  tablet pass.
 
 ## 1.3.0 — 2026-11-12 (Phase 11 — The stylus)
 

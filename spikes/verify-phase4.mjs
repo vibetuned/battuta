@@ -15,7 +15,7 @@ import { menuClick, setLayout } from "./lib/e2e.mjs";
 // Portable defaults: BATTUTA_ROOT points at the checkout, CHROME at a
 // browser binary ("bundled" = Playwright's own Chromium), SCRATCH at a
 // writable folder for artefacts. The originals were one machine's paths.
-const ROOT = process.env.BATTUTA_ROOT ?? "/home/flux/projects/battuta";
+const ROOT = process.env.BATTUTA_ROOT ?? new URL("..", import.meta.url).pathname.replace(/\/$/, "");
 const CHROME = process.env.CHROME ?? "/usr/bin/google-chrome";
 import { readFileSync } from "node:fs";
 import { DOMParser } from "@xmldom/xmldom";

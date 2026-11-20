@@ -15,6 +15,10 @@ dist/
 spikes/out/
 spikes/native-bench/bench
 apps/editor/src-tauri/target
+# rewritten by every build of the shell with what THAT build contains (a
+# desktop build drops the tablets' plugin from it): generated, not tracked
+# (phase 12). Once: git rm --cached apps/editor/src-tauri/gen/schemas/acl-manifests.json
+apps/editor/src-tauri/gen/schemas/acl-manifests.json
 # made by apps/editor/scripts/store-screenshots.mjs (npm run store:screenshots), for the stores
 apps/editor/store/screenshots/
 *.log

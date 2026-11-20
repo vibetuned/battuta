@@ -29,7 +29,7 @@ import { DOMParser } from "@xmldom/xmldom";
 import { fromDom, findAll } from "../packages/core/dist/index.js";
 import { clickFirstNote, menuClick } from "./lib/e2e.mjs";
 
-const ROOT = process.env.BATTUTA_ROOT ?? "/home/flux/projects/battuta";
+const ROOT = process.env.BATTUTA_ROOT ?? new URL("..", import.meta.url).pathname.replace(/\/$/, "");
 const CHROME = process.env.CHROME ?? "/usr/bin/google-chrome";
 const SCRATCH = process.env.SCRATCH ?? "/tmp/battuta-e2e";
 mkdirSync(SCRATCH, { recursive: true });

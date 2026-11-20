@@ -1,9 +1,16 @@
-# Unit tests on every push and PR: the core command/engine suite, the
-# editor's suites (incl. the virtual-keyboard guard: every keymap action
-# must be reachable from the on-screen panel), the @battuta/api surface
-# snapshot (a public type change without a version bump fails here), and
-# the host bundle budget (the initial chunk under apps/editor/budget.json,
-# no plugin chunk reachable statically).
+# Unit tests on every push and PR: the core command/engine suite — with
+# the committed corpus, the properties and the saved-file-against-its-source
+# sweep — the editor's suites (incl. the virtual-keyboard guard: every
+# keymap action must be reachable from the on-screen panel), the
+# @battuta/api surface snapshot (a public type change without a version
+# bump fails here), and the host bundle budget (the initial chunk under
+# apps/editor/budget.json, no plugin chunk reachable statically).
+#
+# Since phase 12, also: three browser checks driven with Playwright — saving
+# does not lose work (the built editor, the shell's file commands an
+# in-memory stand-in), the engraving's allow-list, and the overlays point —
+# and, in a job of its own, the shell's Rust tests. The shell smoke
+# (spikes/verify-tauri.sh) needs a display and is run by hand.
 name: test
 
 on:
@@ -31,3 +38,39 @@ jobs:
       # Bundle budget: build for real, then measure the initial chunk.
       - run: npm run build -w @battuta/editor
       - run: npm run budget -w @battuta/editor
+      # Browser checks (headless Chromium, the one Playwright installs).
+      - run: npx playwright install --with-deps chromium
+      - name: saving does not lose work (the built editor)
+        run: node spikes/verify-save.mjs
+        env:
+          CHROME: bundled
+      - name: the engraving's allow-list
+        run: node spikes/verify-render.mjs
+        env:
+          CHROME: bundled
+      - name: the overlays point
+        run: node spikes/verify-overlays.mjs
+        env:
+          CHROME: bundled
+
+  # The shell's own tests (the write that replaces a file, the record of
+  # what the user granted, the workspace's refusals). Tauri reads
+  # ../dist while compiling, so the editor is built first.
+  shell:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@stable
+      - name: linux system deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev \
+            libasound2-dev librsvg2-dev build-essential curl wget file \
+            libssl-dev
+      - run: npm ci
+      - run: npm run build -w @battuta/editor
+      - run: cargo test --lib
+        working-directory: apps/editor/src-tauri

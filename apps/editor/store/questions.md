@@ -2,7 +2,7 @@
 
 > The forms App Store Connect and the Google Play Console ask to fill in,
 > answered from what the app does. The listing texts are in
-> [listing.md](listing.md); building in the README's *Tablets and phones*
+> [listing.md](listing.md); building in [BUILDING.md](../../../BUILDING.md)'s *Tablets and phones*
 > section. The stores reword their forms from time to time: answer a question
 > asked differently from the same facts.
 

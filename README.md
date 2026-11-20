@@ -1,344 +1,125 @@
+<p align="center"><img src="icons/battuta-white.svg" alt="battuta" width="96"></p>
+
 # battuta
 
-A local-first MEI score editor that treats notation the way a text editor
-treats text: the MEI document is the single source of truth, everything on
-screen is a projection of it, and every edit is a reversible command against
-it. Verovio does all notation rendering — battuta never draws notation.
+A score editor for [MEI](https://music-encoding.org/) that treats notation
+the way a text editor treats text: you move a caret through the music,
+select, copy and paste measures, and every edit can be undone. Your scores
+are plain MEI files on your own device — no account, no cloud, nothing sent
+anywhere. [Verovio](https://www.verovio.org/) engraves everything you see.
 
-- [docs/](docs/) — **the user guide**: every feature explained, with notation
-  figures engraved by Verovio and a keyboard reference generated from the
-  editor's own keymap (`npm run docs`)
-- [DESIGN.md](DESIGN.md) — architecture and editing model
-- [PLANNING.md](PLANNING.md) — phased plan with exit criteria (remaining phases)
-- [CHANGELOG.md](CHANGELOG.md) — the full phase-by-phase record of what landed
-- [BENCHMARKS.md](BENCHMARKS.md) — Phase 0 spike results and the render-runner decision
+It is free software, made by Vibetuned, a nonprofit for music and arts
+education.
 
-## Status
+**[The guide](https://battuta.vibetuned.com/)** explains every feature ·
+**[Try it in your browser](https://battuta.vibetuned.com/editor/)** without
+installing anything
 
-**1.3.0 released (2026-11-12): the stylus.** On an iPad or an Android
-tablet the Apple Pencil and the S Pen write on the score: notes with a
-cross at the tip that unfolds into rulers of lengths and pitches, symbols
-written by hand and read in the app by granita — battuta's own glyph
-classifier, which learns from the readings you confirm, on the device —
-and slurs and ties drawn from note to note. Since 1.2.0 too: the score
-growing at its end as you write, with a **+** measure to tap, the PDF
-reference turning a page, and screencast keys. iPhone and iPad need iOS /
-iPadOS 18. The application, core and docs carry 1.3.0; `@battuta/api`
-(1.3.12) and the plugins keep their own numbers.
+## Get battuta
 
-**1.2.0 (2026-10-29): battuta on iPhone, iPad and Android.** The
-same shell builds for tablets and phones — files in battuta's own folder or
-any folder picked, a share sheet, MIDI by USB and Bluetooth, an on-screen
-keyboard made for touch, every notice in the about box — with the App Store
-and Google Play listings ready ([`apps/editor/store/`](apps/editor/store/)).
-Since 1.0.0 too: the PDF reference (the start of the facsimile), the folder
-view writing files, sounding accidentals written into the file
-(`@accid.ges`), MIDI spelled by the key, ties between chords and tenuto.
+| | |
+| --- | --- |
+| **macOS** | `brew install --cask vibetuned/tap/battuta`, or the `.dmg` from the [releases](https://github.com/vibetuned/battuta/releases) (Apple Silicon and Intel) |
+| **Linux** | the apt repository below, or the `.deb` / `.AppImage` from the [releases](https://github.com/vibetuned/battuta/releases) |
+| **Windows** | the installer (`…_x64-setup.exe`) from the [releases](https://github.com/vibetuned/battuta/releases) |
+| **iPhone, iPad** | [App Store](https://apps.apple.com/us/app/battuta-score-editor/id6828373781) (iOS / iPadOS 18 or later) |
+| **Android** | [Google Play](https://play.google.com/store/apps/details?id=com.vibetuned.battuta) |
+| **Any browser** | [battuta.vibetuned.com/editor](https://battuta.vibetuned.com/editor/) |
 
-**1.0.0 (2026-09-18)** was the first stable version. The editor is a
-**host**: tiles, caret, selection, reversible commands with byte-identical
-undo, note entry, copy/paste with the duration validator, context editing,
-the keymap and the score on disk — and around it, nine plugins on declared
-extension points, loaded only when something they declared happens: the
-reflection cycle, the on-screen keyboard, the lyrics and harmony lanes,
-playback (a sampled piano or your MIDI devices, and the playback-MIDI
-export), the format converters (every format Verovio reads and writes), a
-folder view with live file watching (desktop), the pitch reference — a
-recording's pitch traced over the score, with a playhead that follows the
-caret and plays the take or the written notes — and, since 1.2.0, the PDF
-reference. Every plugin ships a README (how to use it) and a BUILDING (how
-it was built). Packaged for Linux (deb + AppImage, apt repository), macOS
-(signed and notarized universal dmg, Homebrew cask) and Windows (NSIS
-installer, winget).
-
-Phases 0–11 are done — Phase 11's store uploads follow the 1.3.0 tag; the
-full record, phase by phase, lives in
-[CHANGELOG.md](CHANGELOG.md). Next: the second overlay plugins — the
-piano-roll reference layer and OMR correction — planned against API
-surface only in [PLANNING.md](PLANNING.md).
-
-## Layout
-
-```
-packages/core/   @battuta/core — document tree, context resolver, commands.
-                 Pure logic; no DOM (enforced: tsconfig lib=[ES2022], types=[]).
-apps/editor/     Vite + React shell. Verovio in a worker, tile flow layout,
-                 id-based hit-testing. Runs in any browser; Tauri shell later.
-spikes/          Phase 0 spikes + runner benchmarks. Throwaway by design.
-fixtures/        The committed hand-made e2e fixture plus the MEI corpus
-                 (music-encoding/sample-encodings), fetched on demand:
-                 sh spikes/fetch-fixtures.sh — see fixtures/README.md.
-docs/            Astro Starlight user guide. Standalone install; figures are
-                 generated by Verovio, icons by cairo, keymap from keymap.ts.
-```
-
-## Quickstart
+On Debian and Ubuntu, the apt repository keeps battuta updated with the
+system:
 
 ```sh
+sudo curl -fsSL https://battuta.vibetuned.com/apt/battuta.asc -o /etc/apt/keyrings/battuta.asc
+echo "deb [signed-by=/etc/apt/keyrings/battuta.asc] https://battuta.vibetuned.com/apt stable main" | sudo tee /etc/apt/sources.list.d/battuta.list
+sudo apt update && sudo apt install battuta
+```
+
+The Windows installer is not signed, so SmartScreen warns the first time:
+*More info* → *Run anyway*. More on each platform, and what to do when
+something does not start, in the guide's
+[install page](https://battuta.vibetuned.com/install/).
+
+## What it does
+
+- **Write and edit with the keyboard** — a caret that moves through events,
+  voices and staves; note entry by letter or from a MIDI keyboard; durations,
+  accidentals, ties, slurs, articulations, dynamics, ornaments, fingerings,
+  tuplets, repeats and voltas, each one key away.
+- **Arrange by the measure** — select a block of measures and staves, copy
+  it, paste it into another staff or another score; insert, duplicate and
+  delete measures; add staves and voices.
+- **See the page and hear it** — a page view engraved by Verovio, with
+  playback on a sampled piano or your MIDI instruments.
+- **Lyrics, chord symbols and roman numerals** typed in place, under and
+  over the notes.
+- **Work in a folder of scores** — on the desktop, a folder view that lists,
+  opens, renames and creates, and notices when a file changes on disk.
+- **Open what you have** — MusicXML, ABC, Humdrum and Plaine & Easie are
+  converted to MEI as they open; MIDI, SVG and other formats export.
+- **References beside the music** — a recording's pitch traced over the
+  score, and a PDF's scans above the measures they belong to.
+- **On a tablet** — an on-screen keyboard and piano, and the Apple Pencil or
+  S Pen writing notes and symbols straight onto the staff.
+
+battuta does not draw notation itself and is not an engraving program:
+layout is Verovio's, always. What it adds is the editing.
+
+## Run it from source
+
+You need [Node](https://nodejs.org/) 22 or newer.
+
+```sh
+git clone https://github.com/vibetuned/battuta.git
+cd battuta
 npm install
-npm run dev --workspace @battuta/editor   # open the printed URL
+npm run dev --workspace @battuta/editor
 ```
 
-The user guide has its own install (it is not a workspace):
+Open the address it prints. In a browser, opening and saving go through a
+file picker and a download; everything else is the same editor.
 
-```sh
-cd docs && npm install && cd -
-npm run docs          # serve the guide
-npm run docs:build    # build it, then run the drift check
+The desktop app, the tablet apps, the tests and the packages are in
+[BUILDING.md](BUILDING.md).
+
+## In this repository
+
+```
+apps/editor/        the editor (Vite + React) and its desktop and tablet
+                    shell (Tauri, in src-tauri/)
+packages/core/      @battuta/core — the MEI document and every edit as an
+                    undoable command; pure logic, no DOM
+packages/api/       @battuta/api — the contract plugins are written against
+packages/plugins/   the plugins: playback, lyrics, harmony, the folder view,
+                    format converters, references, the on-screen keyboard,
+                    the stylus…
+docs/               the user guide (battuta.vibetuned.com)
+fixtures/           the scores the tests read
+spikes/             end-to-end checks and the early experiments
 ```
 
-Spikes and benchmarks: see the reproduce block at the top of
-[BENCHMARKS.md](BENCHMARKS.md).
+- [BUILDING.md](BUILDING.md) — build, test and package it
+- [DESIGN.md](DESIGN.md) — the architecture and the editing model
+- [PLANNING.md](PLANNING.md) — what is being worked on
+- [CHANGELOG.md](CHANGELOG.md) — what was built, release by release, and why
+- [packages/plugins/README.md](packages/plugins/README.md) — writing a plugin
+- [CONTRIBUTING.md](CONTRIBUTING.md) — contributions and the contributor
+  licence agreement
 
-## Native/Tauri notes
+## How releases are made
 
-The Tauri shell lives in `apps/editor/src-tauri` (Tauri 2; needs
-`libwebkit2gtk-4.1-dev` and Rust). Two modes — the binary prints which one
-it is running at startup:
-
-```sh
-# Self-contained (embedded assets, no server — what users will run):
-npm run build -w @battuta/editor
-cd apps/editor/src-tauri && cargo app     # alias: run --release --features custom-protocol
-
-# Against the dev server (hot reload while hacking), from the repo root:
-npm run tauri dev       # starts Vite on :5173, builds the shell, opens it; Rust edits rebuild
-
-# …or by hand, two terminals:
-npm run dev -w @battuta/editor            # serves on :5173
-cd apps/editor/src-tauri && cargo run --release   # loads localhost:5173 — BLANK without the dev server
-```
-
-`npm run tauri <command>` is the Tauri CLI run in `apps/editor` — the
-same as `cd apps/editor && npx tauri <command>`, so `npm run tauri build`
-packages exactly as below. `tauri dev` starts the dev server itself
-(`beforeDevCommand` in `tauri.conf.json`) on a PINNED port: if 5173 is
-taken it stops with an error instead of serving elsewhere while the shell
-loads 5173.
-
-The old WebKitGTK 2.52 blank-webview issue no longer reproduces;
-`sh spikes/verify-tauri.sh` smoke-tests the self-contained build
-(including launching with a `.mei` argument — the file-association path).
-It runs the shell with `BATTUTA_EPHEMERAL_STORAGE=1`, an in-memory WebView
-data store, so its test scores never reach your recovered session.
-
-### Tablets and phones (Phase 10)
-
-The same shell builds for iPhone, iPad and Android (`com.vibetuned.battuta`;
-the generated projects live in `src-tauri/gen/apple` and `gen/android`):
-
-```sh
-npm run android -- build --debug --apk --target aarch64   # then: node spikes/verify-android.mjs
-npm run ios -- build --debug --target aarch64 --export-method debugging
-npm run ios -- build --debug --target aarch64-sim         # the simulator (an iPhone)
-```
-
-`scripts/mobile.sh` finds Android's SDK and NDK where Android Studio puts
-them and a JDK 21, for these commands only. The Android project is Gradle
-9.8 with the Android Gradle plugin 9.5 and Kotlin 2.4 (since 1.3.0, as in
-midi-stroke), so it needs Android Studio 2026.2.1 or later; granita's model (and the anchors
-its training on the device holds to), which both tablet apps carry for the
-stylus, comes from a granita checkout by
-`sh src-tauri/plugins/battuta-mobile/scripts/copy-granita.sh <granita>`
-(`src-tauri/plugins/battuta-mobile/granita/VERSION` says which); Android Studio itself gets its
-JDK 21 from `gradle/gradle-daemon-jvm.properties`, fetched by the foojay
-resolver when the machine has none. iOS signs with the Vibetuned team; it
-needs Xcode, CocoaPods, the Rust targets `aarch64-apple-ios` and
-`aarch64-apple-ios-sim` (Android: `aarch64-linux-android` and the other
-three), and rustup's `llvm-tools` (`rustup component add llvm-tools`):
-Xcode 27 hides the native plugin's Swift entry points in release builds and
-swift-rs makes them visible again with its `llvm-objcopy` — without it an
-Archive fails on *Undefined symbols: _init_plugin_battuta_mobile* while
-debug builds work (found in Vibetuned's midi-stroke). `node spikes/verify-android.mjs` drives the debug APK on a
-connected tablet over the WebView's DevTools socket; on an iPad, debug
-builds append the shell's probe lines to `shell.log` in the app's data
-folder, which `xcrun devicectl device copy from` fetches. A simulator
-build needs the simulator runtime of Xcode's own SDK
-(`xcodebuild -downloadPlatform iOS`), and Tauri will not overwrite a
-previous one: remove `src-tauri/gen/apple/build/arm64-sim/battuta.app`
-first.
-
-**For the stores**, published from Xcode and Android Studio, as
-Vibetuned's midi-stroke is. `npm run ios -- build --open` (or `android`)
-builds, opens the IDE on the generated project and keeps the Tauri CLI
-running — leave that terminal open: the project's Rust step calls back into
-it. Quit Android Studio (⌘Q) before: the CLI hands it the NDK's linkers in
-its environment, and an Android Studio already running — or one that
-restarted itself after an update — keeps the one it started with, so its
-builds link the Rust library with the Mac's own `cc` ("ld: unknown
-options: --version-script…"; 2026-11-12). In Xcode, *Any iOS Device (arm64)*, **Product → Archive**, then the
-Organizer's **Distribute App → App Store Connect**; in Android Studio,
-**Build → Generate Signed App Bundle or APK → Android App Bundle**, the
-upload key, the *universalRelease* variant. (A release build from the
-command line signs with the upload key named in
-`src-tauri/gen/android/keystore.properties` — `keyAlias`, `password`,
-`storeFile`; kept out of git, unsigned without it.) What midi-stroke's
-release taught, applied here (2026-10-22): the Xcode project's *Build Rust
-Code* step puts Homebrew's `/opt/homebrew/bin` first on its PATH — Xcode
-opened from the Dock or Finder has only macOS's default one ("npm: command
-not found"); `Externals/`, where each build leaves the Rust library, is
-linked and never copied into the app (`buildPhase: none` — Tauri's template
-made it a resource whenever XcodeGen ran after a build); the archives are
-named *battuta* in the Organizer while the scheme keeps the target's name,
-which the Tauri CLI builds by; Android Studio opens on the *universal*
-flavour (all four ABIs, as the CLI builds) instead of 32-bit *arm*; the
-signed bundle Android Studio writes beside the module
-(`app/universal/release/`) is ignored by git; and the 64-bit Android
-libraries are linked for **16 KB pages**, which Google Play requires of apps
-targeting Android 15 and later (`src-tauri/build.rs`: NDK 27 links for 4 KB,
-and the Tauri CLI's own `RUSTFLAGS` would override a `.cargo/config.toml`). The listings' texts
-and every question the two stores ask, answered:
-[`apps/editor/store/`](apps/editor/store/); their screenshots, feature
-graphic and Play icon: `npm run store:screenshots`.
-The app's notices (battuta menu → *about battuta*) are generated from what
-the build bundles and the shell links: after a dependency changes, run
-`npm run licences -w @battuta/editor` (a test fails until then).
-
-The tablet icons come from the logo (`docs/src/assets/logo.svg`) through
-`src-tauri/icons/mobile/icons.json`: iOS takes the logo as it is (black on
-white — its icons cannot be transparent); Android's adaptive icon takes
-`android-foreground.svg`, the glyph alone at half size, inside the safe
-zone launchers never crop (the full logo filled the canvas and was cut to
-the launcher's circle). To regenerate without touching the desktop's
-icons, generate into a scratch folder and copy only the mobile sets:
-
-```sh
-cd apps/editor && npx tauri icon src-tauri/icons/mobile/icons.json -o /tmp/battuta-icons
-cp /tmp/battuta-icons/ios/*.png src-tauri/gen/apple/Assets.xcassets/AppIcon.appiconset/
-# the App Store refuses an icon with an alpha channel, even an opaque one:
-# flatten them onto the white background, RGB only (ImageMagick)
-for f in src-tauri/gen/apple/Assets.xcassets/AppIcon.appiconset/*.png; do magick "$f" -background "#ffffff" -alpha remove -alpha off "PNG24:$f"; done
-# android/mipmap-*, mipmap-anydpi-v26 and values/ic_launcher_background.xml
-# go to src-tauri/gen/android/app/src/main/res/ the same way
-```
-
-### Packaging (0.0.1)
-
-```sh
-npm install                     # @tauri-apps/cli is a root devDependency
-cd apps/editor && npx tauri build
-```
-
-Artifacts land in `apps/editor/src-tauri/target/release/bundle/`:
-`deb/battuta_0.0.1_amd64.deb` and `appimage/battuta_0.0.1_amd64.AppImage`.
-Bundling needs `libasound2-dev` (MIDI) and, for the AppImage,
-`librsvg2-dev`; in sandboxes without FUSE set `APPIMAGE_EXTRACT_AND_RUN=1`.
-
-The deb installs the app icon, a desktop entry with `Exec=battuta-editor
-%F`, and a shared-mime-info package mapping `*.mei` →
-`application/x-mei+xml` — after `sudo apt install ./battuta_0.0.1_amd64.deb`,
-double-clicking a `.mei` file opens it in battuta (the shell passes the
-launch argument to the frontend via a pull-based `initial_score` command;
-production builds no longer embed the fixtures corpus, ~13 MB lighter).
-
-### macOS and Windows
-
-Tauri does not cross-compile — each OS builds its own bundle (the
-webview is the native one: WKWebView on macOS, WebView2 on Windows).
-Two options:
-
-- **CI (recommended)**: push a `v*` tag (or run the *release* workflow
-  manually) — `.github/workflows/release.yml` builds a universal macOS
-  `.dmg`, a Windows NSIS `-setup.exe`, and the Linux deb/AppImage, and
-  attaches all of them to a draft GitHub release.
-- **Locally on a Mac**: install Xcode command-line tools, rustup, and
-  Node, then `npm ci` and `cd apps/editor && npx tauri build` (add
-  `--target universal-apple-darwin` after
-  `rustup target add aarch64-apple-darwin x86_64-apple-darwin` for one
-  binary covering both CPU families).
-- **Locally on Windows**: install Visual Studio Build Tools (C++
-  workload), rustup (MSVC toolchain), and Node, then `npm ci`,
-  `cd apps/editor`, `npx tauri build` (separate commands — `&&` is not
-  valid in Windows PowerShell 5). Verified on Windows 11 with VS 2022
-  and the Windows 11 SDK.
-
-Platform notes: tauri.conf.json lists every platform's bundle targets
-and Tauri silently drops the ones the host cannot build, so a plain
-`tauri build` produces the right artifact everywhere; `--bundles` still
-overrides it, which is what release.yml passes per matrix leg. MIDI
-needs no extra work — `midir` uses CoreMIDI/WinMM natively (on macOS
-the poll thread pumps a CFRunLoop: CoreMIDI only reports hot-plug
-through it). The `.mei` association comes from `fileAssociations`
-(Info.plist on macOS, installer registry on Windows); on macOS the
-opened file arrives as an `Opened` run-loop event rather than argv,
-which the shell also handles.
-Unsigned builds trip Gatekeeper — the dmg shows a warning before the
-drag-to-Applications window opens (right-click → Open the first time,
-or pay for a Developer ID + notarization; `tauri-action` picks up the
-`APPLE_CERTIFICATE`/`APPLE_ID` secrets when you add them) — and Windows
-SmartScreen ("More info → Run anyway", or a code-signing certificate).
-
-macOS icon: the artwork must be **fully opaque edge-to-edge** — macOS 26
-(Tahoe) treats transparent corners as a legacy pre-shaped icon, discards
-the background, and re-composites the glyph on a system tile that is
-dark grey under the Dark icon style (the "grey dock icon" bug; the
-diagnosis is in [CHANGELOG.md](CHANGELOG.md) under 0.0.1).
-`apps/editor/src-tauri/icons/icon.icns` is built natively from the
-full-bleed set:
-
-```sh
-iconutil -c icns icons/battuta-macos.iconset -o apps/editor/src-tauri/icons/icon.icns
-```
-
-When retesting an icon change, purge the icon caches first — they make
-every test lie, and resolution goes by bundle id, so delete stale copies
-of the app too:
-
-```sh
-rm -rf "$(getconf DARWIN_USER_CACHE_DIR)/com.apple.iconservices"*
-sudo rm -rf /Library/Caches/com.apple.iconservices.store
-killall iconservicesagent Dock Finder
-```
-
-Never regenerate it from `icons/battuta.iconset/` (the transparent
-original, kept for other platforms) — the grey tile comes straight
-back. When retesting icons, purge the REAL cache first and delete any
-stale app copies (iconservices also resolves by bundle id):
-
-```sh
-rm -rf "$(getconf DARWIN_USER_CACHE_DIR)/com.apple.iconservices"*
-killall iconservicesagent Dock Finder
-```
-
-The native Verovio benchmark needs a
-[verovio](https://github.com/rism-digital/verovio) checkout built with
-`cmake -B build -S cmake -DBUILD_AS_LIBRARY=ON -DCMAKE_BUILD_TYPE=Release`.
-
-## Code signing policy
-
-- **Binaries are built on public GitHub Actions directly from tagged
-  commits.** Pushing a `v*` tag runs
-  [.github/workflows/release.yml](.github/workflows/release.yml), which
-  checks out that tag on GitHub-hosted runners and bundles every platform
-  there — the workflow, its runs and its logs are public, and nothing that
-  ships is built on a developer's machine.
-- **Code signing certificates are provided by the [SignPath
-  Foundation](https://signpath.org/).** Signing runs as a step of that same
-  workflow through [SignPath.io](https://signpath.io/): the artifact is
-  submitted, signed with the certificate issued to this project, and
-  returned for publication. The private key never touches a runner, a
-  maintainer's machine or this repository. macOS bundles are additionally
-  signed with Vibetuned's Apple Developer ID and notarized by Apple; the
-  apt repository is signed with the project's OpenPGP key.
-- **Every release is verified and manually approved by the maintainer
-  before publishing.** The workflow attaches its artifacts to a *draft*
-  release. The maintainer installs and launches each platform's build,
-  checks it against the tag it claims, and only then publishes — nothing
-  reaches the downloads page, the Homebrew cask, the winget manifest or
-  the apt repository without that step.
-
-Write access, tag-push rights and signing approval all rest with the project
-maintainer. How to verify a signature on each platform is in the guide:
-[Code signing policy](https://battuta.vibetuned.com/reference/code-signing/).
-
-Free code signing for battuta is provided by [SignPath.io](https://signpath.io/),
-with a certificate issued by the [SignPath Foundation](https://signpath.org/).
+The desktop bundles are built by a public
+[workflow](.github/workflows/release.yml) on GitHub's runners, from the
+tagged commit, and attached to a draft release that the maintainer installs
+and checks on each platform before publishing it. The macOS app is signed
+and notarized; the apt repository is signed with the project's key; the
+Windows installer is not signed. GitHub shows a SHA-256 beside every file of
+a release. The App Store and Google Play apps are published by the
+maintainer from Xcode and Android Studio. The details, and
+how to verify a download:
+[code signing policy](https://battuta.vibetuned.com/reference/code-signing/).
 
 ## License
 
 [GNU Affero General Public License v3.0](LICENSE) (AGPL-3.0-only).
-Verovio, which does all notation rendering, is LGPL-3.0 — compatible
-with this licensing. battuta is made by Vibetuned, a nonprofit for music
-and arts education; contributions are accepted under its
-[contributor licence agreement](CLA.md) — see
-[CONTRIBUTING.md](CONTRIBUTING.md).
+Verovio, which does all the engraving, is LGPL-3.0.

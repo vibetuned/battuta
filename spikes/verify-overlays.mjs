@@ -24,7 +24,7 @@
 import { createServer } from "vite";
 import { chromium } from "playwright";
 
-const ROOT = process.env.BATTUTA_ROOT ?? "/home/flux/projects/battuta";
+const ROOT = process.env.BATTUTA_ROOT ?? new URL("..", import.meta.url).pathname.replace(/\/$/, "");
 const CHROME = process.env.CHROME ?? "/usr/bin/google-chrome";
 
 let failures = 0;
@@ -118,9 +118,14 @@ try {
   check(`a zoom re-measures the layer (m1 width ${before} → ${tiles[0]?.w})`, tiles[0]?.w > before * 1.1 && tiles[0].inside);
 
   // --- 7. dispose removes every layer ---------------------------------------
+  // …of THIS plugin: since 1.3.0 the Add measure plugin draws a layer of its
+  // own after the last measure once the score has a caret, and that one
+  // stays (the check counted every layer on the page and had failed since).
+  const MINE = '[data-plugin="test.overlay-rehearsal"]';
   await page.evaluate(() => window.__REHEARSAL__.disposable.dispose());
-  await page.waitForFunction(() => document.querySelectorAll("[data-overlays]").length === 0, null, { timeout: 5000 }).catch(() => undefined);
-  check("disposing removes every layer", await page.evaluate(() => document.querySelectorAll("[data-overlays]").length === 0 && document.querySelectorAll("[data-overlay]").length === 0));
+  await page.waitForFunction((mine) => document.querySelectorAll(mine).length === 0, MINE, { timeout: 5000 }).catch(() => undefined);
+  check("disposing removes every layer of the plugin", await page.evaluate((mine) => document.querySelectorAll(mine).length === 0 && document.querySelectorAll('[data-overlay="trace"]').length === 0, MINE));
+  check("…and leaves another plugin's layer alone", await page.evaluate(() => document.querySelectorAll('[data-overlay][data-plugin]:not([data-plugin="test.overlay-rehearsal"])').length >= 1));
   // --- 8. a band above every tile (1.2.0) -----------------------------------
   const rowsBefore = await page.evaluate(() => [...document.querySelectorAll(".score-row")].map((r) => Math.round(r.getBoundingClientRect().height)));
   await page.evaluate(() => {
@@ -146,18 +151,23 @@ try {
   check("a row's cells share its tallest request, and each cell is told that height", bands.every((r) => r.cells.every((c) => c.h === Math.max(...r.cells.map((x) => x.asked)) && c.told === c.h)));
   check("the row's header cell gets an empty band of the same height", bands.every((r) => r.spacer === null || r.spacer === r.cells[0]?.h));
   check("the band sits directly above the tile, and the row's staves stay level", allCells.every((c) => Math.abs(c.cellBottom - c.boxTop) <= 1) && bands.every((r) => new Set(r.cells.map((c) => c.boxTop)).size === 1));
+  // The caret is already on a note (check 5): wait for it to MOVE to the one
+  // clicked now, and for its bar to be drawn there — read at once, the bar
+  // was still where it had been, and this check failed by a race.
+  const caretBefore = await page.evaluate(() => document.querySelector("main").dataset.caret ?? "");
   await page.locator('.tile[data-index="1"] g[class~="note"] use').first().click({ force: true });
-  await page.waitForFunction(() => (document.querySelector("main").dataset.caret ?? "") !== "", null, { timeout: 5000 }).catch(() => undefined);
-  const caretOk = await page.evaluate(() => {
+  await page.waitForFunction((was) => { const now = document.querySelector("main").dataset.caret ?? ""; return now !== "" && now !== was; }, caretBefore, { timeout: 5000 }).catch(() => undefined);
+  const onTheNote = () => {
     const id = document.querySelector("main").dataset.caret;
-    const g = document.querySelector(`g[id="${CSS.escape(id)}"]`);
+    const g = id && document.querySelector(`.tile[data-index="1"] g[id="${CSS.escape(id)}"]`);
     const caret = document.querySelector(".caret");
     if (!g || !caret) return false;
     const a = g.getBoundingClientRect();
     const b = caret.getBoundingClientRect();
     return Math.abs(a.left - 4 - b.left) <= 2 && b.top <= a.top && b.bottom >= a.bottom;
-  });
-  check("the caret still lands on the note clicked, below the band", caretOk);
+  };
+  await page.waitForFunction(onTheNote, null, { timeout: 5000 }).catch(() => undefined);
+  check("the caret still lands on the note clicked, below the band", await page.evaluate(onTheNote));
   await page.evaluate(() => window.__BAND__.dispose());
   await page.waitForFunction(() => document.querySelectorAll("[data-band]").length === 0, null, { timeout: 5000 }).catch(() => undefined);
   const rowsAfter = await page.evaluate(() => [...document.querySelectorAll(".score-row")].map((r) => Math.round(r.getBoundingClientRect().height)));

@@ -25,7 +25,7 @@ import { createServer } from "vite";
 import { chromium } from "playwright";
 import { readFileSync, readdirSync } from "node:fs";
 
-const ROOT = process.env.BATTUTA_ROOT ?? "/home/flux/projects/battuta";
+const ROOT = process.env.BATTUTA_ROOT ?? new URL("..", import.meta.url).pathname.replace(/\/$/, "");
 const CHROME = process.env.CHROME ?? "/usr/bin/google-chrome";
 const EXAMPLE = "Qmcts7FEQamQMHpYWF51x1VnhQ8r4Hoy8sR1uTFU3UVYAh"; // Chopin, Polonaise in G minor: 2 pages, 38 measures
 const DIR = `${ROOT}/fixtures/pdf-reference`;

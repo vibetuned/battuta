@@ -34,8 +34,9 @@ Your GitHub account and the comment's date record the signature.
 
 ## Working on the code
 
-[README.md](README.md) explains the layout, how to run the editor, the
-desktop shell and the tablet builds, and how the tests are run;
-[DESIGN.md](DESIGN.md) is the architecture and
+[README.md](README.md) explains the layout and how to run the editor;
+[BUILDING.md](BUILDING.md) the desktop shell, the tablet builds, the
+packages and how the tests are run; [DESIGN.md](DESIGN.md) is the
+architecture and
 [PLANNING.md](PLANNING.md) the plan. Plugins have their own guide in
 [packages/plugins/README.md](packages/plugins/README.md).

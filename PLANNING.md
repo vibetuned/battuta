@@ -141,11 +141,60 @@ Whitespace between inline elements (`in <rend>C</rend>`), element prefixes
 unreadable. The round-trip sweep compares the saved file with its SOURCE,
 not with a second parse of itself.
 
+**As built (2026-11-20; built without a proposal at the user's word — "a
+now mandatory change" — and described here after).** What every open and
+save now does differently:
+
+- *Whitespace.* A text node that is only whitespace is TEXT when it is
+  under `xml:space="preserve"`; when its parent or any element above it
+  has text of its own (mixed content — a line break there separates words
+  too); or when it holds no line break (two inline elements on one line).
+  Whitespace with a line break between elements is indentation, dropped as
+  before. In the music's own structure (measure, staff, layer, beam,
+  chord, note … — the list is `STRUCTURE` in `xml.ts`) whitespace is never
+  text, whatever the file says — `xml:space="preserve"` included, which
+  passes through such an element to what is below it: the commands address
+  children by position.
+  Only XML's four whitespace characters count: a no-break space is text.
+- *Prefixes.* A file that writes MEI with a prefix is read with plain tag
+  names as any other, and saved with MEI as the DEFAULT namespace: its
+  spelling changes on the first save, its meaning does not. An element of
+  another namespace keeps its prefix; one of none says `xmlns=""`.
+- *Characters.* What XML 1.0 cannot carry (control characters, half a
+  surrogate pair, U+FFFE/U+FFFF) is not written. A carriage return is
+  written as `&#13;`, and in an attribute a line feed and a tab as
+  references too.
+- A comment or a processing instruction no longer counts as an element
+  needing an id.
+
+**Gates.** `source-fidelity.test.ts`: the five corpus scores, saved,
+against their SOURCE, read by a parser that is not the core's — it found a
+loss in three of them before the change (words run together in the
+header) — and a case per rule; `session-fidelity.test.ts` through the
+session.
+**Not in it.** A DOCTYPE and `standalone` are still dropped, a comment
+after the root still moves before it, and inside editorial containers in
+the music (`app`, `rdg`, `supplied`) a single space on one line is now
+kept as text.
+
 ### Slice 7 — The gates CI does not have, and the documents
 
 `cargo test` for the shell; one browser e2e in `test.yml`; the README's
 layout, packaging and signing sections brought to what the repository
 does; DESIGN.md's record of this phase.
+
+**Decided (the user, 2026-11-20).** `verify-save.mjs` and
+`verify-render.mjs` go into CI; `verify-overlays.mjs` is fixed, or removed
+if it cannot be — the overlays need a verification of some kind; the
+generated `gen/schemas/acl-manifests.json` stops being tracked; the README
+is restructured: not a development log but a welcome for everyone who
+wants to launch battuta.
+**As built.** `test.yml` runs the three browser checks (the overlays one
+too: its two failing checks were stale, not a fault of the editor) and a
+`shell` job with `cargo test --lib`. The README is the welcome; what it
+held for builders is `BUILDING.md`. The Windows installer is said to be
+unsigned, as it is.
+Left for the phase's close, after the tablet pass: DESIGN.md's record.
 
 ### Slice 8 — Two findings of the phase (the user, 2026-11-20: here)
 

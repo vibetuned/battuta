@@ -24,7 +24,7 @@ import { createServer } from "vite";
 import { chromium } from "playwright";
 import { clickFirstNote } from "./lib/e2e.mjs";
 
-const ROOT = process.env.BATTUTA_ROOT ?? "/home/flux/projects/battuta";
+const ROOT = process.env.BATTUTA_ROOT ?? new URL("..", import.meta.url).pathname.replace(/\/$/, "");
 const CHROME = process.env.CHROME ?? "/usr/bin/google-chrome";
 
 let failures = 0;

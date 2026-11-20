@@ -5,8 +5,6 @@ sidebar:
   order: 5
 ---
 
-import { Aside } from "@astrojs/starlight/components";
-
 This page states, in full, how the binaries published under the battuta name
 come to exist — so that anyone can check that the installer they downloaded
 was built from source they can read.
@@ -29,28 +27,24 @@ Pushing a `v*` tag triggers
 which checks out that tag and builds each platform's bundle on a
 GitHub-hosted runner — Linux `.deb` and `.AppImage`, a universal macOS `.dmg`,
 and a Windows NSIS `-setup.exe`. The workflow file, every run, and every log
-are public. No binary that is published was built on a developer's machine,
-and no build step fetches code from anywhere other than the tagged commit and
-the dependency lockfile it carries.
+are public. No desktop binary that is published was built on a developer's
+machine, and no build step fetches code from anywhere other than the tagged
+commit and the dependency lockfile it carries.
+
+The apps on the App Store and Google Play are the exception: they are published
+by the maintainer from Xcode and Android Studio.
 
 ## Signing
 
-**Code signing certificates are provided by the [SignPath Foundation](https://signpath.org/).**
-
-Signing is performed by [SignPath.io](https://signpath.io/) as a step of the
-same public workflow: the artifact built by the runner is submitted to
-SignPath, signed with the certificate issued to this project by the SignPath
-Foundation, and returned to the workflow for publication. The private key is
-held by SignPath and is never present on a runner, on a maintainer's machine,
-or in the repository.
-
-Two platforms sign through their own vendor channels instead:
+Each platform signs through its own channel:
 
 - **macOS** — the app and `.dmg` are signed with Vibetuned's Apple Developer ID
-  certificate and notarized by Apple, in the same workflow.
+  certificate and notarized by Apple, in the same public workflow.
 - **Linux** — packages in the apt repository are signed with the project's
   OpenPGP key, which is what `signed-by=/etc/apt/keyrings/battuta.asc`
   verifies on every `apt update`.
+- **Windows** — the installer is not signed; SmartScreen says so the first
+  time it runs.
 
 ## Release approval
 
@@ -62,7 +56,7 @@ publishes the release. Nothing reaches the downloads page, the Homebrew cask,
 the winget manifest or the apt repository without that step.
 
 Write access to the repository, the ability to push tags, and the authority to
-approve a signing request all rest with the project maintainer.
+publish a release all rest with the project maintainer.
 
 ## Privacy
 
@@ -72,20 +66,17 @@ about that — the full statement is on the [privacy](../privacy/) page.
 
 ## Verifying a download
 
-- **Windows** — right-click the installer, *Properties* → *Digital
-  Signatures*; the signature names the project and chains to the SignPath
-  Foundation's certificate authority.
+- **Windows** — the installer carries no signature: compare its SHA-256
+  with the one GitHub shows beside the file on the
+  [release page](https://github.com/vibetuned/battuta/releases)
+  (`Get-FileHash .\battuta_<version>_x64-setup.exe` in PowerShell).
 - **macOS** — `spctl -a -vvv -t install /Applications/battuta.app` reports
   `accepted` and names the Developer ID; `codesign -dv --verbose=4` shows the
   authority chain.
 - **Linux** — `apt` verifies the repository signature for you; for a directly
-  downloaded bundle, compare its checksum against the one on the
+  downloaded bundle, compare its SHA-256 (`sha256sum <file>`) with the one
+  beside the file on the
   [release page](https://github.com/vibetuned/battuta/releases).
 
 Anything that fails these checks did not come from this project. Please
 [report it](https://github.com/vibetuned/battuta/issues).
-
-<Aside type="note" title="Acknowledgement">
-Free code signing for battuta is provided by [SignPath.io](https://signpath.io/),
-with a certificate issued by the [SignPath Foundation](https://signpath.org/).
-</Aside>

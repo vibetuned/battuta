@@ -55,6 +55,10 @@ export class MintedIds {
 
 /** Recursively assign xml:id to every element that lacks one. */
 export function ensureIds(el: CoreElement, mint: Mint = newId): number {
+  // A comment or a processing instruction is kept as a pseudo-element; it
+  // is not one, an id on it is never written — and was counted as assigned
+  // on every reload (phase 12, slice 6).
+  if (el.tag.startsWith("#")) return 0;
   let assigned = 0;
   if (!el.attrs["xml:id"]) {
     el.attrs["xml:id"] = mint();

@@ -22,6 +22,10 @@ export interface DomLikeNode {
 export interface DomLikeElement extends DomLikeNode {
   localName: string | null;
   nodeName: string;
+  /** The element's namespace and prefix, where the tree knows them (the
+   * browser's and @xmldom/xmldom's do): a prefixed MEI file is read by them. */
+  namespaceURI?: string | null;
+  prefix?: string | null;
   attributes: { length: number; item(index: number): { name: string; value: string } | null };
   childNodes: { length: number; item(index: number): DomLikeNode | null };
 }
@@ -36,38 +40,132 @@ const COMMENT_NODE = 8;
 export const COMMENT_TAG = "#comment";
 export const PI_TAG = "#pi";
 
+const MEI_NS = "http://www.music-encoding.org/ns/mei";
+
+/**
+ * The music's own structure: elements that hold elements and never text,
+ * and whose children the commands address by position (the event after
+ * this one, the layer's last child). Whitespace in them is never text —
+ * not even a single space on one line, not even under xml:space="preserve".
+ */
+const STRUCTURE = new Set([
+  "mei", "music", "body", "mdiv", "score", "parts", "part", "section", "ending", "scoreDef", "staffGrp", "staffDef", "layerDef",
+  "measure", "staff", "layer", "beam", "tuplet", "chord", "bTrem", "fTrem", "graceGrp", "note", "rest", "mRest", "mSpace", "space",
+  "beatRpt", "mRpt", "verse", "clef", "keySig", "meterSig", "accid", "artic", "dot",
+]);
+
+/** XML's whitespace — space, tab, carriage return, line feed — and nothing
+ * else: a no-break space, an ideographic space, a word joiner are TEXT
+ * (`String.prototype.trim` strips them too, which is how a syllable that
+ * was only a no-break space used to vanish). */
+const onlyXmlSpace = (text: string): boolean => /^[ \t\r\n]*$/.test(text);
+
 /**
  * Convert a DOM-shaped element tree into a CoreElement tree. Comments and
  * processing instructions are preserved as pseudo-elements (walkers switch
  * on real tag names, so they pass through untouched); namespace attributes
  * are kept so a full document serializes back valid.
+ *
+ * What it keeps of what it reads (phase 12, slice 6):
+ *
+ * WHITESPACE. A text node that is only whitespace is either the file's
+ * indentation or a space between two words, and XML does not say which.
+ * It is TEXT — kept — when it sits under xml:space="preserve"; when its
+ * parent, or any element above it, has text of its own (mixed content:
+ * `Sonata <rend>in</rend> <rend>C</rend>` — any whitespace there separates
+ * words, a line break too, and all the way down: an address's lines inside
+ * a name that has text are words of that name); or when it has no line
+ * break (two inline elements on one line: `<forename>Johann</forename>
+ * <surname>Bach</surname>`). Otherwise — whitespace with a line break,
+ * between elements — it is indentation and goes, as before. And never in
+ * the music's own structure (STRUCTURE). All of them used to go: "in C"
+ * was saved as "inC".
+ *
+ * PREFIXES. Tags are plain names (`measure`), which is what every walker
+ * matches. A file that writes MEI with a prefix (`<mei:mei
+ * xmlns:mei="…">`) used to be read the same way — and saved as `<mei>`
+ * with no namespace at all, no longer an MEI file. Its MEI elements still
+ * become plain names, and the root now declares MEI as the DEFAULT
+ * namespace, so they mean what they meant; an element of another
+ * namespace keeps its prefix (`svg:g`), and one of no namespace says so
+ * (`xmlns=""`). The file changes its spelling on the first save, not its
+ * meaning.
  */
 export function fromDom(el: DomLikeElement): CoreElement {
+  // A prefixed MEI root: MEI becomes the default namespace of what is read.
+  const makeDefault = !!el.prefix && el.namespaceURI === MEI_NS;
+  const root = convert(el, false, makeDefault, false);
+  if (makeDefault && root.attrs["xmlns"] === undefined) root.attrs = { xmlns: MEI_NS, ...root.attrs };
+  return root;
+}
+
+function convert(el: DomLikeElement, preserve: boolean, meiIsDefault: boolean, inMixed: boolean): CoreElement {
   const attrs: Record<string, string> = {};
   for (let i = 0; i < el.attributes.length; i++) {
     const a = el.attributes.item(i);
     if (a) attrs[a.name] = a.value;
   }
-  const children: (CoreElement | string)[] = [];
+  // An element of MEI is its plain name whatever prefix it wore; one of
+  // another namespace keeps its prefix, which its declaration still explains.
+  const foreign = !!el.prefix && el.namespaceURI !== MEI_NS;
+  const tag = foreign ? el.nodeName : (el.localName ?? el.nodeName);
+  // Under a default namespace this reading added, an unprefixed element of
+  // NO namespace would silently become MEI: it says what it is.
+  if (meiIsDefault && !el.prefix && el.namespaceURI !== undefined && el.namespaceURI !== MEI_NS && attrs["xmlns"] === undefined) attrs["xmlns"] = el.namespaceURI ?? "";
+  // xml:space is inherited through every element — a structural one passes
+  // it on without keeping any whitespace of its own.
+  const space = attrs["xml:space"];
+  const preserving = space === "preserve" ? true : space === "default" ? false : preserve;
+  const keepAll = preserving && !STRUCTURE.has(tag);
+
+  const nodes: DomLikeNode[] = [];
   for (let i = 0; i < el.childNodes.length; i++) {
     const node = el.childNodes.item(i);
-    if (!node) continue;
+    if (node) nodes.push(node);
+  }
+  const isText = (n: DomLikeNode): boolean => n.nodeType === TEXT_NODE || n.nodeType === CDATA_SECTION_NODE;
+  const hasOwnText = nodes.some((n) => isText(n) && !onlyXmlSpace(n.nodeValue ?? ""));
+  const children: (CoreElement | string)[] = [];
+  for (const node of nodes) {
     if (node.nodeType === ELEMENT_NODE) {
-      children.push(fromDom(node as DomLikeElement));
-    } else if (node.nodeType === TEXT_NODE || node.nodeType === CDATA_SECTION_NODE) {
+      children.push(convert(node as DomLikeElement, preserving, meiIsDefault, inMixed || hasOwnText));
+    } else if (isText(node)) {
       const text = node.nodeValue ?? "";
-      if (text.trim() !== "") children.push(text);
+      if (text === "") continue;
+      if (!onlyXmlSpace(text)) children.push(text);
+      else if (!STRUCTURE.has(tag) && (keepAll || hasOwnText || inMixed || !/[\r\n]/.test(text))) children.push(text);
     } else if (node.nodeType === COMMENT_NODE) {
       children.push({ tag: COMMENT_TAG, attrs: {}, children: [node.nodeValue ?? ""] });
     } else if (node.nodeType === PI_NODE) {
       children.push({ tag: PI_TAG, attrs: { target: (node as DomLikeElement).nodeName }, children: [node.nodeValue ?? ""] });
     }
   }
-  return { tag: el.localName ?? el.nodeName, attrs, children };
+  return { tag, attrs, children };
 }
 
-const escapeText = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-const escapeAttr = (s: string) => escapeText(s).replace(/"/g, "&quot;");
+/**
+ * Text and attribute values as XML can carry them (phase 12, slice 6).
+ *
+ * Some characters XML 1.0 cannot carry at all, not even as a reference:
+ * the control characters below U+0020 other than tab, line feed and
+ * carriage return, U+FFFE and U+FFFF, and half a surrogate pair. Written
+ * out as they were — a title pasted from a PDF can hold one — they made a
+ * file that no parser would open again, the editor's included: they are
+ * not written. Others survive only as references: a carriage return
+ * anywhere (a parser turns a raw one into a line feed), and in an
+ * attribute a line feed and a tab too (raw, they are read back as spaces).
+ *
+ * Most strings — ids, numbers, names — hold none of these: one test, and
+ * the string itself is returned.
+ */
+const NEEDS_CARE = /[&<>"\u0000-\u001F\uD800-\uDFFF\uFFFE\uFFFF]/;
+const UNCARRIABLE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g;
+/** A whole pair stays; a half on its own goes. */
+const dropLoneSurrogates = (s: string): string => s.replace(/[\uD800-\uDBFF][\uDC00-\uDFFF]|[\uD800-\uDFFF]/g, (m) => (m.length === 2 ? m : ""));
+const carriable = (s: string): string => dropLoneSurrogates(s.replace(UNCARRIABLE, ""));
+const escapeText = (s: string): string => (NEEDS_CARE.test(s) ? carriable(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\r/g, "&#13;") : s);
+const escapeAttr = (s: string): string =>
+  NEEDS_CARE.test(s) ? carriable(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/\t/g, "&#9;").replace(/\n/g, "&#10;").replace(/\r/g, "&#13;") : s;
 
 /** Serialize a CoreElement subtree to XML (no pretty-printing). */
 export function serialize(el: CoreElement): string {
@@ -88,8 +186,9 @@ export function serialize(el: CoreElement): string {
 /**
  * Human-readable serialization: elements indented two spaces per level.
  * Elements with TEXT content serialize compactly on one line (indenting
- * inside mixed content would change it); fromDom drops whitespace-only
- * text nodes, so pretty output reloads to the identical tree (fixpoint).
+ * inside mixed content would change it); what this adds between elements
+ * is whitespace with a line break, which fromDom reads as indentation and
+ * drops, so pretty output reloads to the identical tree (fixpoint).
  */
 export function serializePretty(el: CoreElement, depth = 0): string {
   const pad = "  ".repeat(depth);

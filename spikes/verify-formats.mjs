@@ -24,7 +24,7 @@ import { createServer } from "vite";
 import { chromium } from "playwright";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 
-const ROOT = process.env.BATTUTA_ROOT ?? "/home/flux/projects/battuta";
+const ROOT = process.env.BATTUTA_ROOT ?? new URL("..", import.meta.url).pathname.replace(/\/$/, "");
 const CHROME = process.env.CHROME ?? "/usr/bin/google-chrome";
 const SCRATCH = process.env.SCRATCH ?? "/tmp/battuta-e2e";
 mkdirSync(SCRATCH, { recursive: true });
