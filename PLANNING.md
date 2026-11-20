@@ -266,6 +266,15 @@ falls back to writing in place without a word — the file's creation time
 tells which ran. With it, the tablet pass's untried checks under the
 policy: the pen, the PDF reference, the pitch reference and the share
 sheet, on both tablets.
+**Run (2026-11-20).** By the user's hand, on the debug builds of the
+tablet pass (the two fixes of slice 9 change nothing on a tablet); the
+iPad launched on in-memory storage. The user reports both working. The
+iPad's `shell.log` over its two launches holds no violation but the
+probe's own refusal, one a launch; the Galaxy's logcat, recorded for the
+run, holds nothing of battuta's, so it confirms nothing there. The
+creation time, the user reports, came out as it should — the write that
+replaces ran in a picked folder — and the score, shared through the share
+sheet to the Files app, is there.
 
 ### Held from the phase's second review (2026-11-20)
 

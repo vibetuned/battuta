@@ -323,7 +323,12 @@ moves with the release.
   leaves on Android written down in slice 5; the upgrade path is closed
   as slice 9; and before the store builds, a score in a picked iCloud
   folder is saved twice on the iPad, with the tablet pass's untried
-  checks.
+  checks. Run by the user the same day, the iPad on in-memory storage:
+  both tablets working, the user reports; the iPad's log shows nothing
+  blocked by the policy but the probe's own refusal; the Galaxy's logcat
+  recorded nothing of battuta's in the run; the file's creation time came
+  out as it should — the write that replaces ran in a picked folder — and
+  the score shared to the Files app is there, the user reports.
 - **Slice 9: the upgrade path (2026-11-20).** The shell's record of
   grants starts empty, so on the first launch after this version every
   restored tab's path and the folder view's folder are not granted. A
