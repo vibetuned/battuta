@@ -286,7 +286,9 @@ export function synthesizeRowHeader(score: CoreScore, contexts: MeasureContext[]
     `</score></mdiv></body></music>`,
     `</mei>`,
   ].join("\n");
-  return { xml, key: `rowhdr-${contextHash(ctx)}`, measureIds: [] };
+  // The definitions as drawn are part of the key: a staff-group change
+  // (bar.thru, a brace) is in them and not in the context (phase 12).
+  return { xml, key: `rowhdr-${contextHash(ctx)}-${hashString(scoreDefXml)}`, measureIds: [] };
 }
 
 /** Synthesize the slice document for measures [from, from+count). */
@@ -317,7 +319,10 @@ export function synthesizeTile(score: CoreScore, contexts: MeasureContext[], fro
     `</score></mdiv></body></music>`,
     `</mei>`,
   ].join("\n");
-  const key = `${contextHash(ctx)}-${hashString(measuresXml)}-${headerKey(headerSpec(header))}`;
+  // Everything Verovio is given is in the key — the definitions as drawn
+  // too: a staff-group change (bar.thru) alters them and neither the
+  // context nor the measures, and the stale tile stayed on screen (phase 12).
+  const key = `${contextHash(ctx)}-${hashString(scoreDefXml)}-${hashString(measuresXml)}-${headerKey(headerSpec(header))}`;
   const measureIds = measures.map((m) => m.attrs["xml:id"] ?? "");
   return { xml, key, measureIds };
 }

@@ -55,6 +55,14 @@ LOG=$(BATTUTA_SHELL_TEST_FILE="$OUT" BATTUTA_MIDI_TEST=1 BATTUTA_WORKSPACE_TEST_
 echo "$LOG" | grep -q "page loaded: tauri://localhost" && echo "PASS  embedded assets load over tauri://" || { echo "FAIL  page never loaded"; exit 1; }
 echo "$LOG" | grep -q "storage: ephemeral" && echo "PASS  the shell runs on an in-memory data store" || { echo "FAIL  the shell ignored BATTUTA_EPHEMERAL_STORAGE"; exit 1; }
 echo "$LOG" | grep -qE "probe: __TAURI__=present tiles=[1-9]" && echo "PASS  the score renders (tiles > 0)" || { echo "FAIL  no tiles rendered"; exit 1; }
+# probe9 (phase 12): the content security policy — in force (the page was
+# refused the one harmless thing it forbids), and nothing the editor needs
+# was blocked along the way (a debug shell logs every violation as "csp:";
+# the other probes below load the lazy chunks, the workers, the piano, a PDF).
+echo "$LOG" | grep -q "probe9: policy in force" && echo "PASS  the content security policy is in force" || { echo "FAIL  the content security policy is not in force"; exit 1; }
+# (probe9's own refusal is logged as "blocked eval": that one is the check.)
+CSP_BLOCKED=$(echo "$LOG" | grep '\[js\] csp:' | grep -v 'script-src blocked eval' | head -1 || true)
+[ -z "$CSP_BLOCKED" ] && echo "PASS  the policy blocked nothing the editor uses" || { echo "FAIL  the policy blocked something the editor uses: $CSP_BLOCKED"; exit 1; }
 echo "$LOG" | grep -q "selftest: saved" && grep -q "<mei" "$OUT" && echo "PASS  save_score writes real MEI to disk" || { echo "FAIL  save self-test"; exit 1; }
 echo "$LOG" | grep -q "probe2: midi=MIDI <>" && echo "PASS  native MIDI bridge reaches the status bar" || { echo "FAIL  MIDI bridge (device list)"; exit 1; }
 echo "$LOG" | grep -q "MIDI note received" && echo "PASS  bridged note events reach the editor" || { echo "FAIL  MIDI bridge (notes)"; exit 1; }

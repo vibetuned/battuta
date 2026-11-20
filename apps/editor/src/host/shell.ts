@@ -10,6 +10,12 @@ export const shellPlatform = (): { platform: string; mobile: boolean; debug?: bo
   return (window as unknown as { __BATTUTA_SHELL__?: { platform: string; mobile: boolean; debug?: boolean } }).__BATTUTA_SHELL__ ?? null;
 };
 
+/** May the page hang its test handles on `window` (`__SESSION__`,
+ * `__HOST__`, `__PLAYBACK__`)? In a dev build of the page and in a DEBUG
+ * build of the shell — which is what the smokes run. A released shell
+ * exposes none (phase 12, slice 5; it was "any shell"). */
+export const testHooks = (): boolean => import.meta.env.DEV || shellPlatform()?.debug === true;
+
 /** The shell's bridge — files by path, folders, and (on desktop) native
  * dialogs and MIDI. Null in a browser. The tablet shells answer the
  * portable commands only; what opens a dialog goes through `./tablet`

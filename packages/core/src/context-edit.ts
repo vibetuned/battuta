@@ -41,6 +41,9 @@ export type ContextPlan = { ok: true } | { ok: false; reason: string };
 export function planContextChange(score: CoreScore, contexts: MeasureContext[], measureIndex: number, spec: ContextChangeSpec): ContextPlan {
   if (measureIndex < 0 || measureIndex >= score.measures.length) return { ok: false, reason: "no measure at the caret" };
   if (spec.clef && spec.staffN === undefined) return { ok: false, reason: "clef changes need a target staff" };
+  // A clef on a staff the score does not have was let through here and
+  // thrown by the command — after it had written the key (phase 12).
+  if (spec.clef && !contexts[measureIndex]?.has(spec.staffN!)) return { ok: false, reason: `no staff ${spec.staffN} to change the clef of` };
   if (!spec.keysig && !spec.meter && !spec.clef) return { ok: false, reason: "nothing to change" };
   if (spec.meter) {
     const startMeter = contexts[measureIndex]?.values().next().value?.meter;
@@ -118,7 +121,20 @@ export class ChangeContextCommand implements Command {
     }
   }
 
+  /** A change that cannot be completed is taken back before it throws: a
+   * key and a clef in one change wrote the key, threw on the clef (a
+   * staff that is not there) and left the document changed with nothing to
+   * undo (phase 12, slice 8). */
   apply(ctx: CommandContext): DirtyRegion[] {
+    try {
+      return this.write(ctx);
+    } catch (e) {
+      this.revert(ctx);
+      throw e;
+    }
+  }
+
+  private write(ctx: CommandContext): DirtyRegion[] {
     this.minted.rewind();
     this.attrMementos = [];
     this.removedChildren = [];

@@ -89,3 +89,24 @@ describe("ChangeContextCommand", () => {
     expect(snap()).toBe(before);
   });
 });
+
+// Phase 12, slice 8.
+describe("ChangeContextCommand: a refused change leaves the document as it found it", () => {
+  const doc = () => scoreFrom(mei(`${measure(1)} ${measure(2)} ${measure(3)}`));
+
+  it("the plan refuses a clef on a staff the score does not have", () => {
+    const { score, contexts } = doc();
+    expect(planContextChange(score, contexts, 0, { clef: { shape: "F", line: 4 }, staffN: 9 })).toMatchObject({ ok: false });
+    expect(planContextChange(score, contexts, 2, { keysig: "3f", clef: { shape: "F", line: 4 }, staffN: 9 })).toMatchObject({ ok: false });
+    expect(planContextChange(score, contexts, 2, { clef: { shape: "F", line: 4 }, staffN: 2 })).toEqual({ ok: true });
+  });
+
+  it("a key AND a clef on a missing staff: the command throws and has written nothing — at the first measure and later", () => {
+    for (const at of [0, 1]) {
+      const { score } = doc();
+      const before = serialize(score.scoreEl);
+      expect(() => new ChangeContextCommand(at, { keysig: "3f", clef: { shape: "F", line: 4 }, staffN: 9 }).apply(ctxFor(score))).toThrow();
+      expect(serialize(score.scoreEl)).toBe(before);
+    }
+  });
+});

@@ -5,8 +5,14 @@
  * an edit invalidates exactly the tiles whose key changed — including all
  * downstream tiles after a clef/key/meter change, whose context hash changes
  * with no special-case logic (DESIGN.md).
+ *
+ * Every engraving passes the allow-list here, once, as it arrives from a
+ * worker (phase 12, slice 5; ./sanitizeSvg): what is cached, handed to the
+ * edit view, streamed to the page view and exported is the filtered
+ * drawing — nothing downstream sees Verovio's raw output.
  */
 import type { Timemap } from "@battuta/api";
+import { sanitizeSvg, browserSvgDom, type SvgDom } from "./sanitizeSvg";
 
 export interface TileResult {
   svg: string;
@@ -18,6 +24,17 @@ export interface TileResult {
 /** The timemap as the worker returns it: the api's `Timemap` (a render service hands it to plugins as data), plus the worker's error. */
 export type PlaybackData = Timemap & { error?: string };
 export type { TimemapEvent } from "@battuta/api";
+
+/** The page's parser and serializer, made on first use (the pool is built before any engraving exists). */
+let svgDom: SvgDom | null = null;
+/** What the filter removed, said once each: a legitimate attribute missing from the list must not thin drawings silently. */
+const reported = new Set<string>();
+const filtered = (svg: string): string =>
+  sanitizeSvg(svg, (svgDom ??= browserSvgDom()), (what) => {
+    if (reported.has(what) || reported.size > 50) return;
+    reported.add(what);
+    console.warn(`engraving: removed ${what} (not on the allow-list — src/render/sanitizeSvg.ts)`);
+  });
 
 interface Job {
   xml: string;
@@ -130,7 +147,7 @@ export class RenderPool {
     const w = this.workers[0]!;
     await w.ready;
     return new Promise((resolve) => {
-      w.renderPages(this.nextId++, xml, JSON.stringify(options ?? {}), onPage, resolve);
+      w.renderPages(this.nextId++, xml, JSON.stringify(options ?? {}), (index, svg) => onPage(index, filtered(svg)), resolve);
     });
   }
 
@@ -150,7 +167,8 @@ export class RenderPool {
     if (!job) return;
     worker.busy = true;
     await worker.ready;
-    worker.renderTile(this.nextId++, job.xml, job.optionsJson, ({ svg, renderMs, error }) => {
+    worker.renderTile(this.nextId++, job.xml, job.optionsJson, ({ svg: raw, renderMs, error }) => {
+      const svg = error === undefined ? filtered(raw) : raw;
       if (error === undefined) {
         this.cache.set(job.key, svg);
         if (this.cache.size > CACHE_MAX) {

@@ -178,6 +178,9 @@ function makeCommand(ctx: CommandContext, d: CmdDescriptor): Command | null {
         : d.param % 3 === 1
           ? { clef: { shape: ["G", "F", "C"][d.param % 3]!, line: [2, 4, 3][d.param % 3]! }, staffN: (d.param % 2) + 1 }
           : { meter: { count: String((d.param % 6) + 2), unit: ["4", "8"][d.param % 2]! } };
+      // Now and then, past the plan: a key with a clef on a staff that is
+      // not there — the command throws, and must have written nothing.
+      if (d.param % 11 === 0) return new ChangeContextCommand(m, { keysig: "3f", clef: { shape: "F", line: 4 }, staffN: 9 });
       const contexts = resolveContexts(ctx.score);
       const plan = planContextChange(ctx.score, contexts, m, spec);
       return plan.ok ? new ChangeContextCommand(m, spec) : null;

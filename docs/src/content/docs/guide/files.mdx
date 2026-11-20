@@ -81,6 +81,17 @@ closes). **Closing the app or crashing loses at most the last second of
 work**: the next start brings the whole session back, restored-dirty tabs
 keeping their star until you actually save.
 
+In the desktop app a restored tab is checked against its file. If the file
+changed while battuta was closed and the tab had **nothing unsaved**, the tab
+simply shows the file as it is now. If the tab **had unsaved changes**, battuta
+asks once, as it starts: load the file from disk, or keep the tab — and a tab
+you keep asks again before it saves over the file. A file that is gone leaves
+its tab starred: it is the only copy.
+
+If one score of the session cannot be read back, the others still return, and
+battuta names the one that did not. A session too large for the storage is not
+kept — battuta says so when it happens: save your scores.
+
 ### Close confirmation
 
 Closing a **starred tab** asks before discarding its edits; clean tabs close
@@ -93,6 +104,18 @@ In the desktop app, battuta records each file's modification time when it opens
 or saves it. If another program has rewritten the file since, <kbd>ctrl</kbd> +
 <kbd>s</kbd> alerts you before overwriting the external changes — save-as keeps
 both versions.
+
+In the desktop app battuta saves, without asking, only where you pointed it:
+a file you opened or saved through its dialogs or opened from your file
+manager, and any folder you picked in the [folder view](../folder-view/) —
+with everything inside it, however deep. It remembers them between sessions.
+A score held at any other path gets the save-as dialog once, and is
+remembered from then on. (After updating from 1.3.0 this happens once for the
+scores and the folder you already had open.)
+
+A save never leaves a half-written score: battuta writes the new file beside the
+old one and swaps them, so a crash or a full disk in the middle leaves the score
+as it was. A file is open in one tab only — opening it again shows that tab.
 
 <Aside type="note" title="Where the safety net thins">
 Session restore lives in the app's local storage: clearing the browser's site

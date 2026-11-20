@@ -2,7 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRe
 import { synthesizeTile, synthesizeRowHeader, contextHash, caretLeft, caretRight, caretVertical, eventRange, normalizeBlock, fragmentToText, type CaretPosition, type TileHeader, type BlockSelection, type ClipboardFragment } from "@battuta/core";
 import { RenderPool, type TileResult } from "./render/renderPool";
 import { keyMatches, type Keymap, type Layout } from "./keymap";
-import { host, useStore, Slot, Panels, SIDE_PANEL_WIDTH, SAFE_TOP, SAFE_BOTTOM, SAFE_LEFT, SAFE_RIGHT, useNarrowScreen, shellPlatform, LaneInput, laneFace, TileOverlays, EndTileOverlays, TileBands, rowBandHeights, confirmDialog, tauriInvoke, onTablet, blockOfEvents, rule, gate, modal, isMod, writtenBy, type ActionStep, type KeyEvent, type Outcome, type OverlayStore } from "./host";
+import { host, useStore, Slot, Panels, SIDE_PANEL_WIDTH, SAFE_TOP, SAFE_BOTTOM, SAFE_LEFT, SAFE_RIGHT, useNarrowScreen, shellPlatform, LaneInput, laneFace, TileOverlays, EndTileOverlays, TileBands, rowBandHeights, confirmDialog, tauriInvoke, onTablet, blockOfEvents, rule, gate, modal, isMod, writtenBy, type ActionStep, type KeyEvent, type Outcome, type OverlayStore, testHooks } from "./host";
 import { ShortcutEditor } from "./ShortcutEditor";
 // The about box and its notices load when it opens (phase 10, M4).
 const About = lazy(() => import("./About").then((m) => ({ default: m.About })));
@@ -13,7 +13,7 @@ import { DocumentSession } from "./session";
 // exactly those blocks via @font-face unicode-range below.
 import notoMusicUrl from "./assets/fonts/NotoMusic-Regular.woff2?url";
 import type { DocumentInfo, LaneSpec } from "@battuta/api";
-import { saveStoredSession, loadStoredSession, clearStoredSession, type StoredSession } from "./sessionStore";
+import { saveStoredSession, loadStoredSession, clearStoredSession, restoreCheck, type StoredSession, type StoredDoc } from "./sessionStore";
 
 /** savedMarks sentinel for restored-dirty docs: never equals an editMark,
  * so the tab shows its star until the user actually saves. */
@@ -692,12 +692,17 @@ export default function App() {
    * compares against it so an EXTERNAL change is alerted before it
    * would be overwritten (shell only; browsers have no file identity). */
   const diskMtimes = useRef(new Map<string, number>());
+  /** Bumped when a time is recorded: the stored session carries each tab's
+   * time (phase 12), so it is stored again once the shell has answered. */
+  const [diskTick, setDiskTick] = useState(0);
   const recordMtime = useCallback((path: string) => {
     const invoke = tauriInvoke();
     if (!invoke) return;
     invoke("file_mtime", { path })
       .then((m) => {
-        if (typeof m === "number") diskMtimes.current.set(path, m);
+        if (typeof m !== "number" || diskMtimes.current.get(path) === m) return;
+        diskMtimes.current.set(path, m);
+        setDiskTick((t) => t + 1);
       })
       .catch(() => undefined);
   }, []);
@@ -708,7 +713,7 @@ export default function App() {
       setError(null);
       try {
         const s = new DocumentSession(xml);
-        if (import.meta.env.DEV || "__TAURI__" in window) (window as unknown as Record<string, unknown>).__SESSION__ = s;
+        if (testHooks()) (window as unknown as Record<string, unknown>).__SESSION__ = s;
         const doc: OpenDoc = { id: nextDocId++, name, session: s, ...(path ? { path } : {}) };
         savedMarks.current.set(doc.id, s.editMark);
         if (path) recordMtime(path);
@@ -739,7 +744,7 @@ export default function App() {
   const newDoc = useCallback(() => {
     try {
       const s = new DocumentSession(blankScore());
-      if (import.meta.env.DEV || "__TAURI__" in window) (window as unknown as Record<string, unknown>).__SESSION__ = s;
+      if (testHooks()) (window as unknown as Record<string, unknown>).__SESSION__ = s;
       const id = nextDocId++;
       savedMarks.current.set(id, s.editMark);
       setDocs((ds) => {
@@ -756,33 +761,138 @@ export default function App() {
 
   // Open the default document on startup (ref-guarded: StrictMode runs
   // mount effects twice, and two fetches would open two tabs).
-  /** Bring back the persisted tabs (crash/close recovery). */
-  const restoreSession = useCallback(
-    (s: StoredSession): boolean => {
+  /** Bring back the persisted tabs (crash/close recovery) — document by
+   * document (phase 12): one that no longer parses is reported and the
+   * others come back; it used to take the whole session with it. Each
+   * restored tab knows its file's time as the session stored it, so the
+   * save guard holds across a restart; `reconcileRestored` then asks the
+   * shell what happened to each file meanwhile. */
+  const restoreSession = useCallback((s: StoredSession): { restored: boolean; tabs: { id: number; stored: StoredDoc }[]; failed: { stored: StoredDoc; message: string }[] } => {
+    const created: OpenDoc[] = [];
+    const tabs: { id: number; stored: StoredDoc }[] = [];
+    const failed: { stored: StoredDoc; message: string }[] = [];
+    let act: OpenDoc | undefined;
+    s.docs.forEach((sd, i) => {
       try {
-        const created: OpenDoc[] = [];
-        for (const sd of s.docs) {
-          const sess = new DocumentSession(sd.xml);
-          const id = nextDocId++;
-          created.push({ id, name: sd.name, session: sess, ...(sd.path ? { path: sd.path } : {}) });
-          savedMarks.current.set(id, sd.dirty ? RESTORED_DIRTY : sess.editMark);
-        }
-        if (created.length === 0) return false;
-        setDocs(created);
-        const act = created[Math.min(Math.max(0, s.active), created.length - 1)]!;
-        setActiveId(act.id);
-        if (import.meta.env.DEV || "__TAURI__" in window) (window as unknown as Record<string, unknown>).__SESSION__ = act.session;
-        setVersion(act.session.version);
-        setNotice(`session restored (${created.length} document${created.length > 1 ? "s" : ""})`);
-        return true;
+        const sess = new DocumentSession(sd.xml);
+        const id = nextDocId++;
+        const doc: OpenDoc = { id, name: sd.name, session: sess, ...(sd.path ? { path: sd.path } : {}) };
+        created.push(doc);
+        tabs.push({ id, stored: sd });
+        savedMarks.current.set(id, sd.dirty ? RESTORED_DIRTY : sess.editMark);
+        if (sd.path && sd.mtime !== undefined) diskMtimes.current.set(sd.path, sd.mtime);
+        if (i === s.active) act = doc;
       } catch (e) {
-        setError(`session restore failed: ${e instanceof Error ? e.message : e}`);
-        clearStoredSession(); // a poisoned blob must not block every start
-        return false;
+        failed.push({ stored: sd, message: e instanceof Error ? e.message : String(e) });
+      }
+    });
+    if (failed.length) setError(`could not restore ${failed.map((f) => `"${f.stored.name}"`).join(", ")} from the last session: ${failed[0]!.message.split("\n")[0]}`);
+    if (created.length === 0) return { restored: false, tabs, failed };
+    setDocs(created);
+    docsRef.current = created; // a launch argument for one of these files must find its tab (the render is yet to come)
+    act ??= created[created.length - 1]!;
+    setActiveId(act.id);
+    if (testHooks()) (window as unknown as Record<string, unknown>).__SESSION__ = act.session;
+    setVersion(act.session.version);
+    setNotice(`session restored (${created.length} document${created.length > 1 ? "s" : ""})`);
+    return { restored: true, tabs, failed };
+  }, []);
+
+  /** A restored tab takes a new document (its file's, read again). */
+  const replaceDocSession = useCallback(
+    (id: number, xml: string) => {
+      const sess = new DocumentSession(xml);
+      savedMarks.current.set(id, sess.editMark);
+      setDocs((ds) => ds.map((d) => (d.id === id ? { ...d, session: sess } : d)));
+      if (activeIdRef.current === id) {
+        resetDocUiState();
+        if (testHooks()) (window as unknown as Record<string, unknown>).__SESSION__ = sess;
+        setVersion(sess.version);
       }
     },
-    [],
+    [resetDocUiState],
   );
+
+  /**
+   * What happened to each restored tab's file while battuta was closed
+   * (phase 12, slice 4 — a restored tab used to save over a newer file
+   * without a question). Unchanged: nothing. Changed, and the tab has
+   * nothing unsaved: the tab takes the file's content, unasked — there is
+   * nothing to lose. Changed, and the tab has unsaved changes: the user is
+   * asked here, at restore (the user, 2026-11-20); kept, the tab holds the
+   * time it knew, so its save asks again before overwriting. Gone: the tab
+   * is the only copy, and says so.
+   */
+  const reconcileRestored = useCallback(
+    async (tabs: { id: number; stored: StoredDoc }[]) => {
+      const invoke = tauriInvoke();
+      if (!invoke) return;
+      for (const { id, stored } of tabs) {
+        const path = stored.path;
+        if (!path) continue;
+        let onDisk: number | null;
+        try {
+          const m = await invoke("file_mtime", { path });
+          onDisk = typeof m === "number" ? m : null;
+        } catch {
+          continue; // the shell cannot say: as before
+        }
+        // The tab as it is NOW, not as it was stored: the shell answers late
+        // (a slow disk, a question on an earlier tab), and a tab edited
+        // meanwhile has unsaved changes whatever the session said.
+        const unsaved = (): boolean => {
+          const tab = docsRef.current.find((d) => d.id === id);
+          return tab !== undefined && tab.session.editMark !== (savedMarks.current.get(id) ?? null);
+        };
+        const open = (): boolean => docsRef.current.some((d) => d.id === id);
+        if (!open()) continue; // closed meanwhile
+        const check = restoreCheck({ ...stored, dirty: unsaved() }, onDisk);
+        if (check === "same") continue;
+        if (check === "unknown") {
+          // A session 1.3.0 stored, without the time: it cannot tell, and the tab trusts the file as it is now.
+          if (onDisk !== null) diskMtimes.current.set(path, onDisk);
+          continue;
+        }
+        if (check === "missing") {
+          // A tablet's picked folder answers only once its permission is taken up again: not "gone".
+          if (onTablet()) continue;
+          savedMarks.current.set(id, RESTORED_DIRTY);
+          setDocs((ds) => [...ds]);
+          setNotice(`"${shownPath(path)}" is no longer on disk — this tab is the only copy; saving writes the file again`);
+          continue;
+        }
+        const ask = (): Promise<boolean> =>
+          confirmDialog(
+            `"${shownPath(path)}" changed on disk while battuta was closed, and this tab has unsaved changes.\n\nLoad the file from disk? The unsaved changes in this tab would be lost.\n\n(Cancel keeps the tab as it is: saving it will ask before overwriting the file.)`,
+          );
+        if (check === "ask" && !(await ask())) continue;
+        try {
+          const xml = (await invoke("read_score", { path })) as string;
+          // Edited while the file was being read, and not asked yet: ask.
+          if (check !== "ask" && unsaved() && !(await ask())) continue;
+          if (!open()) continue;
+          replaceDocSession(id, xml);
+          diskMtimes.current.set(path, onDisk!);
+          setDiskTick((t) => t + 1);
+          setNotice(check === "ask" ? `loaded ${shownPath(path)} from disk` : `"${stored.name}" changed on disk while battuta was closed — reloaded`);
+        } catch (e) {
+          setNotice(`could not read ${shownPath(path)}: ${e instanceof Error ? e.message : e}`);
+        }
+      }
+    },
+    [replaceDocSession],
+  );
+
+  /** A stored document that could not be read back, with something to lose
+   * (unsaved changes, or no file of its own): its text can be saved as it
+   * is, to repair by hand. Otherwise the file on disk is the same text. */
+  const offerUnrestored = async (failed: { stored: StoredDoc; message: string }[]) => {
+    for (const { stored, message } of failed) {
+      if (!stored.dirty && stored.path) continue;
+      const save = await confirmDialog(`"${stored.name}" from the last session could not be read (${message.split("\n")[0]}).\n\nSave its text to a file, to repair it by hand?`);
+      if (save) await saveExportRef.current(`${stored.name}.mei`, stored.xml, "application/xml").catch((e) => setNotice(`save failed: ${e}`));
+    }
+  };
 
   const openedInitial = useRef(false);
   useEffect(() => {
@@ -791,7 +901,9 @@ export default function App() {
     // Crash/close recovery first. DEV restores only when unsaved work is
     // at stake (the fixture is the dev workflow; e2e contexts are fresh).
     const stored = loadStoredSession();
-    const restored = stored !== null && stored.docs.length > 0 && (!import.meta.env.DEV || stored.docs.some((d) => d.dirty)) ? restoreSession(stored) : false;
+    const outcome = stored !== null && stored.docs.length > 0 && (!import.meta.env.DEV || stored.docs.some((d) => d.dirty)) ? restoreSession(stored) : null;
+    const restored = outcome?.restored ?? false;
+    if (outcome) void reconcileRestored(outcome.tabs).then(() => offerUnrestored(outcome.failed));
     if (import.meta.env.DEV) {
       if (!restored) openDoc(DEV_FIXTURE);
       return;
@@ -825,7 +937,7 @@ export default function App() {
     resetDocUiState();
     const s = docs.find((d) => d.id === id)?.session;
     if (s) {
-      if (import.meta.env.DEV || "__TAURI__" in window) (window as unknown as Record<string, unknown>).__SESSION__ = s;
+      if (testHooks()) (window as unknown as Record<string, unknown>).__SESSION__ = s;
       setVersion(s.version);
     }
   };
@@ -841,21 +953,31 @@ export default function App() {
         ...(d.path ? { path: d.path } : {}),
         xml: d.session.saveDocument(),
         dirty: d.session.editMark !== (savedMarks.current.get(d.id) ?? null),
+        ...(d.path && diskMtimes.current.has(d.path) ? { mtime: diskMtimes.current.get(d.path)! } : {}),
       })),
       active: Math.max(0, docs.findIndex((d) => d.id === activeId)),
     };
   }, [docs, activeId]);
   const buildStoredRef = useRef(buildStoredSession);
   buildStoredRef.current = buildStoredSession;
+  /** True while the storage refuses the session — said once, when it starts
+   * (phase 12: it used to be swallowed, and a large score was simply not
+   * recovered after a close). */
+  const persistRefused = useRef(false);
   const persistSession = useCallback(() => {
     const s = buildStoredRef.current();
-    if (s) saveStoredSession(s);
-    else clearStoredSession();
+    if (!s) {
+      clearStoredSession();
+      return;
+    }
+    const ok = saveStoredSession(s);
+    if (!ok && !persistRefused.current) setNotice("this session is too large to keep for recovery: unsaved changes will not be restored if battuta closes — save your scores");
+    persistRefused.current = !ok;
   }, []);
   useEffect(() => {
     const t = setTimeout(persistSession, 1000);
     return () => clearTimeout(t);
-  }, [docs, activeId, version, persistSession]);
+  }, [docs, activeId, version, diskTick, persistSession]);
   useEffect(() => {
     window.addEventListener("beforeunload", persistSession);
     return () => window.removeEventListener("beforeunload", persistSession);
@@ -871,7 +993,7 @@ export default function App() {
       if (next) setZoom(zoomByDoc.current.get(next.id) ?? zoom);
       resetDocUiState();
       if (next) {
-        if (import.meta.env.DEV || "__TAURI__" in window) (window as unknown as Record<string, unknown>).__SESSION__ = next.session;
+        if (testHooks()) (window as unknown as Record<string, unknown>).__SESSION__ = next.session;
         setVersion(next.session.version);
       }
     }
@@ -1133,6 +1255,15 @@ export default function App() {
         return;
       }
       if (fmt === "mei") {
+        // A file is open ONCE (phase 12): the open dialog and a launch
+        // argument focus the tab that has it — two tabs on one path each
+        // saved over the other, the guard seeing only the last write.
+        const already = path ? docsRef.current.find((d) => d.path === path) : undefined;
+        if (already) {
+          switchDocRef.current(already.id);
+          setNotice(`${already.name} is already open`);
+          return;
+        }
         openXml(docNameFromPath(filename), text ?? new TextDecoder().decode(data as ArrayBuffer), path);
         return;
       }
@@ -1191,9 +1322,14 @@ export default function App() {
     (saveAs = false) => {
       if (!session || !active) return;
       const xml = session.saveDocument();
+      // The state this save writes. An edit made while the write is out —
+      // a quick key, a note from MIDI, the pen — is NOT in the file: the
+      // tab is marked for what was written, so it stays unsaved (phase 12;
+      // it was marked for the state at the moment the write returned).
+      const written = session.editMark;
       const invoke = tauriInvoke();
       const markSaved = () => {
-        savedMarks.current.set(active.id, active.session.editMark);
+        savedMarks.current.set(active.id, written);
         setDocs((ds) => [...ds]); // re-render: the tab's dirty star clears
       };
       if (!invoke) {
@@ -1234,6 +1370,20 @@ export default function App() {
           .catch((e) => setNotice(`save failed: ${e}`));
         return;
       }
+      /** The save-as dialog: the user names the file, which grants it. */
+      const saveWithDialog = () =>
+        invoke("save_score_as", { contents: xml, suggested: `${active.name}.mei`, dir: loadSettings().lastDir ?? null })
+          .then((r) => {
+            const path = r as string | null;
+            if (!path) return; // cancelled
+            rememberDir(path);
+            recordMtime(path);
+            const name = docNameFromPath(path);
+            markSaved();
+            setDocs((ds) => ds.map((d) => (d.id === active.id ? { ...d, path, name } : d)));
+            setNotice(`saved ${path}`);
+          })
+          .catch((e) => setNotice(`save failed: ${e}`));
       if (!saveAs && active.path) {
         const path = active.path;
         const write = () =>
@@ -1243,7 +1393,17 @@ export default function App() {
               recordMtime(path);
               setNotice(`saved ${shownPath(path)}`);
             })
-            .catch((e) => setNotice(`save failed: ${e}`));
+            .catch((e) => {
+              // The shell saves only where the user opened, saved or picked
+              // (phase 12, slice 5): a tab holding another path — one a
+              // session stored before the shell kept its record — names
+              // its file again, once, in the dialog.
+              if (String(e instanceof Error ? e.message : e).includes("not granted")) {
+                setNotice(`choose where to save ${active.name}.mei — battuta saves unasked only to files and folders you opened in it`);
+                return saveWithDialog();
+              }
+              setNotice(`save failed: ${e}`);
+            });
         // External-change guard: the file may have been edited by another
         // program since it was opened/last saved — alert before clobbering.
         invoke("file_mtime", { path })
@@ -1261,18 +1421,7 @@ export default function App() {
           .catch(() => void write()); // mtime unavailable: save normally
         return;
       }
-      invoke("save_score_as", { contents: xml, suggested: `${active.name}.mei`, dir: loadSettings().lastDir ?? null })
-        .then((r) => {
-          const path = r as string | null;
-          if (!path) return; // cancelled
-          rememberDir(path);
-          recordMtime(path);
-          const name = docNameFromPath(path);
-          markSaved();
-          setDocs((ds) => ds.map((d) => (d.id === active.id ? { ...d, path, name } : d)));
-          setNotice(`saved ${path}`);
-        })
-        .catch((e) => setNotice(`save failed: ${e}`));
+      void saveWithDialog();
     },
     [session, active, recordMtime],
   );
@@ -1463,6 +1612,10 @@ export default function App() {
   // that changes on disk under any watched folder is noticed at once — the
   // save-time guard stays as the last line.
   const docsRef = useRef(docs);
+  const activeIdRef = useRef(activeId);
+  activeIdRef.current = activeId;
+  const saveExportRef = useRef(saveExport);
+  saveExportRef.current = saveExport;
   docsRef.current = docs;
   const switchDocRef = useRef(switchDoc);
   switchDocRef.current = switchDoc;
@@ -1566,7 +1719,7 @@ export default function App() {
         if (data.error) throw new Error(data.error);
         const { error: _error, ...timemap } = data;
         // The e2e scripts read the timemap and the tie graph off this hook.
-        if (import.meta.env.DEV || "__TAURI__" in window) (window as unknown as Record<string, unknown>).__PLAYBACK__ = { ...timemap, shaping: session.notationFacts() };
+        if (testHooks()) (window as unknown as Record<string, unknown>).__PLAYBACK__ = { ...timemap, shaping: session.notationFacts() };
         return timemap;
       },
       notation: () => session.notationFacts(),

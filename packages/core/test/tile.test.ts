@@ -196,3 +196,20 @@ describe("edge tie stubs", () => {
     expect(both.xml).not.toContain("<tie ");
   });
 });
+
+// Phase 12, slice 8.
+describe("the cache key covers everything the tile is drawn from", () => {
+  it("a staff-group change gives the tile and the row header another key (the definitions changed, the measures did not)", async () => {
+    const { CycleStaffGroupCommand, resolveContexts } = await import("../src/index.js");
+    const { score } = scoreFrom(mei(`${measure(1)} ${measure(2)}`));
+    const tile = () => synthesizeTile(score, resolveContexts(score), 0);
+    const header = () => synthesizeRowHeader(score, resolveContexts(score), 0);
+    const [t0, h0] = [tile(), header()];
+    new CycleStaffGroupCommand(1, 2).apply({ score, index: buildEventIndex(score) });
+    const [t1, h1] = [tile(), header()];
+    expect(t1.xml).not.toBe(t0.xml); // what Verovio is given changed…
+    expect(t1.key).not.toBe(t0.key); // …so the cached drawing must not be reused
+    expect(h1.xml).not.toBe(h0.xml);
+    expect(h1.key).not.toBe(h0.key);
+  });
+});

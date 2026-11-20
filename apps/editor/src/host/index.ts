@@ -18,7 +18,7 @@ import { KeymapStore } from "./keymapStore";
 import { SlotStore, PanelStore } from "./slots";
 import { CommandTable, PluginRegistry, type KeyLike } from "./registry";
 export type { KeyLike } from "./registry";
-import { confirmDialog, shellPlatform, tauriInvoke } from "./shell";
+import { confirmDialog, shellPlatform, tauriInvoke, testHooks } from "./shell";
 import type { ScoreLookups } from "./stylus";
 import { createStore, mapStore, type WritableStore } from "./store";
 import { ActionTable } from "./actions";
@@ -477,7 +477,7 @@ const coarsePointer = (): boolean => {
 /** The application's host. Built-in plugins registered; the startup events fired: onStartup, then onPointer:coarse on a touch device. */
 export const host: Host = createHost({ noPlugins: detectNoPlugins(), plugins: BUILTIN_PLUGINS });
 void host.fireStartupEvents({ coarsePointer: coarsePointer() });
-if (typeof window !== "undefined" && (import.meta.env.DEV || "__TAURI__" in window)) (window as unknown as Record<string, unknown>).__HOST__ = host;
+if (typeof window !== "undefined" && testHooks()) (window as unknown as Record<string, unknown>).__HOST__ = host;
 
 export { memorySettings };
 export type { PluginInfo, PluginState } from "./registry";
@@ -500,4 +500,4 @@ export type { MidiBackend } from "./midi";
 export { MidiSink, NOTE_ON, NOTE_OFF } from "./midiSink";
 export { ActionTable, rule, gate, modal, isMod } from "./actions";
 export type { ActionStep, ActionRule, KeyEvent, Outcome } from "./actions";
-export { confirmDialog, tauriInvoke, onTablet, shellPlatform } from "./shell";
+export { confirmDialog, tauriInvoke, onTablet, shellPlatform, testHooks } from "./shell";

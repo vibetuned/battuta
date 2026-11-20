@@ -59,11 +59,15 @@ fail for the reasons slices 2 and 3 fix — and no other.
 `apply()` mints new ids each time it runs, so a redo rebuilds the element
 under another id and the commands after it miss their target: a note
 entered and then sharpened, undone twice and redone twice, comes back
-without its sharp. Each command that creates elements keeps what it
-created on its first apply and puts the same elements back on the next —
-redo is then the edit it was, ids included, and what the session adds
-after a command (ids on pasted content) stays on them. A command that
-throws while being redone stays on the redo stack instead of leaving both.
+without its sharp. Each command that creates elements keeps the IDS it
+minted on its first apply and gives them, in the same order, to what it
+builds on the next (`MintedIds`, internal to core — the elements are
+rebuilt, the ids are kept; built this way and shown to the user on
+2026-11-20, whose answer was "looks good to me") — redo is then the edit
+it was, ids included; and a command
+identifies everything it creates itself, so nothing is left for the
+session to name differently the second time. A command that throws while
+being redone stays on the redo stack instead of leaving both.
 
 **Gates.** The redo property of slice 1; a session-level test through
 `session.execute` (enter or paste, edit the new content, undo twice, redo
@@ -93,9 +97,13 @@ source order; the unwind property of slice 1.
 - A save marks the tab clean for the state it wrote, not for the state at
   the moment the write returns.
 
-**To decide before building (the user).** What a restored tab does when
-its file changed while battuta was closed (ask at restore, or at the first
-save); the stored session's format (a field added to `v1`, or `v2`).
+**Decided (the user, 2026-11-20).** A restored tab whose file changed
+while battuta was closed is settled AT RESTORE, not at its first save;
+the stored session stays `v1` with the file's time added to each
+document — not a breaking change.
+A tab with unsaved changes asks; a tab with nothing unsaved takes the
+file's content WITHOUT a question, there being nothing to lose (built on
+a reading of "at restore", confirmed by the user the same day).
 **Gates.** The browser tests of the review, kept: each case above, the
 shell's file commands replaced by an in-memory stand-in; Rust tests for
 the write.
@@ -107,8 +115,21 @@ the shell gets a content security policy, the file commands accept only
 what the user opened, saved or picked — the set kept in Rust — and the
 bench and test hooks leave release builds.
 
-**To decide before building (the user).** The design: where the allow-list
-runs, the policy's exact text, how granted paths are kept across restarts.
+**Direction (the user, 2026-11-20).** As VS Code does it: nobody working
+in a cloned folder of hundreds of scores is blocked or interrupted. A
+grant is the act of picking — a dialog, a launch argument, a folder picked
+once and remembered — and everything inside a picked folder is then read
+and saved without a question. The design, proposed and accepted the same
+day: the shell keeps, in its own data folder, the folders picked and the
+files opened or saved through a dialog or a launch argument; a path on
+neither list falls back to the save-as dialog; the rendered SVG is
+filtered once, where the render pool receives it; the policy is drafted
+and tried in the desktop shell.
+**As built (2026-11-20).** The record and the policy are the DESKTOP's:
+the tablets' commands and configuration are as they were, to be tried in
+the one tablet pass at the end of the phase. The record starts empty, so
+the first launch after this version asks once for the folder view's
+folder and for each restored tab's file at its first save.
 **Gates.** A test that renders a score carrying foreign markup and finds
 none of it live in the output; Rust tests that the file commands refuse a
 path never granted.
@@ -125,6 +146,18 @@ not with a second parse of itself.
 `cargo test` for the shell; one browser e2e in `test.yml`; the README's
 layout, packaging and signing sections brought to what the repository
 does; DESIGN.md's record of this phase.
+
+### Slice 8 — Two findings of the phase (the user, 2026-11-20: here)
+
+Found by the review's reruns and by slice 1's suite, outside the slices
+above. `ChangeContext`, given a clef on a staff that does not exist with a
+key or meter in the same change, writes the key, throws, and leaves
+nothing to undo: the plan refuses it, and a command that throws leaves the
+document as it found it. A tile is not drawn again after a staff-group
+change — the tile's XML differs (`bar.thru`) and its cache key does not.
+
+**Gates.** An example test each; the properties refuse a kind that throws
+after changing the document.
 
 **Held for the phase after.** Durations of `fTrem`, `graceGrp`, `app`,
 `choice` and `multiRest`; `metcon="false"` in paste; key and meter

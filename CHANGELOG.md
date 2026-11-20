@@ -79,6 +79,136 @@ untouched.
   one case per command with the attribute first in source order (on the
   corpus alone the fuzz met one after 1,477 runs, in the one hunt that
   counted); the properties at 4,000 runs each.
+- **Slice 4: saving does not lose work (2026-11-20).** The user's
+  decisions: a restored tab whose file changed while battuta was closed is
+  settled at restore, not at its first save; the stored session stays `v1`
+  with a field added. Six things, each a case of
+  `spikes/verify-save.mjs` — the built editor in a throwaway browser, the
+  shell's file commands an in-memory stand-in; 22 checks, 17 of which fail
+  on the code before this slice. Nothing of it ran in the real shell. (1) The stored session keeps each tab's
+  file time (`mtime`, the shell's `file_mtime`), and a restored tab holds
+  it: before, a restored tab knew no time, the save guard compared against
+  nothing, and the tab saved over a file that had changed meanwhile without
+  a question. At restore each tab's file is looked at (`restoreCheck`,
+  `sessionStore.ts`): unchanged, nothing; changed and the tab has nothing
+  unsaved, the tab takes the file's content unasked — nothing to lose, and
+  nobody working through a folder of scores is interrupted; changed and
+  the tab has unsaved changes, one question, *load the file from disk?*,
+  whose Cancel keeps the tab (its save then asks before overwriting);
+  gone, the tab is the only copy, says so and counts as unsaved. A session
+  1.3.0 stored has no time and is trusted once, as before. The tab is
+  judged as it is when the shell answers, not as it was stored: one edited
+  meanwhile asks. That a tab with nothing unsaved reloads WITHOUT a
+  question is this session's reading of "at restore", for the user to
+  confirm. The shell answers a new command for it, `read_score` (the text
+  at a tab's path — given any path it reads it, as `save_score` writes and
+  `file_mtime` looks: slice 5 holds the three to what the user granted). (2)
+  A save writes beside the file and renames over it (`write_replacing`,
+  `lib.rs`; `save_score` and `save_score_as`): `std::fs::write` truncated
+  first and wrote after, so a crash or a full disk mid-save left the only
+  copy cut short. The new file takes the old one's permissions, a link is
+  written through, and where no file can be made beside the score the save
+  happens in place as before; a hard link to the score no longer follows
+  it, and extended attributes are not carried over. Android's tree paths
+  save through the content resolver as they did. Four Rust tests. (3) The
+  session is restored document by document: one that no longer parses is
+  named in the error line and the others come back — it used to delete the
+  whole stored session; when it had unsaved changes or no file of its own,
+  its text is offered as a file to repair (a question the slice did not
+  name). (4) A session the storage
+  refuses is said, once, when it starts being refused — it was swallowed,
+  and a large score was simply not recovered after a close. (5) A file is
+  open once: the open dialog and a launch argument focus the tab that has
+  it. (6) A save marks the tab clean for the state it wrote, not for the
+  state when the write returned: an edit landing in between is not in the
+  file and the tab stays unsaved. The initial chunk is 408.8 kB of 450 (406.0 after slice 3).
+  Not done here: the Windows path forms and the single running instance
+  (untested leads of the review), and the storage's size itself — a
+  session past the quota is said, not kept.
+- **Slice 8: two findings of the phase (2026-11-20; the user put them
+  here).** `ChangeContext`, given a key and a clef on a staff the score
+  does not have, wrote the key, threw on the clef and left the document
+  changed with nothing to undo: `planContextChange` now refuses a clef on
+  a missing staff, and the command takes back what it wrote before it
+  throws. A tile was not drawn again after a staff-group change — the
+  definitions it is drawn from changed (`bar.thru`, the brace), its cache
+  key did not: the key now carries a hash of the definitions as drawn, the
+  row header's too. Gates: an example test each (`context-edit.test.ts`,
+  `tile.test.ts`), seen to fail first; the property pool now and then
+  builds the refused change and holds it to "threw, wrote nothing" (2,000
+  runs); in the browser, a brace over two staves redraws the tile beside
+  it (run on the fixed code only).
+- **Slice 5: what the editor renders, and what the shell accepts
+  (2026-11-20).** The user's direction: as VS Code does it — nobody working
+  in a cloned folder of hundreds of scores is blocked or interrupted; the
+  design was proposed and accepted the same day. Hardening only; four
+  parts. **The engraving passes an allow-list** (`src/render/sanitizeSvg.ts`),
+  once, where the render pool receives it from a worker: what is cached,
+  shown in the edit view, streamed to the page view and exported is the
+  filtered drawing. Verovio's SVG is put on the page as markup, and a score
+  can carry markup of its own that Verovio copies into its output as it
+  stands (an `<svg>` in a page header's figure); the list keeps shapes and
+  text — the elements and attributes Verovio 6.2 was seen to emit over the
+  corpus, the guide's excerpts and a score with every mark the editor
+  writes, plus the plain shapes and paint attributes of the same kind — and
+  drops everything else: images, links, scripts, foreign content,
+  animation, any attribute not named (so every handler, and `style`), and a
+  reference that does not point inside the drawing. It works on the parsed
+  document, and says in the console what it removed, once each, so a
+  legitimate attribute missing from the list shows. Gates:
+  `sanitizeSvg.test.ts` on the real toolkit (the corpus and the editor's
+  marks pass whole; a score carrying marked markup comes out as shapes and
+  text; the rules one by one) and `spikes/verify-render.mjs` in a browser
+  with the browser's own parser — the five corpus scores node for node the
+  same after the filter, the marked score in the editor's two views, and
+  the cost: about 0.1 ms a tile (7 kB), 5 ms a page (190 kB).
+  `verify-app`, `verify-phase3` and `verify-phase5` pass unchanged.
+  **The shell answers only for what the user granted** (`lib.rs`, desktop):
+  `save_score`, `read_score` and `file_mtime` took any path the page gave
+  them and `workspace_open_folder` admitted any folder. The shell now keeps
+  its own record — the files opened or saved through a native dialog or
+  handed over at launch, and the folders picked, with everything inside
+  them at any depth — in `grants.json` in its data folder (the most recent
+  1,000 files and 200 folders; in memory only on a run with
+  `BATTUTA_EPHEMERAL_STORAGE`). Only a dialog, a launch argument or a pick
+  adds to it; the page cannot. A path on neither list is refused with an
+  error ("not granted…" — never "no time", which the page reads as a file
+  that is gone), and a save that meets it opens the save-as dialog, which
+  grants. Nothing asks: a picked folder and its hundreds of scores read
+  and save as before. **One thing a user will see, once:** the record
+  starts empty, so on the first launch after this version the folder view
+  asks for its folder again, and a restored tab's first save names its
+  file again — the shell cannot take the page's word for what was picked
+  before, that being the point. Five Rust tests (a granted file, a folder
+  at depth, a neighbour, `..`, a link leading out, a file that is gone, a
+  new file in a picked folder, the store across a restart, a broken store,
+  the lists' size). **A content security policy** for the desktop shell:
+  its own scripts and WebAssembly, no script written into the page, no
+  code built from text, nothing off the machine, the shell's bridge;
+  styles inline as before (Verovio's and React's). It is one text in
+  `tauri.macos.conf.json`, `tauri.linux.conf.json` and
+  `tauri.windows.conf.json` (`shell-config.test.ts` holds them to one), so
+  the tablets keep the shared file's `csp: null` until it is tried there;
+  `devCsp` is the dev server's. A debug shell logs what the policy blocks
+  (`csp: …`), and the smoke gained probe9: the policy is in force, and
+  blocked nothing of what the smoke drives (tiles, the page view and
+  playback, the folder view, the PDF reference — not the importers, the
+  pitch reference or the stylus). An image in a header figure is no longer
+  drawn; the web editor has the allow-list and no policy. **The test hooks left release builds:**
+  the smoke's variables are read by a debug shell only, `bench_report`
+  writes nothing in a release one, and the page hangs its test handles
+  (`window.__SESSION__`, `__HOST__`) in a dev page or a debug shell, not in
+  any shell. Run on this Mac: `sh spikes/verify-tauri.sh`, all 17 checks —
+  the real shell with the policy, the record and slice 4's write (save,
+  the folder view watching, rename, create, the PDF reference, playback) —
+  and a dev-server launch, tiles drawn and nothing blocked. NOT run:
+  Windows and Linux (the policy's `http://ipc.localhost` and the record's
+  path forms there), and the tablets, which this slice leaves as they were
+  — their commands gained no gate, the system's sandbox and pickers being
+  the scope there. Found on the way, for slice 7: `verify-overlays.mjs`
+  fails on the committed code too ("disposing removes every layer"), and
+  the older e2e scripts default to another machine's path
+  (`BATTUTA_ROOT`).
 
 ## 1.3.0 — 2026-11-12 (Phase 11 — The stylus)
 

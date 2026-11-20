@@ -133,6 +133,11 @@ const STYLUS_PAGE_PROBE: &str = r#"(() => {
 /// IPC benchmark: persist results and exit (used by headless bench runs).
 #[tauri::command]
 fn bench_report(report: String) {
+    // A debug build's tool: a released shell writes no file for the page.
+    if !cfg!(debug_assertions) {
+        let _ = report;
+        return;
+    }
     let path =
         std::env::var("BATTUTA_BENCH_OUT").unwrap_or_else(|_| "/tmp/battuta-ipc-bench.json".into());
     if let Err(e) = std::fs::write(&path, &report) {
@@ -177,7 +182,7 @@ fn to_base64(bytes: &[u8]) -> String {
 /// widens both before its code loads); MEI alone when nothing is passed.
 #[cfg(desktop)]
 #[tauri::command]
-async fn open_score(dir: Option<String>, exts: Option<Vec<String>>, binary_exts: Option<Vec<String>>) -> Result<Option<(String, String)>, String> {
+async fn open_score(grants: tauri::State<'_, Grants>, dir: Option<String>, exts: Option<Vec<String>>, binary_exts: Option<Vec<String>>) -> Result<Option<(String, String)>, String> {
     let exts = exts.unwrap_or_else(|| vec!["mei".to_owned()]);
     let ext_refs: Vec<&str> = exts.iter().map(String::as_str).collect();
     let mut dialog = rfd::AsyncFileDialog::new()
@@ -191,6 +196,7 @@ async fn open_score(dir: Option<String>, exts: Option<Vec<String>>, binary_exts:
         return Ok(None);
     };
     let path = file.path().to_path_buf();
+    grants.file(&path); // picked in the dialog: the tab may save back to it
     // A `binary` import (a zip such as .mxl) is base64'd: Tauri's IPC carries
     // strings, and the frontend decodes by the extension it detects.
     let binary = binary_exts.unwrap_or_default();
@@ -247,6 +253,156 @@ async fn confirm_dialog(title: String, message: String) -> bool {
 // `workspace_open_folder` from a plugin's persisted setting); every list,
 // read and watch is refused outside them. No fs plugin, no broad
 // permission: the scope is exactly what the user pointed at.
+
+// --- what the user granted (phase 12, slice 5) ------------------------------
+//
+// `save_score`, `read_score` and `file_mtime` took any path the page gave
+// them, and `workspace_open_folder` admitted any folder. The page is
+// battuta's own code — but it also draws what a score contains, and a
+// command that trusts the page trusts every score. So the shell keeps its
+// own record of what the USER pointed at, and answers for nothing else:
+//
+//   a FILE    opened or saved through a native dialog, or handed to the app
+//             at launch (a double-click, `battuta score.mei`);
+//   a FOLDER  picked through the native dialog — and everything in it, at
+//             any depth, read and saved without a question (the user,
+//             2026-11-20: as VS Code does it — nobody working in a cloned
+//             folder of hundreds of scores is asked anything).
+//
+// The record is a file in the app's data folder, so a grant outlives a
+// restart: a restored tab saves, the folder view reopens its folder. The
+// page cannot add to it — only a dialog, a launch argument or the pick can.
+// A path on neither list is refused with an error that starts "not
+// granted", and the page falls back to the save-as dialog (which grants).
+//
+// Desktop only. On the tablets the system confines the app to its own
+// folder and to what its pickers granted (security-scoped bookmarks,
+// persisted tree permissions): that is the scope there, unchanged.
+
+#[cfg(any(desktop, test))]
+const GRANTED_FILES_MAX: usize = 1000;
+#[cfg(any(desktop, test))]
+const GRANTED_FOLDERS_MAX: usize = 200;
+#[cfg(any(desktop, test))]
+const NOT_GRANTED: &str = "not granted";
+
+/// A path as the lists hold it: canonical (links resolved, no `..`). A file
+/// that does not exist — not yet, or not any more — is named through its
+/// folder, which must: a tab whose file was deleted still saves.
+#[cfg(any(desktop, test))]
+fn grant_key(path: &std::path::Path) -> Option<std::path::PathBuf> {
+    if let Ok(c) = std::fs::canonicalize(path) {
+        return Some(c);
+    }
+    let parent = std::fs::canonicalize(path.parent()?).ok()?;
+    Some(parent.join(path.file_name()?))
+}
+
+#[cfg(any(desktop, test))]
+#[derive(Default, Clone, serde::Serialize, serde::Deserialize)]
+struct GrantList {
+    #[serde(default)]
+    folders: Vec<std::path::PathBuf>,
+    #[serde(default)]
+    files: Vec<std::path::PathBuf>,
+}
+
+#[cfg(any(desktop, test))]
+impl GrantList {
+    /// Is this path a granted file, or inside a granted folder?
+    fn permits(&self, path: &std::path::Path) -> bool {
+        let Some(p) = grant_key(path) else { return false };
+        self.files.iter().any(|f| f == &p) || self.folders.iter().any(|d| p.starts_with(d))
+    }
+    /// Is this folder a granted one, or inside one?
+    fn has_folder(&self, path: &std::path::Path) -> bool {
+        std::fs::canonicalize(path).is_ok_and(|p| self.folders.iter().any(|d| p.starts_with(d)))
+    }
+    /// Most recent last; the oldest go when a list is full. True when the list changed.
+    fn add(list: &mut Vec<std::path::PathBuf>, key: std::path::PathBuf, max: usize) -> bool {
+        if list.last() == Some(&key) {
+            return false;
+        }
+        list.retain(|p| p != &key);
+        list.push(key);
+        if list.len() > max {
+            list.drain(..list.len() - max);
+        }
+        true
+    }
+    fn add_file(&mut self, path: &std::path::Path) -> bool {
+        grant_key(path).is_some_and(|k| Self::add(&mut self.files, k, GRANTED_FILES_MAX))
+    }
+    fn add_folder(&mut self, path: &std::path::Path) -> bool {
+        std::fs::canonicalize(path).is_ok_and(|k| k.is_dir() && Self::add(&mut self.folders, k, GRANTED_FOLDERS_MAX))
+    }
+}
+
+/// The lists, and where they are kept — nowhere on a run with in-memory
+/// storage (BATTUTA_EPHEMERAL_STORAGE: a test leaves no grant behind).
+#[cfg(any(desktop, test))]
+#[derive(Default)]
+struct Grants {
+    list: std::sync::Mutex<GrantList>,
+    store: std::sync::Mutex<Option<std::path::PathBuf>>,
+}
+
+#[cfg(any(desktop, test))]
+impl Grants {
+    /// Read the record kept at `store`; a missing or unreadable one is empty.
+    fn load(&self, store: Option<std::path::PathBuf>) {
+        let kept = store.as_ref().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| serde_json::from_str::<GrantList>(&t).ok());
+        if let (Ok(mut list), Some(kept)) = (self.list.lock(), kept) {
+            *list = kept;
+        }
+        if let Ok(mut s) = self.store.lock() {
+            *s = store;
+        }
+    }
+    fn change(&self, f: impl FnOnce(&mut GrantList) -> bool) {
+        let Ok(mut list) = self.list.lock() else { return };
+        if !f(&mut list) {
+            return;
+        }
+        let Some(store) = self.store.lock().ok().and_then(|s| s.clone()) else { return };
+        if let Some(dir) = store.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        match serde_json::to_vec_pretty(&*list) {
+            Ok(bytes) => {
+                if let Err(e) = write_replacing(&store, &bytes) {
+                    eprintln!("[shell] grants: could not write {}: {e}", store.display());
+                }
+            }
+            Err(e) => eprintln!("[shell] grants: {e}"),
+        }
+    }
+    fn file(&self, path: &std::path::Path) {
+        self.change(|l| l.add_file(path));
+    }
+    fn folder(&self, path: &std::path::Path) {
+        self.change(|l| l.add_folder(path));
+    }
+    fn has_folder(&self, path: &std::path::Path) -> bool {
+        self.list.lock().is_ok_and(|l| l.has_folder(path))
+    }
+    /// Ok for a granted file or one inside a granted folder; otherwise the
+    /// error the page knows by its first words.
+    fn permits(&self, path: &str) -> Result<(), String> {
+        if self.list.lock().is_ok_and(|l| l.permits(std::path::Path::new(path))) {
+            Ok(())
+        } else {
+            Err(format!("{NOT_GRANTED}: {path} was not opened, saved or picked in battuta"))
+        }
+    }
+}
+
+/// The file commands' gate: on the desktop, the path must be granted.
+#[cfg(desktop)]
+fn granted(app: &tauri::AppHandle, path: &str) -> Result<(), String> {
+    use tauri::Manager;
+    app.state::<Grants>().permits(path)
+}
 
 #[derive(Default)]
 struct Workspace {
@@ -317,9 +473,13 @@ fn admit_tree(ws: &Workspace, path: &str) -> Result<(), String> {
 /// without a dialog.
 #[cfg(desktop)]
 #[tauri::command]
-async fn workspace_pick_folder(ws: tauri::State<'_, Workspace>, dir: Option<String>) -> Result<Option<String>, String> {
-    if let Ok(t) = std::env::var("BATTUTA_WORKSPACE_TEST_DIR") {
-        return admit_root(&ws, std::path::Path::new(&t)).map(Some);
+async fn workspace_pick_folder(ws: tauri::State<'_, Workspace>, grants: tauri::State<'_, Grants>, dir: Option<String>) -> Result<Option<String>, String> {
+    // The smoke's folder, picked without a dialog — in a debug build only.
+    if cfg!(debug_assertions) {
+        if let Ok(t) = std::env::var("BATTUTA_WORKSPACE_TEST_DIR") {
+            grants.folder(std::path::Path::new(&t));
+            return admit_root(&ws, std::path::Path::new(&t)).map(Some);
+        }
     }
     let mut dialog = rfd::AsyncFileDialog::new().set_title("Open folder");
     if let Some(d) = starting_dir(dir) {
@@ -329,6 +489,7 @@ async fn workspace_pick_folder(ws: tauri::State<'_, Workspace>, dir: Option<Stri
     else {
         return Ok(None);
     };
+    grants.folder(folder.path()); // remembered: reopened at the next start, everything in it saved unasked
     admit_root(&ws, folder.path()).map(Some)
 }
 
@@ -491,6 +652,15 @@ async fn workspace_open_folder(_app: tauri::AppHandle, ws: tauri::State<'_, Work
         use tauri_plugin_battuta_mobile::BattutaMobileExt;
         if let Some(p) = _app.battuta_mobile().open_folder(&path)? {
             return Ok(p == path && admit_root(&ws, std::path::Path::new(&p)).is_ok());
+        }
+    }
+    // The desktop reopens only a folder the user once picked (or one inside
+    // it): the page naming a folder is not the user picking it.
+    #[cfg(desktop)]
+    {
+        use tauri::Manager;
+        if !_app.state::<Grants>().has_folder(std::path::Path::new(&path)) {
+            return Ok(false);
         }
     }
     Ok(admit_root(&ws, std::path::Path::new(&path)).is_ok())
@@ -727,11 +897,51 @@ async fn file_mtime(_app: tauri::AppHandle, path: String) -> Result<Option<i64>,
         use tauri_plugin_battuta_mobile::BattutaMobileExt;
         return Ok(_app.battuta_mobile().mtime(&path).ok().flatten());
     }
+    // Not granted is an ERROR, never "no time": the page reads no time as
+    // "the file is gone" and would star the tab.
+    #[cfg(desktop)]
+    granted(&_app, &path)?;
     let mtime = || -> Option<i64> {
         let m = std::fs::metadata(&path).ok()?.modified().ok()?;
         Some(m.duration_since(std::time::UNIX_EPOCH).ok()?.as_millis() as i64)
     };
     Ok(mtime())
+}
+
+/// Write a score so that a crash, a kill or a full disk mid-save cannot
+/// leave it cut short (phase 12, slice 4): the bytes go to a new file
+/// beside it, are flushed to the disk, and that file is renamed over the
+/// score — until the rename the score on disk is the old one, whole.
+/// `std::fs::write`, which this replaces, truncates first and writes after.
+/// A link is written THROUGH (the link stays, its target is replaced) and
+/// the new file takes the old one's permissions. Where no file can be made
+/// beside the score — a folder that only lets the file itself be written —
+/// or the rename is refused, the save still happens the old way, in place:
+/// never worse than before.
+fn write_replacing(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let target = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let beside = || -> std::io::Result<()> {
+        let dir = target.parent().ok_or_else(|| std::io::Error::other("no parent folder"))?;
+        let name = target.file_name().ok_or_else(|| std::io::Error::other("no file name"))?;
+        // Dot-led, so a folder listing skips it for the instant it exists.
+        let tmp = dir.join(format!(".{}.battuta-{}.tmp", name.to_string_lossy(), std::process::id()));
+        let _ = std::fs::remove_file(&tmp); // one a killed save left behind
+        let written = (|| {
+            let mut f = std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp)?;
+            f.write_all(bytes)?;
+            f.sync_all()?;
+            if let Ok(meta) = std::fs::metadata(&target) {
+                let _ = std::fs::set_permissions(&tmp, meta.permissions());
+            }
+            std::fs::rename(&tmp, &target)
+        })();
+        if written.is_err() {
+            let _ = std::fs::remove_file(&tmp);
+        }
+        written
+    };
+    beside().or_else(|_| std::fs::write(&target, bytes))
 }
 
 /// Silent save to a known path (ctrl+s on an already-saved score).
@@ -742,13 +952,31 @@ async fn save_score(_app: tauri::AppHandle, path: String, contents: String) -> R
         use tauri_plugin_battuta_mobile::BattutaMobileExt;
         return _app.battuta_mobile().write_file(&path, &contents);
     }
-    std::fs::write(&path, contents).map_err(|e| e.to_string())
+    #[cfg(desktop)]
+    granted(&_app, &path)?;
+    write_replacing(std::path::Path::new(&path), contents.as_bytes()).map_err(|e| e.to_string())
+}
+
+/// A score's text, by the path a tab holds (phase 12, slice 4): a restored
+/// tab whose file changed while battuta was closed takes the file's
+/// content. Like `save_score` and `file_mtime`, on the desktop it answers
+/// only for a granted path (slice 5).
+#[tauri::command]
+async fn read_score(_app: tauri::AppHandle, path: String) -> Result<String, String> {
+    #[cfg(target_os = "android")]
+    if is_tree_path(&path) {
+        use tauri_plugin_battuta_mobile::BattutaMobileExt;
+        return _app.battuta_mobile().read_file(&path, false);
+    }
+    #[cfg(desktop)]
+    granted(&_app, &path)?;
+    std::fs::read_to_string(&path).map_err(|e| e.to_string())
 }
 
 /// Save-as dialog: returns the chosen path, or None when cancelled.
 #[cfg(desktop)]
 #[tauri::command]
-async fn save_score_as(contents: String, suggested: String, dir: Option<String>) -> Result<Option<String>, String> {
+async fn save_score_as(grants: tauri::State<'_, Grants>, contents: String, suggested: String, dir: Option<String>) -> Result<Option<String>, String> {
     let mut dialog = rfd::AsyncFileDialog::new()
         .add_filter("MEI scores", &["mei"])
         .set_file_name(&suggested)
@@ -761,7 +989,8 @@ async fn save_score_as(contents: String, suggested: String, dir: Option<String>)
         return Ok(None);
     };
     let path = file.path().to_path_buf();
-    std::fs::write(&path, contents).map_err(|e| e.to_string())?;
+    write_replacing(&path, contents.as_bytes()).map_err(|e| e.to_string())?;
+    grants.file(&path); // named in the dialog: later saves go there unasked
     Ok(Some(path.to_string_lossy().into_owned()))
 }
 
@@ -838,7 +1067,7 @@ fn spawn_midi(app: tauri::AppHandle) {
     use tauri::Emitter;
     std::thread::spawn(move || {
         // Smoke-test path: fake a device and a short note without hardware.
-        if std::env::var("BATTUTA_MIDI_TEST").as_deref() == Ok("1") {
+        if cfg!(debug_assertions) && std::env::var("BATTUTA_MIDI_TEST").as_deref() == Ok("1") {
             std::thread::sleep(std::time::Duration::from_millis(4000));
             let _ = app.emit("midi-devices", vec!["Test Piano (fake)".to_string()]);
             std::thread::sleep(std::time::Duration::from_millis(1000));
@@ -934,6 +1163,17 @@ fn spawn_midi(app: tauri::AppHandle) {
     });
 }
 
+/// A variable of the shell smoke (`spikes/verify-tauri.sh`) — read in a
+/// debug build only: a released shell runs no probe and takes no test
+/// folder or file from its environment (phase 12, slice 5).
+fn smoke_var(name: &str) -> Option<String> {
+    if cfg!(debug_assertions) {
+        std::env::var(name).ok()
+    } else {
+        None
+    }
+}
+
 /// The score path handed to us at launch — argv on Linux/Windows, the
 /// `Opened` run-loop event on macOS (which never uses argv for file
 /// associations). The frontend PULLS this once it has mounted — pushing
@@ -975,6 +1215,8 @@ pub fn run() {
     let builder = tauri::Builder::default()
         .manage(InitialFile(std::sync::Mutex::new(initial)))
         .manage(Workspace::default());
+    #[cfg(desktop)]
+    let builder = builder.manage(Grants::default());
     #[cfg(not(target_os = "android"))]
     let builder = builder.manage(MidiOut(std::sync::Mutex::new(Vec::new())));
     // The tablets' document picker and save sheet, and file access that
@@ -996,10 +1238,36 @@ pub fn run() {
             if ephemeral {
                 eprintln!("[shell] storage: ephemeral (BATTUTA_EPHEMERAL_STORAGE=1) — nothing this run stores survives it");
             }
+            // What the user granted before (phase 12): kept beside the
+            // app's other data — and nowhere on an ephemeral run. The score
+            // this launch was handed is granted: a double-click is a pick.
+            #[cfg(desktop)]
+            {
+                let grants = app.state::<Grants>();
+                grants.load(if ephemeral { None } else { app.path().app_data_dir().ok().map(|d| d.join("grants.json")) });
+                if let Some(p) = app.state::<InitialFile>().0.lock().ok().and_then(|s| s.clone()) {
+                    grants.file(std::path::Path::new(&p));
+                }
+                // The smoke saves to a file of its own — in a debug build only.
+                if cfg!(debug_assertions) {
+                    if let Ok(t) = std::env::var("BATTUTA_SHELL_TEST_FILE") {
+                        grants.file(std::path::Path::new(&t));
+                    }
+                }
+            }
             // What shell this is, set before the page's first script: the
             // frontend takes the browser's paths for what mobile lacks.
             // `debug`: a debug build — the page shows its stylus readout (1.3.0).
             let shell = format!("window.__BATTUTA_SHELL__ = {{ platform: {:?}, mobile: {}, debug: {} }};", std::env::consts::OS, cfg!(mobile), cfg!(debug_assertions));
+            // A debug build says what the content security policy blocked
+            // (phase 12, slice 5): a violation is otherwise silent — the
+            // page just lacks a font, a worker, a sound — and the smoke
+            // reads these lines.
+            let shell = if cfg!(debug_assertions) {
+                format!("{shell}\ndocument.addEventListener('securitypolicyviolation', (e) => {{ try {{ window.__TAURI__.core.invoke('js_log', {{ msg: 'csp: ' + e.violatedDirective + ' blocked ' + (e.blockedURI || 'inline') + (e.sourceFile ? ' in ' + e.sourceFile : '') }}); }} catch (_) {{}} }});")
+            } else {
+                shell
+            };
             let builder = tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::default())
                 .initialization_script(&shell)
                 .incognito(ephemeral);
@@ -1036,7 +1304,7 @@ pub fn run() {
             #[cfg(all(mobile, debug_assertions))]
             let _ = webview.eval(&granita_probe());
             // Headless shell self-test: exercise the save command end to end.
-            if let Ok(test_file) = std::env::var("BATTUTA_SHELL_TEST_FILE") {
+            if let Some(test_file) = smoke_var("BATTUTA_SHELL_TEST_FILE") {
                 let js = format!(
                     "setTimeout(() => {{                        const inv = window.__TAURI__ && window.__TAURI__.core && window.__TAURI__.core.invoke;                        if (!inv) return;                        const xml = window.__SESSION__ ? window.__SESSION__.saveDocument() : '<no session>';                        inv('save_score', {{ path: {path:?}, contents: xml }})                          .then(() => inv('js_log', {{ msg: 'selftest: saved ' + xml.length + ' bytes' }}))                          .catch((e) => inv('js_log', {{ msg: 'selftest FAILED: ' + e }}));                      }}, 4000);",
                     path = test_file
@@ -1049,11 +1317,27 @@ pub fn run() {
                    if (inv) inv('js_log', { msg: 'probe: __TAURI__=' + (window.__TAURI__ ? 'present' : 'MISSING') + ' tiles=' + document.querySelectorAll('.tile').length + ' rendered=' + document.querySelectorAll('.tile svg').length + ' shell=' + JSON.stringify(window.__BATTUTA_SHELL__ || null) }); \
                  }, 3000);",
             );
+            // probe9 (phase 12, slice 5): is the content security policy in
+            // force? The page tries the one thing the policy forbids that
+            // harms nothing — building code from text — and says what
+            // happened. A policy lost to a configuration slip would
+            // otherwise go unnoticed: nothing breaks without it.
+            if smoke_var("BATTUTA_SHELL_TEST_FILE").is_some() {
+                let _ = webview.eval(
+                    "setTimeout(() => { \
+                       const inv = window.__TAURI__ && window.__TAURI__.core && window.__TAURI__.core.invoke; \
+                       if (!inv) return; \
+                       let refused = false; \
+                       try { new Function('return 1')(); } catch (_) { refused = true; } \
+                       inv('js_log', { msg: 'probe9: policy ' + (refused ? 'in force' : 'NOT in force') }); \
+                     }, 3500);",
+                );
+            }
             // probes 3–5 drive the REAL UI (page view + play, a folder pick, the
             // folder view). They run only under the shell smoke: a normal launch
             // must never switch views, sound a note or open a folder by itself
             // (2026-09-16 — the user saw exactly that).
-            if std::env::var("BATTUTA_SHELL_TEST_FILE").is_ok() {
+            if smoke_var("BATTUTA_SHELL_TEST_FILE").is_some() {
                 // probe3: playback end to end — switch to page view (which wakes
                 // the playback plugin: its lazy chunk, then Tone's, must resolve
                 // over tauri://), press play, and wait for the first note to
@@ -1088,7 +1372,7 @@ pub fn run() {
                      }, 4000);",
                 );
             }
-            if let Ok(test_dir) = std::env::var("BATTUTA_WORKSPACE_TEST_DIR") {
+            if let Some(test_dir) = smoke_var("BATTUTA_WORKSPACE_TEST_DIR") {
                 // probe4: the workspace service end to end — with
                 // BATTUTA_WORKSPACE_TEST_DIR set the pick returns that folder
                 // without a dialog; list it, refuse a read outside the roots,
@@ -1280,6 +1564,7 @@ pub fn run() {
                     .map(|p| p.to_string_lossy().into_owned())
                     .find(|p| is_score_path(p));
                 if let Some(p) = path {
+                    _app.state::<Grants>().file(std::path::Path::new(&p)); // opened from the Finder: a pick
                     if let Ok(mut slot) = _app.state::<InitialFile>().0.lock() {
                         *slot = Some(p);
                     }
@@ -1295,23 +1580,191 @@ pub fn run() {
 /// the rest. Their `workspace_pick_folder` picks battuta's own folder.
 #[cfg(desktop)]
 fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool {
-    tauri::generate_handler![bench_echo, bench_report, js_log, open_score, save_score, save_score_as, export_file, file_mtime, confirm_dialog, midi_open_outputs, midi_close_outputs, midi_send, initial_score, workspace_pick_folder, workspace_open_folder, workspace_read_dir, workspace_read_file, workspace_rename, workspace_create_folder, workspace_create_file, workspace_watch, workspace_unwatch]
+    tauri::generate_handler![bench_echo, bench_report, js_log, open_score, save_score, read_score, save_score_as, export_file, file_mtime, confirm_dialog, midi_open_outputs, midi_close_outputs, midi_send, initial_score, workspace_pick_folder, workspace_open_folder, workspace_read_dir, workspace_read_file, workspace_rename, workspace_create_folder, workspace_create_file, workspace_watch, workspace_unwatch]
 }
 /// The iPad answers MIDI too (CoreMIDI, M3): its WebKit has no Web MIDI.
 #[cfg(target_os = "ios")]
 fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool {
-    tauri::generate_handler![bench_echo, bench_report, js_log, save_score, file_mtime, initial_score, share_file, midi_open_outputs, midi_close_outputs, midi_send, midi_bluetooth, workspace_home, workspace_pick_folder, workspace_open_folder, workspace_read_dir, workspace_read_file, workspace_rename, workspace_create_folder, workspace_create_file, stylus_capture, stylus_area, stylus_recognize, stylus_reply, stylus_train, stylus_reset_training, stylus_share_replies, stylus_replies, stylus_delete_replies]
+    tauri::generate_handler![bench_echo, bench_report, js_log, save_score, read_score, file_mtime, initial_score, share_file, midi_open_outputs, midi_close_outputs, midi_send, midi_bluetooth, workspace_home, workspace_pick_folder, workspace_open_folder, workspace_read_dir, workspace_read_file, workspace_rename, workspace_create_folder, workspace_create_file, stylus_capture, stylus_area, stylus_recognize, stylus_reply, stylus_train, stylus_reset_training, stylus_share_replies, stylus_replies, stylus_delete_replies]
 }
 /// Android's WebView has Web MIDI: the page talks to the devices itself.
 #[cfg(target_os = "android")]
 fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool {
-    tauri::generate_handler![bench_echo, bench_report, js_log, save_score, file_mtime, initial_score, share_file, midi_bluetooth, workspace_home, workspace_pick_folder, workspace_open_folder, workspace_read_dir, workspace_read_file, workspace_rename, workspace_create_folder, workspace_create_file, stylus_capture, stylus_area, stylus_recognize, stylus_reply, stylus_train, stylus_reset_training, stylus_share_replies, stylus_replies, stylus_delete_replies]
+    tauri::generate_handler![bench_echo, bench_report, js_log, save_score, read_score, file_mtime, initial_score, share_file, midi_bluetooth, workspace_home, workspace_pick_folder, workspace_open_folder, workspace_read_dir, workspace_read_file, workspace_rename, workspace_create_folder, workspace_create_file, stylus_capture, stylus_area, stylus_recognize, stylus_reply, stylus_train, stylus_reset_training, stylus_share_replies, stylus_replies, stylus_delete_replies]
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{create_within, rename_within};
+    use super::{create_within, rename_within, write_replacing, GrantList, Grants};
     use std::path::PathBuf;
+
+    // Phase 12, slice 5: the file commands answer only for what the user
+    // opened, saved or picked.
+    #[test]
+    fn a_granted_file_and_everything_in_a_granted_folder_and_nothing_else() {
+        let root = scratch("grant");
+        let picked = root.join("scores");
+        let elsewhere = root.join("elsewhere");
+        std::fs::create_dir_all(picked.join("bach")).unwrap();
+        std::fs::create_dir_all(&elsewhere).unwrap();
+        for f in [picked.join("one.mei"), picked.join("bach").join("bwv1.mei"), elsewhere.join("opened.mei"), elsewhere.join("never.mei")] {
+            std::fs::write(f, "<mei/>").unwrap();
+        }
+        let mut list = GrantList::default();
+        assert!(!list.permits(&picked.join("one.mei"))); // nothing granted yet
+        assert!(list.add_folder(&picked));
+        assert!(list.add_file(&elsewhere.join("opened.mei")));
+        assert!(list.permits(&picked.join("one.mei")));
+        assert!(list.permits(&picked.join("bach").join("bwv1.mei"))); // any depth, unasked
+        assert!(list.permits(&elsewhere.join("opened.mei")));
+        assert!(!list.permits(&elsewhere.join("never.mei"))); // beside a granted file is not granted
+        assert!(!list.permits(&root.join("scores-more"))); // a name that merely starts the same
+        assert!(!list.permits(&picked.join("..").join("elsewhere").join("never.mei"))); // out through ..
+        assert!(list.has_folder(&picked) && list.has_folder(&picked.join("bach")) && !list.has_folder(&elsewhere));
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// A tab whose file was deleted still saves (it is the only copy), and
+    /// a new file in a picked folder can be written.
+    #[test]
+    fn a_granted_file_that_is_gone_can_still_be_written() {
+        let root = scratch("grant-gone");
+        let file = root.join("score.mei");
+        std::fs::write(&file, "<mei/>").unwrap();
+        let mut list = GrantList::default();
+        list.add_file(&file);
+        std::fs::remove_file(&file).unwrap();
+        assert!(list.permits(&file));
+        let folder = root.join("picked");
+        std::fs::create_dir(&folder).unwrap();
+        list.add_folder(&folder);
+        assert!(list.permits(&folder.join("not-yet.mei")));
+        assert!(!list.permits(&root.join("no-such-folder").join("x.mei")));
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// A link inside a picked folder that points out of it is judged by
+    /// where it leads.
+    #[cfg(unix)]
+    #[test]
+    fn a_link_out_of_a_granted_folder_is_not_granted() {
+        let root = scratch("grant-link");
+        let picked = root.join("picked");
+        std::fs::create_dir(&picked).unwrap();
+        std::fs::write(root.join("outside.mei"), "<mei/>").unwrap();
+        std::os::unix::fs::symlink(root.join("outside.mei"), picked.join("link.mei")).unwrap();
+        let mut list = GrantList::default();
+        list.add_folder(&picked);
+        assert!(!list.permits(&picked.join("link.mei")));
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn grants_are_remembered_across_a_restart_and_a_broken_store_is_empty() {
+        let root = scratch("grant-store");
+        let file = root.join("score.mei");
+        std::fs::write(&file, "<mei/>").unwrap();
+        let store = root.join("data").join("grants.json");
+        let first = Grants::default();
+        first.load(Some(store.clone()));
+        first.file(&file);
+        first.folder(&root);
+        assert!(store.exists());
+        let second = Grants::default(); // the next launch
+        second.load(Some(store.clone()));
+        assert!(second.permits(file.to_str().unwrap()).is_ok());
+        assert!(second.permits("/no/such/place.mei").unwrap_err().starts_with("not granted"));
+        std::fs::write(&store, "{ not json").unwrap();
+        let third = Grants::default();
+        third.load(Some(store.clone()));
+        assert!(third.permits(file.to_str().unwrap()).is_err());
+        // with no store (a run on in-memory storage) nothing is written
+        std::fs::remove_file(&store).unwrap();
+        let ephemeral = Grants::default();
+        ephemeral.load(None);
+        ephemeral.file(&file);
+        assert!(ephemeral.permits(file.to_str().unwrap()).is_ok() && !store.exists());
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn the_lists_keep_the_most_recent() {
+        let root = scratch("grant-cap");
+        let mut list = GrantList::default();
+        for i in 0..(super::GRANTED_FILES_MAX + 5) {
+            list.add_file(&root.join(format!("{i}.mei")));
+        }
+        assert_eq!(list.files.len(), super::GRANTED_FILES_MAX);
+        assert!(!list.permits(&root.join("0.mei")) && list.permits(&root.join(format!("{}.mei", super::GRANTED_FILES_MAX + 4))));
+        assert!(!list.add_file(&root.join(format!("{}.mei", super::GRANTED_FILES_MAX + 4)))); // already the most recent: no change
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    // Phase 12, slice 4: a save writes beside the file and renames over it.
+    #[test]
+    fn a_save_replaces_the_file_and_leaves_nothing_beside_it() {
+        let root = scratch("save");
+        let file = root.join("score.mei");
+        write_replacing(&file, b"<mei>first</mei>").unwrap(); // a file that did not exist
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "<mei>first</mei>");
+        write_replacing(&file, b"<mei/>").unwrap(); // shorter than what was there: no tail left
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "<mei/>");
+        let names: Vec<String> = std::fs::read_dir(&root).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        assert_eq!(names, vec!["score.mei".to_owned()]);
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// The write goes to another file first: until the rename, the score on
+    /// disk is the old one, whole — a crash mid-save cannot cut it short.
+    #[cfg(unix)]
+    #[test]
+    fn a_save_is_a_new_file_renamed_over_the_old_one() {
+        use std::os::unix::fs::MetadataExt;
+        let root = scratch("save-inode");
+        let file = root.join("score.mei");
+        std::fs::write(&file, "old").unwrap();
+        let before = std::fs::metadata(&file).unwrap().ino();
+        write_replacing(&file, b"new").unwrap();
+        assert_ne!(std::fs::metadata(&file).unwrap().ino(), before);
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "new");
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_save_keeps_the_files_permissions_and_writes_through_a_link() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = scratch("save-perm");
+        let file = root.join("score.mei");
+        std::fs::write(&file, "old").unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o640)).unwrap();
+        write_replacing(&file, b"new").unwrap();
+        assert_eq!(std::fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o640);
+        // a link to the score stays a link; its target gets the new content
+        let link = root.join("link.mei");
+        std::os::unix::fs::symlink(&file, &link).unwrap();
+        write_replacing(&link, b"through").unwrap();
+        assert!(std::fs::symlink_metadata(&link).unwrap().file_type().is_symlink());
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "through");
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// Where a file cannot be created beside the score (a folder that only
+    /// lets the file itself be written), the save still happens, in place.
+    #[cfg(unix)]
+    #[test]
+    fn a_save_falls_back_to_writing_in_place() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = scratch("save-fallback");
+        let file = root.join("score.mei");
+        std::fs::write(&file, "old").unwrap();
+        std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o555)).unwrap();
+        let result = write_replacing(&file, b"new");
+        std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o755)).unwrap();
+        result.unwrap();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "new");
+        std::fs::remove_dir_all(&root).unwrap();
+    }
 
     /// A fresh folder under the system temp dir, canonical (macOS puts /var behind /private/var).
     fn scratch(tag: &str) -> PathBuf {
