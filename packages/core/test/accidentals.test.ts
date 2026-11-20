@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { readFileSync, existsSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -130,9 +130,9 @@ describe("WithGesturalAccidentals (every edit keeps them in step)", () => {
   });
 });
 
-// The corpus lives outside the repo (fixtures/ is local-only).
+// The corpus is committed (fixtures/README.md); without it this fails.
 const brandenburg = join(dirname(fileURLToPath(import.meta.url)), "../../../fixtures/Bach-JS_BrandenburgConcert_No2_I_BWV1047.mei");
-describe.runIf(existsSync(brandenburg))("against a real encoding", () => {
+describe("against a real encoding", () => {
   it("re-derives every one of the Brandenburg's 971 encoded gestural accidentals, and adds none", () => {
     const { score } = scoreFrom(readFileSync(brandenburg, "utf8"));
     const notes = findAll(score.scoreEl, "note");

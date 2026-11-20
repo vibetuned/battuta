@@ -12,7 +12,7 @@
  */
 import { CoreElement, childElements, findAll } from "./xml.js";
 import { Command, CommandContext, DirtyRegion } from "./commands.js";
-import { newId } from "./ids.js";
+import { MintedIds } from "./ids.js";
 
 export type StaffGroupState = "none" | "brace" | "bracket";
 
@@ -29,6 +29,8 @@ function parentOf(root: CoreElement, el: CoreElement): CoreElement | null {
 }
 
 export class CycleStaffGroupCommand implements Command {
+  /** The ids this command mints, the same on every apply (ids.ts). */
+  private readonly minted = new MintedIds();
   readonly label: string;
   /** The state after apply — the UI's notice text. */
   result: StaffGroupState = "none";
@@ -42,6 +44,7 @@ export class CycleStaffGroupCommand implements Command {
   }
 
   apply(ctx: CommandContext): DirtyRegion[] {
+    this.minted.rewind();
     const scoreDef = ctx.score.scoreDef;
     const want: number[] = [];
     for (let n = this.staffFrom; n <= this.staffTo; n++) want.push(n);
@@ -89,7 +92,7 @@ export class CycleStaffGroupCommand implements Command {
       if (siblings[first + i] !== defs[i]) throw new Error("staves must be adjacent to group them");
     }
     this.memento = { parent, before: [...parent.children] };
-    const grp: CoreElement = { tag: "staffGrp", attrs: { "xml:id": newId(), symbol: "brace", "bar.thru": "true" }, children: [...defs] as CoreElement[] };
+    const grp: CoreElement = { tag: "staffGrp", attrs: { "xml:id": this.minted.next(), symbol: "brace", "bar.thru": "true" }, children: [...defs] as CoreElement[] };
     const from = parent.children.indexOf(defs[0]!);
     const to = parent.children.indexOf(defs[defs.length - 1]!);
     parent.children.splice(from, to - from + 1, grp);

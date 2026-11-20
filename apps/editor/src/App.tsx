@@ -1774,15 +1774,24 @@ export default function App() {
       // --- system chords and numpad structure: no caret needed ---
       rule("undo", (e) => isMod(e) && e.key.toLowerCase() === "z" && !e.shiftKey, () => {
         if (session.stack.canUndo) {
-          session.undo();
-          afterCommand(session);
+          // A revert that throws leaves the command on its stack (phase 12): say so.
+          try {
+            session.undo();
+            afterCommand(session);
+          } catch (err) {
+            refused("undo", err);
+          }
         }
         return "handled";
       }),
       rule("redo", (e) => isMod(e) && ((e.key.toLowerCase() === "z" && e.shiftKey) || e.key.toLowerCase() === "y"), () => {
         if (session.stack.canRedo) {
-          session.redo();
-          afterCommand(session);
+          try {
+            session.redo();
+            afterCommand(session);
+          } catch (err) {
+            refused("redo", err);
+          }
         }
         return "handled";
       }),

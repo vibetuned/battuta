@@ -11,7 +11,7 @@
 import { CoreElement, childElements } from "./xml.js";
 import { CoreScore } from "./score.js";
 import { EventIndex } from "./events.js";
-import { newId } from "./ids.js";
+import { MintedIds } from "./ids.js";
 import { writtenAccid, setAccid, accidMemento, restoreAccidMemento, type AccidMemento } from "./accidentals.js";
 
 export interface DirtyRegion {
@@ -230,6 +230,8 @@ function resolvePath(root: CoreElement, path: number[]): CoreElement {
 
 /** Replace notes/chords with rests of the same written duration. */
 export class DeleteToRestsCommand implements Command {
+  /** The ids this command mints, the same on every apply (ids.ts). */
+  private readonly minted = new MintedIds();
   readonly label = "delete to rests";
   private mementos: ReplaceMemento[] = [];
   constructor(private readonly ids: string[]) {}
@@ -240,6 +242,7 @@ export class DeleteToRestsCommand implements Command {
   }
 
   apply(ctx: CommandContext): DirtyRegion[] {
+    this.minted.rewind();
     this.mementos = [];
     for (const id of this.ids) {
       const ref = ctx.index.byId.get(id);
@@ -248,7 +251,7 @@ export class DeleteToRestsCommand implements Command {
       if (!measure) continue;
       const hit = locateById(measure, id);
       if (!hit) continue;
-      const rest: CoreElement = { tag: "rest", attrs: { "xml:id": newId() }, children: [] };
+      const rest: CoreElement = { tag: "rest", attrs: { "xml:id": this.minted.next() }, children: [] };
       for (const attr of ["dur", "dots", "dur.ppq", "tstamp"]) {
         const v = hit.el.attrs[attr];
         if (v !== undefined) rest.attrs[attr] = v;
@@ -286,18 +289,23 @@ export class CommandStack {
     return dirty;
   }
 
+  /** A command that throws while being undone or redone STAYS where it was
+   * (phase 12, slice 2): popped first and pushed nowhere, it left both
+   * stacks — the edit could then be neither undone nor redone. */
   undo(ctx: CommandContext): DirtyRegion[] | null {
-    const cmd = this.undoStack.pop();
+    const cmd = this.undoStack[this.undoStack.length - 1];
     if (!cmd) return null;
     const dirty = cmd.revert(ctx);
+    this.undoStack.pop();
     this.redoStack.push(cmd);
     return dirty;
   }
 
   redo(ctx: CommandContext): DirtyRegion[] | null {
-    const cmd = this.redoStack.pop();
+    const cmd = this.redoStack[this.redoStack.length - 1];
     if (!cmd) return null;
     const dirty = cmd.apply(ctx);
+    this.redoStack.pop();
     this.undoStack.push(cmd);
     return dirty;
   }
@@ -380,7 +388,8 @@ export class SetTitleCommand implements Command {
  */
 export class SetTempoCommand implements Command {
   readonly label: string;
-  private before: string | undefined;
+  /** The scoreDef's attributes as they were, whole: revert restores their order. */
+  private before: Record<string, string> | null = null;
 
   constructor(private readonly bpm: number | null) {
     if (bpm !== null && (!Number.isFinite(bpm) || bpm <= 0)) throw new Error(`tempo must be a positive number of beats per minute, got ${bpm}`);
@@ -389,16 +398,14 @@ export class SetTempoCommand implements Command {
 
   apply(ctx: CommandContext): DirtyRegion[] {
     const attrs = ctx.score.scoreDef.attrs;
-    this.before = attrs["midi.bpm"];
+    this.before = { ...attrs };
     if (this.bpm === null) delete attrs["midi.bpm"];
     else attrs["midi.bpm"] = String(this.bpm);
     return [];
   }
 
   revert(ctx: CommandContext): DirtyRegion[] {
-    const attrs = ctx.score.scoreDef.attrs;
-    if (this.before === undefined) delete attrs["midi.bpm"];
-    else attrs["midi.bpm"] = this.before;
+    if (this.before) ctx.score.scoreDef.attrs = { ...this.before };
     return [];
   }
 }
@@ -411,12 +418,15 @@ export class SetTempoCommand implements Command {
  * references resolve to the FIRST occurrence (they were ambiguous before).
  */
 export class RegenerateIdsCommand implements Command {
+  /** The ids this command mints, the same on every apply (ids.ts). */
+  private readonly minted = new MintedIds();
   readonly label = "regenerate ids";
   /** How many ids were reassigned (set by apply). */
   count = 0;
   private mementos: { el: CoreElement; before: Record<string, string> }[] = [];
 
   apply(ctx: CommandContext): DirtyRegion[] {
+    this.minted.rewind();
     this.mementos = [];
     this.count = 0;
     const map = new Map<string, string>();
@@ -428,7 +438,7 @@ export class RegenerateIdsCommand implements Command {
       const old = el.attrs["xml:id"];
       if (!old) return;
       this.mementos.push({ el, before: { ...el.attrs } });
-      const fresh = newId();
+      const fresh = this.minted.next();
       if (!map.has(old)) map.set(old, fresh); // first occurrence wins refs
       el.attrs["xml:id"] = fresh;
       this.count++;

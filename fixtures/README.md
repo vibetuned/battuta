@@ -15,16 +15,19 @@ MEI scores the tests, spikes and e2e scripts open.
   content ids. `spikes/verify-pdf-reference.mjs` and `verify-tauri.sh`
   (probe8) load it; its source MEI is not included, so the e2e builds a
   score carrying its measure ids.
-- **Everything else is the public-domain corpus** from
-  [music-encoding/sample-encodings](https://github.com/music-encoding/sample-encodings),
-  gitignored (13 MB) and fetched on demand:
-
-  ```sh
-  sh spikes/fetch-fixtures.sh
-  ```
-
-  It downloads the four scores the scripts use (Bach chorale, Beethoven
-  quartet, Hymn to Joy, Brandenburg 2) and skips files already present.
+- **Four scores of the MEI sample collection** — **committed** since phase
+  12 (5 MB), from
+  [music-encoding/sample-encodings](https://github.com/music-encoding/sample-encodings)
+  (`MEI_5.0/Music/Complete_examples`), unchanged: the Bach chorale *Ein
+  feste Burg*, Beethoven's quartet op. 18 no. 1, the Hymn to Joy and
+  Brandenburg 2. Each file's own `<availability>` says the encoding is in
+  the public domain and that the sources it was made from may be under
+  copyright. The core's corpus tests read them — the round-trip
+  sweep, the context resolver, the gestural accidentals, and the command
+  properties, which run on the chorale — and so do the e2e scripts. They
+  were fetched on demand before (`sh spikes/fetch-fixtures.sh`, which now
+  finds them present), and a clean checkout skipped those tests.
+- Anything else dropped in this folder is ignored by git.
 
 The dev server serves this folder at `/`, and the editor auto-opens the
 synthetic fixture on startup in dev builds. Production builds embed none

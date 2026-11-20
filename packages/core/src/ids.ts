@@ -24,13 +24,42 @@ export function newId(): string {
   return out;
 }
 
+/** Where a new id comes from: `newId`, or a command's own `MintedIds`. */
+export type Mint = () => string;
+
+/**
+ * The ids ONE command mints, kept across its applies (phase 12, slice 2).
+ * `apply()` runs again on every redo, and with `newId()` it rebuilt its
+ * elements under other ids — so a later command, which addresses what the
+ * first one made by id, missed its target when redone: a note entered and
+ * then sharpened came back from undo, undo, redo, redo without the sharp.
+ * A command that creates elements holds one of these, rewinds it at the
+ * top of `apply()` and takes every id from `next`: the first apply mints,
+ * each later one hands the same ids back in the same order. That order is
+ * the same because a redo runs on the document the first apply ran on
+ * (revert is byte-identical) — the property suite holds every command to
+ * it. A redo that asks for more ids than the first apply did gets new ones.
+ * A command object is ONE edit: the stack applies it again only to redo it —
+ * the same instance executed as a second edit would repeat the first's ids.
+ */
+export class MintedIds {
+  private readonly ids: string[] = [];
+  private at = 0;
+  /** Start over from the first id — the first line of `apply()`. */
+  rewind(): void {
+    this.at = 0;
+  }
+  /** The next id: the one given at this place last time, or a new one. */
+  readonly next: Mint = () => (this.ids[this.at++] ??= newId());
+}
+
 /** Recursively assign xml:id to every element that lacks one. */
-export function ensureIds(el: CoreElement): number {
+export function ensureIds(el: CoreElement, mint: Mint = newId): number {
   let assigned = 0;
   if (!el.attrs["xml:id"]) {
-    el.attrs["xml:id"] = newId();
+    el.attrs["xml:id"] = mint();
     assigned++;
   }
-  for (const c of childElements(el)) assigned += ensureIds(c);
+  for (const c of childElements(el)) assigned += ensureIds(c, mint);
   return assigned;
 }

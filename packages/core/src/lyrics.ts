@@ -9,7 +9,7 @@
  */
 import { CoreElement, childElements, findAll } from "./xml.js";
 import { Command, CommandContext, DirtyRegion } from "./commands.js";
-import { newId } from "./ids.js";
+import { MintedIds } from "./ids.js";
 
 export interface SylValue {
   text: string;
@@ -42,6 +42,8 @@ export function sylAt(measure: CoreElement, targetId: string): SylValue | null {
 
 /** Set (create/replace) or clear (empty text) the verse-1 syllable. */
 export class SetSylCommand implements Command {
+  /** The ids this command mints, the same on every apply (ids.ts). */
+  private readonly minted = new MintedIds();
   readonly label: string;
   private memento: { note: CoreElement; at: number; before: CoreElement | null; after: CoreElement | null } | null = null;
   private region: DirtyRegion[] = [];
@@ -54,6 +56,7 @@ export class SetSylCommand implements Command {
   }
 
   apply(ctx: CommandContext): DirtyRegion[] {
+    this.minted.rewind();
     const ref = ctx.index.byId.get(this.targetId);
     if (!ref || (ref.tag !== "note" && ref.tag !== "chord")) throw new Error("lyrics attach to a note or chord");
     const measure = ctx.score.measures[ref.measureIndex];
@@ -69,13 +72,13 @@ export class SetSylCommand implements Command {
       const syl: CoreElement = {
         tag: "syl",
         attrs: {
-          "xml:id": newId(),
+          "xml:id": this.minted.next(),
           ...(this.value.wordpos ? { wordpos: this.value.wordpos } : {}),
           ...(this.value.con ? { con: this.value.con } : {}),
         },
         children: [this.value.text],
       };
-      const verse: CoreElement = { tag: "verse", attrs: { "xml:id": newId(), n: "1" }, children: [syl] };
+      const verse: CoreElement = { tag: "verse", attrs: { "xml:id": this.minted.next(), n: "1" }, children: [syl] };
       if (existing) {
         const at = note.children.indexOf(existing);
         note.children[at] = verse;

@@ -17,7 +17,7 @@
  */
 import { CoreElement, childElements } from "./xml.js";
 import { Command, CommandContext, DirtyRegion } from "./commands.js";
-import { newId } from "./ids.js";
+import { MintedIds } from "./ids.js";
 
 /** The discriminator of the element: `<harm>` plain and above, or `type="rna"` and below. Re-exported to plugins by `@battuta/api`. */
 export type HarmKind = "chord" | "rna";
@@ -55,6 +55,8 @@ export function harmTextAt(measure: CoreElement, targetId: string, kind: HarmKin
  * event. Chord symbols sit above the staff, numerals below.
  */
 export class SetHarmCommand implements Command {
+  /** The ids this command mints, the same on every apply (ids.ts). */
+  private readonly minted = new MintedIds();
   readonly label: string;
   private memento: { measure: CoreElement; at: number; before: CoreElement | null; after: CoreElement | null } | null = null;
   private region: DirtyRegion[] = [];
@@ -68,6 +70,7 @@ export class SetHarmCommand implements Command {
   }
 
   apply(ctx: CommandContext): DirtyRegion[] {
+    this.minted.rewind();
     if (this.text !== "" && !isHarmText(this.kind, this.text)) throw new Error(`not a valid ${this.kind === "rna" ? "numeral" : "chord symbol"}: "${this.text}"`);
     const ref = ctx.index.byId.get(this.targetId);
     if (!ref) throw new Error("harmony target not found");
@@ -86,7 +89,7 @@ export class SetHarmCommand implements Command {
       this.memento = { measure, at, before: existing, after: next };
     } else if (this.text !== "") {
       const attrs: Record<string, string> = {
-        "xml:id": newId(),
+        "xml:id": this.minted.next(),
         staff: String(ref.staffN),
         startid: `#${this.targetId}`,
         place: this.kind === "rna" ? "below" : "above",

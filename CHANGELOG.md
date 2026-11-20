@@ -11,7 +11,74 @@ below, and changes since the last tag gather under *Unreleased*.
 
 ## Unreleased
 
-Nothing since 1.3.0.
+Phase 12 — hardening ([PLANNING.md](PLANNING.md)): no feature; what a
+review of 1.3.0 found on 2026-11-20, slice by slice, each with the test
+that would have caught it. No version has moved and `@battuta/api` is
+untouched.
+
+- **Slice 1: the corpus in the repository, the properties in CI
+  (2026-11-20).** The four sample-encodings scores the tests read are
+  committed (the user's decision; 5 MB) and `.gitignore` names them. Each
+  file's own `<availability>` says the encoding is in the public domain
+  and that the sources it was made from may be under copyright; the
+  sample-encodings repository's own licence was not checked.
+  On a clean checkout — CI's — the core suite had skipped seven tests
+  without saying so: the round-trip sweep ran on the one hand-made fixture
+  and the three property tests not at all. The corpus tests no longer
+  skip; a missing file fails. The property suite (`property.test.ts`) was
+  made to mean what it says: the generator stopped at 33 under a `% 35`
+  switch, so the last case (`SplitEvent`) was never drawn — every number is
+  a case now and an unknown one throws; the snapshot is the whole
+  `<score>`, not its measures (a revert that left a `scoreDef` changed
+  passed); nine commands it never built are in the pool
+  (`ChangeDuration`, `ToggleEndRepeat`, `SetSyl`, `CycleDynam`,
+  `RemoveControl`, `CycleStaffGroup`, `SetTempo`, `RegenerateIds`, and
+  `SplitEvent` by number); it runs on three documents — the chorale, the
+  context fixture and a small score written in the test for what those
+  lack (a chord, a tuplet, rests, marks, an ending, attributes in an
+  unusual order); redo is a property of its own (undo one by one, redo one
+  by one: every state comes back, ids included); and a last, deterministic
+  test finds for each of the 43 kinds an edit that changes each document,
+  holds it to revert and redo to the byte, and names any kind that applied
+  nowhere — in one sample of 300 runs before, three kinds had thrown on
+  every attempt: being in the pool was not being tested. (A kind is a
+  number of the pool; three of them build one of two classes.) Failures print where two documents part,
+  not two whole scores. `BATTUTA_PROPERTY_RUNS=4000` hunts longer (100 by
+  default). Strengthened before anything was fixed, it failed for the two
+  reasons below and no other.
+- **Slice 2: redo is the same edit (2026-11-20).** `apply()` runs again on
+  every redo and minted new ids each time, so a redo rebuilt its elements
+  under other ids and the commands after it — which address what it made
+  by id — missed: a note entered and then sharpened came back from undo,
+  undo, redo, redo without its sharp, the undo depth still saying 2; other
+  pairs threw on the second redo and the command left BOTH stacks. 25 of
+  the pool's kinds did it. Each command that creates elements now holds a
+  `MintedIds` (`ids.ts`, internal to core): rewound at the top of `apply`,
+  it mints on the first apply and hands the same ids back, in the same
+  order, on each later one — the order is the same because a redo runs on
+  the document the first apply ran on. The commands that left the session
+  to identify what they made (an inserted or duplicated measure's staves,
+  an added staff or voice, a pasted staff, an inserted `scoreDef` or clef,
+  a new beam) identify it themselves from the same source, so nothing is
+  left for the session to name differently the second time; its own pass
+  after each command stays, as a net. `CommandStack.undo` and `redo` leave
+  a command that throws where it was instead of dropping it, and the
+  editor's undo and redo keys say "redo refused: …" for one. Gates: the
+  redo property; three stack tests; `apps/editor/test/session-redo.test.ts`
+  — seven pairs through the session itself (enter, insert, paste,
+  duplicate, add a staff, make a chord, each followed by an edit of what
+  was made), which fail on the old core and pass on this one (the session
+  parses with `@xmldom/xmldom` there, a dev dependency the editor now
+  declares; the core's tests already used it).
+- **Slice 3: revert restores the order of attributes (2026-11-20).** Five
+  commands deleted an attribute on apply and wrote it back on revert, which
+  puts it last: `left="rptstart" n="1"` came back as `n="1"
+  left="rptstart"`. `ToggleRepeat`, `ToggleEndRepeat`, `ToggleVolta` (its
+  barlines), `ToggleArtic` and `SetTempo(null)` now keep the element's
+  attributes whole and put them back whole. Gates: `revert-order.test.ts`,
+  one case per command with the attribute first in source order (on the
+  corpus alone the fuzz met one after 1,477 runs, in the one hunt that
+  counted); the properties at 4,000 runs each.
 
 ## 1.3.0 — 2026-11-12 (Phase 11 — The stylus)
 

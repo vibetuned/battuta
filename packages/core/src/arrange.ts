@@ -10,7 +10,7 @@ import { MeasureContext } from "./context.js";
 import { Command, CommandContext, DirtyRegion } from "./commands.js";
 import { ClipboardFragment, findStaffInMeasure, materializeStaff, controlRefs } from "./clipboard.js";
 import { layerDuration, meterCapacity, fEq } from "./durations.js";
-import { ensureIds, newId } from "./ids.js";
+import { ensureIds, newId, MintedIds, type Mint } from "./ids.js";
 
 /* ------------------------------------------------------------------ */
 /* Paste planning (validation)                                         */
@@ -81,6 +81,8 @@ interface StaffMemento {
 }
 
 export class PasteReplaceMeasuresCommand implements Command {
+  /** The ids this command mints, the same on every apply (ids.ts). */
+  private readonly minted = new MintedIds();
   readonly label: string;
   private mementos: StaffMemento[] = [];
   /** Control events removed because their anchors were replaced. */
@@ -98,6 +100,7 @@ export class PasteReplaceMeasuresCommand implements Command {
   }
 
   apply(ctx: CommandContext): DirtyRegion[] {
+    this.minted.rewind();
     this.mementos = [];
     this.removedControls = [];
     this.insertedControls = [];
@@ -115,7 +118,7 @@ export class PasteReplaceMeasuresCommand implements Command {
         const targetN = this.staffN + si;
         const source = this.frag.staves[si]!.measures[k];
         if (!source) continue;
-        const fresh = materializeStaff(source, idMap);
+        const fresh = materializeStaff(source, idMap, this.minted.next);
         fresh.attrs["n"] = String(targetN);
         const existing = findStaffInMeasure(measureEl, targetN);
         if (existing) collectIds(existing);
@@ -155,7 +158,7 @@ export class PasteReplaceMeasuresCommand implements Command {
       const refs = controlRefs(ctl.el);
       if (!refs.every((r) => idMap.has(r))) continue; // anchor not pasted (staff outside target range)
       const el = deepClone(ctl.el);
-      el.attrs["xml:id"] = newId();
+      el.attrs["xml:id"] = this.minted.next();
       for (const a of ["startid", "endid"]) {
         const ref = el.attrs[a] ? el.attrs[a]!.replace(/^#/, "") : undefined;
         if (ref) el.attrs[a] = `#${idMap.get(ref)!}`;
@@ -270,7 +273,7 @@ function restoreNumbers(memo: NumberMemento): void {
 
 /** Synthesize an empty measure matching a template's staff AND voice shape
  * (every layer of every staff comes back as a whole-measure rest). */
-export function emptyMeasureLike(template: CoreElement): CoreElement {
+export function emptyMeasureLike(template: CoreElement, mint: Mint = newId): CoreElement {
   const measure: CoreElement = { tag: "measure", attrs: { n: template.attrs["n"] ? `${template.attrs["n"]}a` : "" }, children: [] };
   for (const staff of childElements(template).filter((c) => c.tag === "staff")) {
     const layers = childElements(staff).filter((c) => c.tag === "layer");
@@ -284,11 +287,13 @@ export function emptyMeasureLike(template: CoreElement): CoreElement {
       })),
     });
   }
-  ensureIds(measure);
+  ensureIds(measure, mint);
   return measure;
 }
 
 export class InsertMeasuresCommand implements Command {
+  /** The ids this command mints, the same on every apply (ids.ts). */
+  private readonly minted = new MintedIds();
   readonly label: string;
   private inserted: CoreElement[] = [];
   private renumbered: NumberMemento = null;
@@ -301,10 +306,11 @@ export class InsertMeasuresCommand implements Command {
   }
 
   apply(ctx: CommandContext): DirtyRegion[] {
+    this.minted.rewind();
     const template = ctx.score.measures[Math.min(this.at, ctx.score.measures.length - 1)];
     if (!template) return [];
     const anchor = numberingAnchor(ctx.score);
-    this.inserted = Array.from({ length: this.count }, () => emptyMeasureLike(template));
+    this.inserted = Array.from({ length: this.count }, () => emptyMeasureLike(template, this.minted.next));
     insertMeasuresAt(ctx.score, this.at, this.inserted);
     this.renumbered = renumberMeasures(ctx.score, anchor);
     return this.dirtyFrom(ctx);
@@ -354,6 +360,8 @@ export class DeleteMeasuresCommand implements Command {
 }
 
 export class DuplicateMeasuresCommand implements Command {
+  /** The ids this command mints, the same on every apply (ids.ts). */
+  private readonly minted = new MintedIds();
   readonly label: string;
   private inserted: CoreElement[] = [];
   private renumbered: NumberMemento = null;
@@ -366,6 +374,7 @@ export class DuplicateMeasuresCommand implements Command {
   }
 
   apply(ctx: CommandContext): DirtyRegion[] {
+    this.minted.rewind();
     const originals = ctx.score.measures.slice(this.at, this.at + this.count);
     this.inserted = originals.map((m) => {
       const clone = deepClone(m);
@@ -374,7 +383,7 @@ export class DuplicateMeasuresCommand implements Command {
         for (const c of childElements(e)) strip(c);
       };
       strip(clone);
-      ensureIds(clone);
+      ensureIds(clone, this.minted.next);
       return clone;
     });
     const anchor = numberingAnchor(ctx.score);
@@ -410,19 +419,22 @@ const allDirty = (ctx: CommandContext): DirtyRegion[] => ctx.score.measures.map(
  * duration-invariant under any meter by construction.
  */
 export class AddStaffCommand implements Command {
+  /** The ids this command mints, the same on every apply (ids.ts). */
+  private readonly minted = new MintedIds();
   readonly label = "add staff";
   /** The new staff's number, set by apply (max existing + 1). */
   staffN = 0;
   private added: RemovedChild[] = [];
 
   apply(ctx: CommandContext): DirtyRegion[] {
+    this.minted.rewind();
     this.added = [];
     const defs = findAll(ctx.score.scoreDef, "staffDef");
     const last = defs[defs.length - 1];
     if (!last) throw new Error("no staff definitions to extend");
     this.staffN = Math.max(...defs.map((d) => Number(d.attrs["n"] ?? "1"))) + 1;
     const def: CoreElement = { tag: "staffDef", attrs: { n: String(this.staffN), lines: "5", "clef.shape": "G", "clef.line": "2" }, children: [] };
-    ensureIds(def);
+    ensureIds(def, this.minted.next);
     const grp = (function findParent(el: CoreElement): CoreElement | null {
       for (const c of childElements(el)) {
         if (c === last) return el;
@@ -441,7 +453,7 @@ export class AddStaffCommand implements Command {
         attrs: { n: String(this.staffN) },
         children: [{ tag: "layer", attrs: { n: "1" }, children: [{ tag: "mRest", attrs: {}, children: [] }] }],
       };
-      ensureIds(staff);
+      ensureIds(staff, this.minted.next);
       // After the last staff, before the measure's control events.
       const staves = measure.children.filter((c) => typeof c !== "string" && c.tag === "staff") as CoreElement[];
       const lastStaff = staves[staves.length - 1];
@@ -546,7 +558,9 @@ export class ToggleEndRepeatCommand implements Command {
   readonly label: string;
   /** After apply: is the end repeat ON? (drives the notice) */
   on = false;
-  private memento: { measure: CoreElement; right: string | undefined } | null = null;
+  /** The measure's attributes as they were — the whole set, so revert
+   * restores their ORDER too (a deleted `right` written back lands last). */
+  private memento: { measure: CoreElement; before: Record<string, string> } | null = null;
 
   constructor(private readonly measureIndex: number) {
     this.label = `end repeat m${measureIndex + 1}`;
@@ -555,7 +569,7 @@ export class ToggleEndRepeatCommand implements Command {
   apply(ctx: CommandContext): DirtyRegion[] {
     const measure = ctx.score.measures[this.measureIndex];
     if (!measure) throw new Error("measure out of the score");
-    this.memento = { measure, right: measure.attrs["right"] };
+    this.memento = { measure, before: { ...measure.attrs } };
     if (measure.attrs["right"] === "rptend") {
       delete measure.attrs["right"];
       this.on = false;
@@ -568,15 +582,17 @@ export class ToggleEndRepeatCommand implements Command {
 
   revert(_ctx: CommandContext): DirtyRegion[] {
     if (!this.memento) return [];
-    if (this.memento.right === undefined) delete this.memento.measure.attrs["right"];
-    else this.memento.measure.attrs["right"] = this.memento.right;
+    this.memento.measure.attrs = { ...this.memento.before };
     return [];
   }
 }
 
 export class ToggleRepeatCommand implements Command {
   readonly label: string;
-  private memento: { first: CoreElement; left: string | undefined; last: CoreElement; right: string | undefined } | null = null;
+  /** Both measures' attributes as they were, whole: revert restores their
+   * order (first and last are one element when the range is one measure —
+   * the two snapshots are then the same, taken before either change). */
+  private memento: { first: CoreElement; firstBefore: Record<string, string>; last: CoreElement; lastBefore: Record<string, string> } | null = null;
 
   constructor(
     private readonly from: number,
@@ -591,7 +607,7 @@ export class ToggleRepeatCommand implements Command {
     const first = ctx.score.measures[lo];
     const last = ctx.score.measures[hi];
     if (!first || !last) throw new Error("repeat range out of the score");
-    this.memento = { first, left: first.attrs["left"], last, right: last.attrs["right"] };
+    this.memento = { first, firstBefore: { ...first.attrs }, last, lastBefore: { ...last.attrs } };
     if (first.attrs["left"] === "rptstart" && last.attrs["right"] === "rptend") {
       delete first.attrs["left"];
       delete last.attrs["right"];
@@ -608,10 +624,8 @@ export class ToggleRepeatCommand implements Command {
   revert(_ctx: CommandContext): DirtyRegion[] {
     if (!this.memento) return [];
     const m = this.memento;
-    if (m.left === undefined) delete m.first.attrs["left"];
-    else m.first.attrs["left"] = m.left;
-    if (m.right === undefined) delete m.last.attrs["right"];
-    else m.last.attrs["right"] = m.right;
+    m.first.attrs = { ...m.firstBefore };
+    m.last.attrs = { ...m.lastBefore };
     return [];
   }
 }
@@ -627,6 +641,8 @@ export class ToggleRepeatCommand implements Command {
  * is refused.
  */
 export class AddVoiceCommand implements Command {
+  /** The ids this command mints, the same on every apply (ids.ts). */
+  private readonly minted = new MintedIds();
   readonly label: string;
   /** The new voice's layer number, set by apply (range max + 1). */
   layerN = 0;
@@ -641,6 +657,7 @@ export class AddVoiceCommand implements Command {
   }
 
   apply(ctx: CommandContext): DirtyRegion[] {
+    this.minted.rewind();
     this.added = [];
     this.barline = null;
     const n = String(this.staffN);
@@ -658,7 +675,7 @@ export class AddVoiceCommand implements Command {
     this.layerN = max + 1;
     for (const staff of staves) {
       const layer: CoreElement = { tag: "layer", attrs: { n: String(this.layerN) }, children: [{ tag: "mRest", attrs: {}, children: [] }] };
-      ensureIds(layer);
+      ensureIds(layer, this.minted.next);
       const layers = staff.children.filter((c) => typeof c !== "string" && c.tag === "layer") as CoreElement[];
       const last = layers[layers.length - 1];
       const at = last ? staff.children.indexOf(last) + 1 : staff.children.length;
@@ -767,12 +784,14 @@ export class RemoveVoiceCommand implements Command {
  * unless it closes the score, whose final barline is left alone.
  */
 export class ToggleVoltaCommand implements Command {
+  /** The ids this command mints, the same on every apply (ids.ts). */
+  private readonly minted = new MintedIds();
   readonly label: string;
   private steps: (
     | { op: "wrap"; parent: CoreElement; at: number; ending: CoreElement }
     | { op: "setN"; ending: CoreElement; before: string | undefined }
     | { op: "unwrap"; parent: CoreElement; at: number; ending: CoreElement }
-    | { op: "barline"; el: CoreElement; before: string | undefined }
+    | { op: "barline"; el: CoreElement; before: Record<string, string> } // the attributes whole: revert keeps their order
   )[] = [];
   private touchedStructure = false;
 
@@ -790,6 +809,7 @@ export class ToggleVoltaCommand implements Command {
   }
 
   apply(ctx: CommandContext): DirtyRegion[] {
+    this.minted.rewind();
     this.steps = [];
     this.touchedStructure = false;
     const lo = Math.min(this.from, this.to);
@@ -800,9 +820,8 @@ export class ToggleVoltaCommand implements Command {
     const pFirst = ctx.score.measureParent.get(first)!;
     const pLast = ctx.score.measureParent.get(last)!;
     const setBarline = (el: CoreElement, value: string | null) => {
-      const before = el.attrs["right"];
-      if ((value ?? undefined) === before) return;
-      this.steps.push({ op: "barline", el, before });
+      if ((value ?? undefined) === el.attrs["right"]) return;
+      this.steps.push({ op: "barline", el, before: { ...el.attrs } });
       if (value === null) delete el.attrs["right"];
       else el.attrs["right"] = value;
     };
@@ -852,7 +871,7 @@ export class ToggleVoltaCommand implements Command {
       const at = pFirst.children.indexOf(first);
       const end = pFirst.children.indexOf(last);
       const slice = pFirst.children.slice(at, end + 1);
-      const ending: CoreElement = { tag: "ending", attrs: { "xml:id": newId(), n: String(this.n) }, children: slice };
+      const ending: CoreElement = { tag: "ending", attrs: { "xml:id": this.minted.next(), n: String(this.n) }, children: slice };
       pFirst.children.splice(at, slice.length, ending);
       this.steps.push({ op: "wrap", parent: pFirst, at, ending });
       this.touchedStructure = true;
@@ -902,8 +921,7 @@ export class ToggleVoltaCommand implements Command {
   revert(ctx: CommandContext): DirtyRegion[] {
     for (const s of [...this.steps].reverse()) {
       if (s.op === "barline") {
-        if (s.before === undefined) delete s.el.attrs["right"];
-        else s.el.attrs["right"] = s.before;
+        s.el.attrs = { ...s.before };
       } else if (s.op === "setN") {
         if (s.before === undefined) delete s.ending.attrs["n"];
         else s.ending.attrs["n"] = s.before;

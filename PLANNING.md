@@ -9,12 +9,128 @@ Each phase ends in something usable day-to-day; nothing in a later phase is requ
 > context bar, playback to MIDI devices).** Plans, exit criteria,
 > triage and progress notes live in [CHANGELOG.md](CHANGELOG.md).
 > **Phase 9 below shipped as 1.0.0, Phase 10 — tablets — as 1.2.0,
-> Phase 11 — the stylus — as 1.3.0.** Still carried into Phase 9 from earlier
+> Phase 11 — the stylus — as 1.3.0. Phase 12 — hardening — is the open
+> one.** Still carried into Phase 9 from earlier
 > rounds: live (rather than save-time) file watching, which ships in
 > the folder-view slice; splice-at-caret and overlay-as-new-layer paste
 > policies; split view; MusicXML *export* (no Verovio support — needs
 > another engine); and the possible Rust/WASM core rewrite, which the
 > API package sits above.
+
+## Phase 12 — Hardening (decided 2026-11-20)
+
+No feature. A review of 1.3.0 (2026-11-20) found the editor's own
+promises broken in places the gates did not look: redo that loses an edit,
+a revert that is not byte-identical, saves that can lose work, a property
+suite that never ran in CI, and files from other tools read slightly
+wrong. This phase closes them, in the order below — each slice lands with
+the test that would have caught it, and the test is written first and
+seen to fail. The tablets follow the desktop here as everywhere: they are
+a companion for small fixes, not the main audience (the user, 2026-11-20).
+
+**Rules of the phase.** *API may grow*: nothing — no slice adds to
+`@battuta/api`, and no version moves until the phase is released. A
+failing test is never loosened to pass: what it finds beyond its slice is
+written down as a finding. Slices 2 and 5 change how the core and the
+shell work inside; their design is the user's, proposed before it is
+built.
+
+### Slice 1 — The corpus in the repository, the properties in CI
+
+The four sample-encodings scores the tests read (Bach chorale, Beethoven
+quartet, Hymn to Joy, Brandenburg 2 — public-domain encodings, 5 MB) are
+committed, and the corpus tests stop skipping without them: on a clean
+checkout the round-trip sweep ran on one hand-made file and the three
+property tests not at all. The property suite is made to mean what it
+says: the generator reaches every case, the snapshot is the whole score
+and not its measures, the commands it never built are added, redo is a
+property of its own (execute, undo, redo: the same document, ids
+included), and it counts what each kind actually applied.
+
+**Gates.** The core suite on a clean checkout skips nothing. Every command
+kind in the pool is applied at least once per run, or the test says which
+was not.
+**Documents.** `fixtures/README.md`; the CHANGELOG.
+**Done when.** `test.yml` runs the corpus and the properties, and they
+fail for the reasons slices 2 and 3 fix — and no other.
+
+### Slice 2 — Redo is the same edit
+
+`apply()` mints new ids each time it runs, so a redo rebuilds the element
+under another id and the commands after it miss their target: a note
+entered and then sharpened, undone twice and redone twice, comes back
+without its sharp. Each command that creates elements keeps what it
+created on its first apply and puts the same elements back on the next —
+redo is then the edit it was, ids included, and what the session adds
+after a command (ids on pasted content) stays on them. A command that
+throws while being redone stays on the redo stack instead of leaving both.
+
+**Gates.** The redo property of slice 1; a session-level test through
+`session.execute` (enter or paste, edit the new content, undo twice, redo
+twice — the same document); the browser check of the sharp.
+**Done when.** Both hold for every command kind in the pool.
+
+### Slice 3 — Revert restores the order of attributes
+
+Five commands delete an attribute on apply and add it back at the end on
+revert — `ToggleRepeat`, `ToggleEndRepeat`, `ToggleVolta` (its barlines),
+`ToggleArtic`, `SetTempo(null)` — so the undone document differs from the
+original in attribute order. They restore the attributes as they were.
+
+**Gates.** One example test per command, the toggled attribute first in
+source order; the unwind property of slice 1.
+
+### Slice 4 — Saving does not lose work
+
+- A restored tab knows the file's time on disk when it was last read or
+  written, so the external-change guard holds across a restart.
+- A save writes beside the file and renames over it.
+- The session is restored document by document: one that no longer parses
+  is reported and the others come back.
+- A session the storage refuses is said, not swallowed.
+- A file is open once: the open dialog and a launch argument focus the
+  tab that already has it.
+- A save marks the tab clean for the state it wrote, not for the state at
+  the moment the write returns.
+
+**To decide before building (the user).** What a restored tab does when
+its file changed while battuta was closed (ask at restore, or at the first
+save); the stored session's format (a field added to `v1`, or `v2`).
+**Gates.** The browser tests of the review, kept: each case above, the
+shell's file commands replaced by an in-memory stand-in; Rust tests for
+the write.
+
+### Slice 5 — What the editor renders, and what the shell accepts
+
+The rendered score goes through an allow-list before it reaches the page,
+the shell gets a content security policy, the file commands accept only
+what the user opened, saved or picked — the set kept in Rust — and the
+bench and test hooks leave release builds.
+
+**To decide before building (the user).** The design: where the allow-list
+runs, the policy's exact text, how granted paths are kept across restarts.
+**Gates.** A test that renders a score carrying foreign markup and finds
+none of it live in the output; Rust tests that the file commands refuse a
+path never granted.
+
+### Slice 6 — The loader keeps what it reads
+
+Whitespace between inline elements (`in <rend>C</rend>`), element prefixes
+(`<mei:mei>`), and control characters that would make the saved file
+unreadable. The round-trip sweep compares the saved file with its SOURCE,
+not with a second parse of itself.
+
+### Slice 7 — The gates CI does not have, and the documents
+
+`cargo test` for the shell; one browser e2e in `test.yml`; the README's
+layout, packaging and signing sections brought to what the repository
+does; DESIGN.md's record of this phase.
+
+**Held for the phase after.** Durations of `fTrem`, `graceGrp`, `app`,
+`choice` and `multiRest`; `metcon="false"` in paste; key and meter
+changes written inline in a layer; a context change at measure 1 behind a
+leading `scoreDef`. They are about files from other tools, which is where
+that phase begins.
 
 ## Phase 11 — The stylus (decided 2026-10-29 and 2026-11-01)
 

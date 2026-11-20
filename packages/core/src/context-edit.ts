@@ -18,7 +18,7 @@ import { CoreScore, refreshScore } from "./score.js";
 import { MeasureContext } from "./context.js";
 import { Command, CommandContext, DirtyRegion } from "./commands.js";
 import { validateMeasureDurations } from "./durations.js";
-import { ensureIds } from "./ids.js";
+import { ensureIds, MintedIds } from "./ids.js";
 
 export interface ClefSpec {
   shape: string;
@@ -90,6 +90,8 @@ function setClefAttrs(el: CoreElement, clef: ClefSpec): void {
 }
 
 export class ChangeContextCommand implements Command {
+  /** The ids this command mints, the same on every apply (ids.ts). */
+  private readonly minted = new MintedIds();
   readonly label: string;
   private attrMementos: AttrMemento[] = [];
   private removedChildren: RemovedChild[] = [];
@@ -117,6 +119,7 @@ export class ChangeContextCommand implements Command {
   }
 
   apply(ctx: CommandContext): DirtyRegion[] {
+    this.minted.rewind();
     this.attrMementos = [];
     this.removedChildren = [];
     this.insertedDefs = [];
@@ -186,7 +189,7 @@ export class ChangeContextCommand implements Command {
         if (scoreDef) this.touchAttrs(scoreDef);
         else {
           scoreDef = { tag: "scoreDef", attrs: {}, children: [] };
-          ensureIds(scoreDef);
+          ensureIds(scoreDef, this.minted.next);
           parent.children.splice(at, 0, scoreDef);
           this.insertedDefs.push({ parent, el: scoreDef });
         }
@@ -213,7 +216,7 @@ export class ChangeContextCommand implements Command {
         } else {
           const clefEl: CoreElement = { tag: "clef", attrs: {}, children: [] };
           setInlineClefAttrs(clefEl, spec.clef);
-          ensureIds(clefEl);
+          ensureIds(clefEl, this.minted.next);
           layer.children.push(clefEl);
           this.insertedDefs.push({ parent: layer, el: clefEl });
         }

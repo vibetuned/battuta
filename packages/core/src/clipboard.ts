@@ -11,7 +11,7 @@
 import { CoreElement, childElements, deepClone, serialize } from "./xml.js";
 import { CoreScore } from "./score.js";
 import { MeasureContext, MeterContext } from "./context.js";
-import { newId } from "./ids.js";
+import { newId, type Mint } from "./ids.js";
 
 export interface BlockSelection {
   measureFrom: number;
@@ -123,12 +123,14 @@ export function fragmentToText(frag: ClipboardFragment): string {
 }
 
 /** Clone a fragment staff for insertion, with all-new ids (never collide).
- * `idMap` (optional) records old→new so control-event anchors can follow. */
-export function materializeStaff(staff: CoreElement, idMap?: Map<string, string>): CoreElement {
+ * `idMap` (optional) records old→new so control-event anchors can follow;
+ * `mint` is where the ids come from — a command passes its own (ids.ts), so
+ * a redo pastes under the ids the first paste had. */
+export function materializeStaff(staff: CoreElement, idMap?: Map<string, string>, mint: Mint = newId): CoreElement {
   const el = deepClone(staff);
   const walk = (e: CoreElement): void => {
     const old = e.attrs["xml:id"];
-    const fresh = newId();
+    const fresh = mint();
     e.attrs["xml:id"] = fresh;
     if (old && idMap) idMap.set(old, fresh);
     for (const c of childElements(e)) walk(c);

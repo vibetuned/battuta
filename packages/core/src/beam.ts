@@ -17,7 +17,7 @@ import { CoreScore } from "./score.js";
 import { resolveContexts } from "./context.js";
 import { Command, CommandContext, DirtyRegion } from "./commands.js";
 import { Fraction, F0, fAdd, fMul, fCmp, frac, eventDuration, meterCapacity } from "./durations.js";
-import { newId } from "./ids.js";
+import { MintedIds, type Mint } from "./ids.js";
 
 interface BeamSlot {
   parent: CoreElement;
@@ -62,7 +62,7 @@ function liftBeams(el: CoreElement, out: BeamSlot[]): void {
  * runs against stable indices, then wrap back-to-front so earlier indices
  * stay valid (revert unwraps in exact reverse mutation order).
  */
-function beamContainer(container: CoreElement, onset: { v: Fraction }, scale: Fraction, half: Fraction, created: BeamSlot[]): void {
+function beamContainer(container: CoreElement, onset: { v: Fraction }, scale: Fraction, half: Fraction, created: BeamSlot[], mint: Mint): void {
   const runs: { at: number; len: number }[] = [];
   let run = { at: -1, len: 0, half: -1 };
   const flush = () => {
@@ -76,7 +76,7 @@ function beamContainer(container: CoreElement, onset: { v: Fraction }, scale: Fr
       flush();
       const num = Number(c.attrs["num"] ?? "3");
       const numbase = Number(c.attrs["numbase"] ?? "2");
-      beamContainer(c, onset, fMul(scale, frac(numbase, num)), half, created);
+      beamContainer(c, onset, fMul(scale, frac(numbase, num)), half, created, mint);
       continue;
     }
     const span = elementSpan(c, scale);
@@ -96,7 +96,7 @@ function beamContainer(container: CoreElement, onset: { v: Fraction }, scale: Fr
   flush();
   for (const r of [...runs].reverse()) {
     const children = container.children.slice(r.at, r.at + r.len) as CoreElement[];
-    const beam: CoreElement = { tag: "beam", attrs: { "xml:id": newId() }, children };
+    const beam: CoreElement = { tag: "beam", attrs: { "xml:id": mint() }, children };
     container.children.splice(r.at, r.len, beam);
     created.push({ parent: container, at: r.at, beam });
   }
@@ -130,6 +130,8 @@ export class UnbeamMeasuresCommand implements Command {
 
 /** Re-beam whole measures: lift everything, then group by half-measure. */
 export class AutoBeamCommand implements Command {
+  /** The ids this command mints, the same on every apply (ids.ts). */
+  private readonly minted = new MintedIds();
   readonly label = "auto-beam";
   private lifted: BeamSlot[] = [];
   private created: BeamSlot[] = [];
@@ -137,6 +139,7 @@ export class AutoBeamCommand implements Command {
   constructor(private readonly measureIndexes: number[]) {}
 
   apply(ctx: CommandContext): DirtyRegion[] {
+    this.minted.rewind();
     this.lifted = [];
     this.created = [];
     const contexts = resolveContexts(ctx.score);
@@ -150,7 +153,7 @@ export class AutoBeamCommand implements Command {
         const half = fMul(capacity, frac(1, 2));
         for (const layer of childElements(staff).filter((c) => c.tag === "layer")) {
           liftBeams(layer, this.lifted);
-          beamContainer(layer, { v: F0 }, frac(1, 1), half, this.created);
+          beamContainer(layer, { v: F0 }, frac(1, 1), half, this.created, this.minted.next);
         }
       }
     }

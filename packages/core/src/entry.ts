@@ -13,7 +13,7 @@ import { refreshScore } from "./score.js";
 import { Command, CommandContext, DirtyRegion } from "./commands.js";
 import { EVENT_TAGS } from "./events.js";
 import { Fraction, fAdd, fCmp, fMul, frac, eventDuration, decomposeDuration } from "./durations.js";
-import { newId } from "./ids.js";
+import { MintedIds, type Mint } from "./ids.js";
 import { writtenAccid } from "./accidentals.js";
 
 export interface EntrySpec {
@@ -34,8 +34,8 @@ const specDuration = (spec: { dur: string; dots?: number }): Fraction => {
   return { num: base.num * (2 ** (dots + 1) - 1), den: base.den * 2 ** dots };
 };
 
-const makeEvent = (spec: EntrySpec): CoreElement => {
-  const attrs: Record<string, string> = { ...(spec.carry ?? {}), "xml:id": newId(), dur: spec.dur };
+const makeEvent = (spec: EntrySpec, mint: Mint): CoreElement => {
+  const attrs: Record<string, string> = { ...(spec.carry ?? {}), "xml:id": mint(), dur: spec.dur };
   delete attrs["dots"];
   if (spec.dots) attrs["dots"] = String(spec.dots);
   if (spec.kind === "note") {
@@ -47,9 +47,9 @@ const makeEvent = (spec: EntrySpec): CoreElement => {
   return { tag: spec.kind, attrs, children: [] };
 };
 
-const makeRests = (value: Fraction): CoreElement[] =>
+const makeRests = (value: Fraction, mint: Mint): CoreElement[] =>
   decomposeDuration(value).map((d) => {
-    const attrs: Record<string, string> = { "xml:id": newId(), dur: d.dur };
+    const attrs: Record<string, string> = { "xml:id": mint(), dur: d.dur };
     if (d.dots) attrs["dots"] = String(d.dots);
     return { tag: "rest", attrs, children: [] };
   });
@@ -78,6 +78,8 @@ interface SpliceMemento {
  * targets). Throws (before mutating) when the entry cannot fit.
  */
 export class ReplaceEntryCommand implements Command {
+  /** The ids this command mints, the same on every apply (ids.ts). */
+  private readonly minted = new MintedIds();
   readonly label: string;
   private memento: SpliceMemento | null = null;
   /** id of the entered event (for caret placement after apply). */
@@ -92,6 +94,7 @@ export class ReplaceEntryCommand implements Command {
   }
 
   apply(ctx: CommandContext): DirtyRegion[] {
+    this.minted.rewind();
     const ref = ctx.index.byId.get(this.targetId);
     if (!ref) throw new Error("entry target not found");
     const measure = ctx.score.measures[ref.measureIndex];
@@ -119,8 +122,8 @@ export class ReplaceEntryCommand implements Command {
       cursor++;
     }
     const remainder = fAdd(covered, { num: -entryDur.num, den: entryDur.den });
-    const entered = makeEvent(this.spec);
-    const inserted = [entered, ...makeRests(remainder)];
+    const entered = makeEvent(this.spec, this.minted.next);
+    const inserted = [entered, ...makeRests(remainder, this.minted.next)];
 
     hit.parent.children.splice(hit.at, removed.length, ...inserted);
     this.memento = { parent: hit.parent, at: hit.at, removed, inserted };
@@ -143,6 +146,8 @@ export class ReplaceEntryCommand implements Command {
  * the same splice semantics as entry, without rebuilding the element.
  */
 export class ChangeDurationCommand implements Command {
+  /** The ids this command mints, the same on every apply (ids.ts). */
+  private readonly minted = new MintedIds();
   readonly label: string;
   private memento: SpliceMemento | null = null;
 
@@ -156,6 +161,7 @@ export class ChangeDurationCommand implements Command {
   }
 
   apply(ctx: CommandContext): DirtyRegion[] {
+    this.minted.rewind();
     const ref = ctx.index.byId.get(this.targetId);
     if (!ref) throw new Error("duration target not found");
     if (ref.tag === "mRest" || ref.tag === "mSpace") throw new Error("a whole-measure rest has no written duration — enter into it instead");
@@ -184,7 +190,7 @@ export class ChangeDurationCommand implements Command {
     const changed: CoreElement = { ...hit.el, attrs: { ...hit.el.attrs, dur: this.dur } };
     if (this.dots) changed.attrs["dots"] = String(this.dots);
     else delete changed.attrs["dots"];
-    const inserted = [changed, ...makeRests(remainder)];
+    const inserted = [changed, ...makeRests(remainder, this.minted.next)];
     hit.parent.children.splice(hit.at, removed.length, ...inserted);
     this.memento = { parent: hit.parent, at: hit.at, removed, inserted };
     return [{ measureIndex: ref.measureIndex, staffN: ref.staffN }];
@@ -219,6 +225,8 @@ function pitchKey(el: CoreElement): string | null {
  * the inner tie pair dissolves, outer tie ends are preserved.
  */
 export class MergeEventsCommand implements Command {
+  /** The ids this command mints, the same on every apply (ids.ts). */
+  private readonly minted = new MintedIds();
   readonly label = "merge with next";
   private memento: SpliceMemento | null = null;
 
@@ -229,6 +237,7 @@ export class MergeEventsCommand implements Command {
   ) {}
 
   apply(ctx: CommandContext): DirtyRegion[] {
+    this.minted.rewind();
     const ref = ctx.index.byId.get(this.targetId);
     if (!ref) throw new Error("merge target not found");
     const measure = ctx.score.measures[ref.measureIndex];
@@ -250,7 +259,7 @@ export class MergeEventsCommand implements Command {
     const sum = fAdd(da, db);
     // Two rests filling the whole measure collapse into an mRest.
     if (a.tag === "rest" && this.capacity && fCmp(sum, this.capacity) === 0 && hit.parent.tag === "layer" && hit.parent.children.filter((c) => typeof c !== "string" && EVENT_TAGS.has(c.tag)).length === 2) {
-      const mRest: CoreElement = { tag: "mRest", attrs: { "xml:id": a.attrs["xml:id"] ?? newId() }, children: [] };
+      const mRest: CoreElement = { tag: "mRest", attrs: { "xml:id": a.attrs["xml:id"] ?? this.minted.next() }, children: [] };
       hit.parent.children.splice(hit.at, 2, mRest);
       this.memento = { parent: hit.parent, at: hit.at, removed: [a, b], inserted: [mRest] };
       return [{ measureIndex: ref.measureIndex, staffN: ref.staffN }];
@@ -288,6 +297,8 @@ export class MergeEventsCommand implements Command {
  * the second). mRest targets are refused — enter into them instead.
  */
 export class SplitEventCommand implements Command {
+  /** The ids this command mints, the same on every apply (ids.ts). */
+  private readonly minted = new MintedIds();
   readonly label = "split in half";
   private memento: SpliceMemento | null = null;
 
@@ -298,6 +309,7 @@ export class SplitEventCommand implements Command {
   ) {}
 
   apply(ctx: CommandContext): DirtyRegion[] {
+    this.minted.rewind();
     const ref = ctx.index.byId.get(this.targetId);
     if (!ref) throw new Error("split target not found");
     const measure = ctx.score.measures[ref.measureIndex];
@@ -309,7 +321,7 @@ export class SplitEventCommand implements Command {
       // mRest -> two half-capacity rest runs (odd meters may need several
       // rests per half); the first rest keeps the mRest's identity.
       const half = frac(this.capacity.num, this.capacity.den * 2);
-      const rests = [...makeRests(half), ...makeRests(half)];
+      const rests = [...makeRests(half, this.minted.next), ...makeRests(half, this.minted.next)];
       if (rests[0]) rests[0].attrs["xml:id"] = el.attrs["xml:id"] ?? rests[0].attrs["xml:id"]!;
       hit.parent.children.splice(hit.at, 1, ...rests);
       this.memento = { parent: hit.parent, at: hit.at, removed: [el], inserted: rests };
@@ -322,7 +334,7 @@ export class SplitEventCommand implements Command {
     if (Number(halfDur) > 128) throw new Error("cannot split below a 128th");
 
     const clone = (e: CoreElement): CoreElement => {
-      const copy: CoreElement = { tag: e.tag, attrs: { ...e.attrs, "xml:id": newId() }, children: e.children.map((c) => (typeof c === "string" ? c : clone(c))) };
+      const copy: CoreElement = { tag: e.tag, attrs: { ...e.attrs, "xml:id": this.minted.next() }, children: e.children.map((c) => (typeof c === "string" ? c : clone(c))) };
       return copy;
     };
     const first = { ...el, attrs: { ...el.attrs }, children: el.children };
@@ -350,6 +362,8 @@ export class SplitEventCommand implements Command {
 
 /** Add a pitch to the event at id: a note becomes a chord; a chord grows. */
 export class AddChordNoteCommand implements Command {
+  /** The ids this command mints, the same on every apply (ids.ts). */
+  private readonly minted = new MintedIds();
   readonly label: string;
   private memento: { parent: CoreElement; at: number; before: CoreElement; after: CoreElement } | null = null;
   /** Id of the chord after apply — promotion gives the chord a NEW id, so
@@ -366,6 +380,7 @@ export class AddChordNoteCommand implements Command {
   }
 
   apply(ctx: CommandContext): DirtyRegion[] {
+    this.minted.rewind();
     const ref = ctx.index.byId.get(this.targetId);
     if (!ref) throw new Error("chord target not found");
     const measure = ctx.score.measures[ref.measureIndex];
@@ -374,13 +389,13 @@ export class AddChordNoteCommand implements Command {
     const el = hit.el;
     if (el.tag !== "note" && el.tag !== "chord") throw new Error("can only build chords on notes");
 
-    const newNote: CoreElement = { tag: "note", attrs: { "xml:id": newId(), pname: this.pname, oct: String(this.oct) }, children: [] };
+    const newNote: CoreElement = { tag: "note", attrs: { "xml:id": this.minted.next(), pname: this.pname, oct: String(this.oct) }, children: [] };
     if (this.accid) newNote.attrs["accid"] = this.accid;
 
     let after: CoreElement;
     if (el.tag === "note") {
       // Promote to a chord; duration/dots move to the chord.
-      const chordAttrs: Record<string, string> = { "xml:id": newId() };
+      const chordAttrs: Record<string, string> = { "xml:id": this.minted.next() };
       for (const k of ["dur", "dots", "stem.dir"]) {
         if (el.attrs[k] !== undefined) chordAttrs[k] = el.attrs[k]!;
       }
@@ -578,6 +593,8 @@ export class ChainTieCommand implements Command {
  * so the document keeps the real element and save stays a plain serialize.
  */
 export class ToggleSlurCommand implements Command {
+  /** The ids this command mints, the same on every apply (ids.ts). */
+  private readonly minted = new MintedIds();
   readonly label = "toggle slur";
   private memento: { measure: CoreElement; at: number; el: CoreElement; added: boolean } | null = null;
   private region: DirtyRegion[] = [];
@@ -588,6 +605,7 @@ export class ToggleSlurCommand implements Command {
   ) {}
 
   apply(ctx: CommandContext): DirtyRegion[] {
+    this.minted.rewind();
     const deref = (v: string | undefined) => (v ? v.replace(/^#/, "") : undefined);
     let a = ctx.index.byId.get(this.startId);
     let b = ctx.index.byId.get(this.endId);
@@ -614,7 +632,7 @@ export class ToggleSlurCommand implements Command {
       const staff = a.staffN === b.staffN ? String(a.staffN) : `${Math.min(a.staffN, b.staffN)} ${Math.max(a.staffN, b.staffN)}`;
       const el: CoreElement = {
         tag: "slur",
-        attrs: { "xml:id": newId(), startid: `#${a.id}`, endid: `#${b.id}`, staff },
+        attrs: { "xml:id": this.minted.next(), startid: `#${a.id}`, endid: `#${b.id}`, staff },
         children: [],
       };
       measure.children.push(el);
@@ -643,7 +661,8 @@ export class ToggleSlurCommand implements Command {
 /** Toggle an articulation (@artic space-separated list) on notes/chords. */
 export class ToggleArticCommand implements Command {
   readonly label: string;
-  private mementos: { el: CoreElement; before: string | undefined }[] = [];
+  /** Each event's attributes as they were, whole: revert restores their order. */
+  private mementos: { el: CoreElement; before: Record<string, string> }[] = [];
 
   constructor(
     private readonly ids: string[],
@@ -661,7 +680,7 @@ export class ToggleArticCommand implements Command {
       const measure = ctx.score.measures[ref.measureIndex];
       const el = measure && locateWithParent(measure, id)?.el;
       if (!el) continue;
-      this.mementos.push({ el, before: el.attrs["artic"] });
+      this.mementos.push({ el, before: { ...el.attrs } });
       const list = (el.attrs["artic"] ?? "").split(/\s+/).filter(Boolean);
       const at = list.indexOf(this.artic);
       if (at >= 0) list.splice(at, 1);
@@ -674,10 +693,7 @@ export class ToggleArticCommand implements Command {
   }
 
   revert(_ctx: CommandContext): DirtyRegion[] {
-    for (const m of this.mementos) {
-      if (m.before === undefined) delete m.el.attrs["artic"];
-      else m.el.attrs["artic"] = m.before;
-    }
+    for (const m of [...this.mementos].reverse()) m.el.attrs = { ...m.before };
     return [];
   }
 }
@@ -700,6 +716,8 @@ export function fingTextsAt(measure: CoreElement, targetId: string): string[] {
 }
 
 export class ToggleFingCommand implements Command {
+  /** The ids this command mints, the same on every apply (ids.ts). */
+  private readonly minted = new MintedIds();
   readonly label: string;
   private removed: { at: number; el: CoreElement }[] = [];
   private addedEl: CoreElement | null = null;
@@ -715,6 +733,7 @@ export class ToggleFingCommand implements Command {
   }
 
   apply(ctx: CommandContext): DirtyRegion[] {
+    this.minted.rewind();
     const ref = ctx.index.byId.get(this.targetId);
     if (!ref) throw new Error("fingering target not found");
     if (ref.tag !== "note" && ref.tag !== "chord") throw new Error("fingering attaches to notes or chords");
@@ -737,7 +756,7 @@ export class ToggleFingCommand implements Command {
       }
     };
     const add = () => {
-      const fing: CoreElement = { tag: "fing", attrs: { "xml:id": newId(), staff: String(ref.staffN), startid: `#${this.targetId}`, place: "above" }, children: [this.finger] };
+      const fing: CoreElement = { tag: "fing", attrs: { "xml:id": this.minted.next(), staff: String(ref.staffN), startid: `#${this.targetId}`, place: "above" }, children: [this.finger] };
       measure.children.push(fing);
       this.addedEl = fing;
     };
@@ -774,6 +793,8 @@ export class ToggleFingCommand implements Command {
  * step per press.
  */
 export class CycleHairpinCommand implements Command {
+  /** The ids this command mints, the same on every apply (ids.ts). */
+  private readonly minted = new MintedIds();
   readonly label = "cycle hairpin";
   private memento: { measure: CoreElement; at: number; before: CoreElement | null; after: CoreElement | null } | null = null;
   private region: DirtyRegion[] = [];
@@ -784,6 +805,7 @@ export class CycleHairpinCommand implements Command {
   ) {}
 
   apply(ctx: CommandContext): DirtyRegion[] {
+    this.minted.rewind();
     const deref = (v: string | undefined) => (v ? v.replace(/^#/, "") : undefined);
     let a = ctx.index.byId.get(this.startId);
     let b = ctx.index.byId.get(this.endId);
@@ -801,7 +823,7 @@ export class CycleHairpinCommand implements Command {
     if (!existing) {
       const hairpin: CoreElement = {
         tag: "hairpin",
-        attrs: { "xml:id": newId(), staff: String(a.staffN), form: "cres", startid: `#${a.id}`, endid: `#${b.id}` },
+        attrs: { "xml:id": this.minted.next(), staff: String(a.staffN), form: "cres", startid: `#${a.id}`, endid: `#${b.id}` },
         children: [],
       };
       measure.children.push(hairpin);
@@ -865,6 +887,8 @@ const repeatMarkState = (el: CoreElement): number => REPEAT_MARKS.findIndex((m) 
  * startid in the event's measure.
  */
 export class ToggleMarkCommand implements Command {
+  /** The ids this command mints, the same on every apply (ids.ts). */
+  private readonly minted = new MintedIds();
   readonly label: string;
   private memento: { measure: CoreElement; at: number; before: CoreElement | null; after: CoreElement | null } | null = null;
   private region: DirtyRegion[] = [];
@@ -882,6 +906,7 @@ export class ToggleMarkCommand implements Command {
   }
 
   apply(ctx: CommandContext): DirtyRegion[] {
+    this.minted.rewind();
     const ref = ctx.index.byId.get(this.targetId);
     if (!ref) throw new Error(`${this.kind} target not found`);
     const measure = ctx.score.measures[ref.measureIndex];
@@ -910,7 +935,7 @@ export class ToggleMarkCommand implements Command {
       measure.children.splice(at, 1);
       this.memento = { measure, at, before: existing, after: null };
     } else {
-      const attrs: Record<string, string> = { "xml:id": newId(), staff: String(ref.staffN), startid: `#${this.targetId}` };
+      const attrs: Record<string, string> = { "xml:id": this.minted.next(), staff: String(ref.staffN), startid: `#${this.targetId}` };
       const mark = this.kind === "coda" ? REPEAT_MARKS[Math.max(wanted, 0)]! : null;
       if (mark) attrs["func"] = mark.func;
       const el: CoreElement = { tag, attrs, children: mark?.text ? [mark.text] : [] };
@@ -943,6 +968,8 @@ export type OrnamentState = "none" | "arpeg" | "btrem" | "trill" | "mordent" | "
  * event has it already, as the other marks toggle.
  */
 export class OrnamentCycleCommand implements Command {
+  /** The ids this command mints, the same on every apply (ids.ts). */
+  private readonly minted = new MintedIds();
   readonly label: string;
   private steps: (
     | { op: "removeControl"; measure: CoreElement; at: number; el: CoreElement }
@@ -960,6 +987,7 @@ export class OrnamentCycleCommand implements Command {
   }
 
   apply(ctx: CommandContext): DirtyRegion[] {
+    this.minted.rewind();
     this.steps = [];
     const ref = ctx.index.byId.get(this.targetId);
     if (!ref) throw new Error("ornament target not found");
@@ -989,7 +1017,7 @@ export class OrnamentCycleCommand implements Command {
       this.steps.push({ op: "removeControl", measure, at, el });
     };
     const addControl = (tag: string, extra: Record<string, string> = {}) => {
-      const el: CoreElement = { tag, attrs: { "xml:id": newId(), staff: String(ref.staffN), startid: `#${this.targetId}`, ...extra }, children: [] };
+      const el: CoreElement = { tag, attrs: { "xml:id": this.minted.next(), staff: String(ref.staffN), startid: `#${this.targetId}`, ...extra }, children: [] };
       measure.children.push(el);
       this.steps.push({ op: "addControl", measure, el });
     };
@@ -1012,7 +1040,7 @@ export class OrnamentCycleCommand implements Command {
     else if (next === "turn") addControl("turn");
     else if (next === "btrem") {
       const fresh = locateWithParent(measure, this.targetId)!;
-      const wrapper: CoreElement = { tag: "bTrem", attrs: { "xml:id": newId(), unitdur: "16" }, children: [fresh.el] };
+      const wrapper: CoreElement = { tag: "bTrem", attrs: { "xml:id": this.minted.next(), unitdur: "16" }, children: [fresh.el] };
       fresh.parent.children.splice(fresh.at, 1, wrapper);
       this.steps.push({ op: "wrap", parent: fresh.parent, at: fresh.at, wrapper });
     }
@@ -1156,6 +1184,8 @@ export class ToggleGraceCommand implements Command {
  * start, <pedal dir="up"> at the end — each anchored in its own measure.
  */
 export class TogglePedalCommand implements Command {
+  /** The ids this command mints, the same on every apply (ids.ts). */
+  private readonly minted = new MintedIds();
   readonly label = "toggle pedal";
   private removed: { measure: CoreElement; at: number; el: CoreElement }[] = [];
   private added: { measure: CoreElement; el: CoreElement }[] = [];
@@ -1167,6 +1197,7 @@ export class TogglePedalCommand implements Command {
   ) {}
 
   apply(ctx: CommandContext): DirtyRegion[] {
+    this.minted.rewind();
     this.removed = [];
     this.added = [];
     const deref = (v: string | undefined) => (v ? v.replace(/^#/, "") : undefined);
@@ -1191,7 +1222,7 @@ export class TogglePedalCommand implements Command {
       }
     } else {
       for (const [measure, id, dir] of [[mA, a.id, "down"], [mB, b.id, "up"]] as const) {
-        const el: CoreElement = { tag: "pedal", attrs: { "xml:id": newId(), staff: String(a.staffN), startid: `#${id}`, dir }, children: [] };
+        const el: CoreElement = { tag: "pedal", attrs: { "xml:id": this.minted.next(), staff: String(a.staffN), startid: `#${id}`, dir }, children: [] };
         measure.children.push(el);
         this.added.push({ measure, el });
       }
@@ -1216,6 +1247,8 @@ export class TogglePedalCommand implements Command {
  * beatRpt as an unresolved beat (validation skips such layers).
  */
 export class BeatRepeatCommand implements Command {
+  /** The ids this command mints, the same on every apply (ids.ts). */
+  private readonly minted = new MintedIds();
   readonly label = "toggle simile";
   private memento: SpliceMemento | null = null;
   private region: DirtyRegion[] = [];
@@ -1228,6 +1261,7 @@ export class BeatRepeatCommand implements Command {
   ) {}
 
   apply(ctx: CommandContext): DirtyRegion[] {
+    this.minted.rewind();
     const ref = ctx.index.byId.get(this.targetId);
     if (!ref) throw new Error("simile target not found");
     const measure = ctx.score.measures[ref.measureIndex];
@@ -1235,7 +1269,7 @@ export class BeatRepeatCommand implements Command {
     if (!hit) throw new Error("simile target not in measure");
     this.region = [{ measureIndex: ref.measureIndex, staffN: ref.staffN }];
     if (hit.el.tag === "beatRpt") {
-      const rest: CoreElement = { tag: "rest", attrs: { "xml:id": newId(), dur: this.unitDur }, children: [] };
+      const rest: CoreElement = { tag: "rest", attrs: { "xml:id": this.minted.next(), dur: this.unitDur }, children: [] };
       hit.parent.children.splice(hit.at, 1, rest);
       this.memento = { parent: hit.parent, at: hit.at, removed: [hit.el], inserted: [rest] };
       return this.region;
@@ -1257,8 +1291,8 @@ export class BeatRepeatCommand implements Command {
       cursor++;
     }
     const remainder = fAdd(covered, { num: -this.beat.num, den: this.beat.den });
-    const beatRpt: CoreElement = { tag: "beatRpt", attrs: { "xml:id": newId() }, children: [] };
-    const inserted = [beatRpt, ...makeRests(remainder)];
+    const beatRpt: CoreElement = { tag: "beatRpt", attrs: { "xml:id": this.minted.next() }, children: [] };
+    const inserted = [beatRpt, ...makeRests(remainder, this.minted.next)];
     hit.parent.children.splice(hit.at, removed.length, ...inserted);
     this.memento = { parent: hit.parent, at: hit.at, removed, inserted };
     return this.region;
@@ -1278,6 +1312,8 @@ export class BeatRepeatCommand implements Command {
  * The original content comes back with undo, not by cycling.
  */
 export class MeasureRepeatCycleCommand implements Command {
+  /** The ids this command mints, the same on every apply (ids.ts). */
+  private readonly minted = new MintedIds();
   readonly label = "cycle measure repeat";
   private mementos: { layer: CoreElement; before: (CoreElement | string)[] }[] = [];
   private region: DirtyRegion[] = [];
@@ -1297,12 +1333,13 @@ export class MeasureRepeatCycleCommand implements Command {
   }
 
   apply(ctx: CommandContext): DirtyRegion[] {
+    this.minted.rewind();
     this.mementos = [];
     const layer = this.layerAt(ctx, this.measureIndex);
     if (!layer) throw new Error("no voice here for a measure repeat");
     const swap = (l: CoreElement, tag: string) => {
       this.mementos.push({ layer: l, before: l.children });
-      l.children = [{ tag, attrs: { "xml:id": newId() }, children: [] }];
+      l.children = [{ tag, attrs: { "xml:id": this.minted.next() }, children: [] }];
     };
     const kids = childElements(layer);
     const single = kids.length === 1 ? kids[0]!.tag : "";
@@ -1342,6 +1379,8 @@ export class MeasureRepeatCycleCommand implements Command {
  * (mixed-duration corner cases) and unwraps without enough rests after.
  */
 export class TupletCommand implements Command {
+  /** The ids this command mints, the same on every apply (ids.ts). */
+  private readonly minted = new MintedIds();
   readonly label = "toggle tuplet";
   private memento: SpliceMemento | null = null;
   private region: DirtyRegion[] = [];
@@ -1349,6 +1388,7 @@ export class TupletCommand implements Command {
   constructor(private readonly ids: string[]) {}
 
   apply(ctx: CommandContext): DirtyRegion[] {
+    this.minted.rewind();
     if (this.ids.length === 0) throw new Error("nothing selected");
     const refs = this.ids.map((id) => {
       const r = ctx.index.byId.get(id);
@@ -1399,7 +1439,7 @@ export class TupletCommand implements Command {
       }
       // extra <= 0: overshoot becomes rests again after the unwrapped run
       const overshoot = { num: -extra.num, den: extra.den };
-      const inserted = [...parent.children.filter((c): c is CoreElement => typeof c !== "string"), ...makeRests(overshoot)];
+      const inserted = [...parent.children.filter((c): c is CoreElement => typeof c !== "string"), ...makeRests(overshoot, this.minted.next)];
       tupletHit.parent.children.splice(tupletHit.at, removed.length, ...inserted);
       this.memento = { parent: tupletHit.parent, at: tupletHit.at, removed, inserted };
       return this.region;
@@ -1422,12 +1462,12 @@ export class TupletCommand implements Command {
     const freed = fMul(written, frac(ratio.num - ratio.numbase, ratio.num));
     let rests: CoreElement[];
     try {
-      rests = makeRests(freed);
+      rests = makeRests(freed, this.minted.next);
     } catch {
       throw new Error("this run's freed time cannot be written as rests — use equal durations");
     }
     const members = sorted.map((h) => h.el);
-    const tuplet: CoreElement = { tag: "tuplet", attrs: { "xml:id": newId(), num: String(ratio.num), numbase: String(ratio.numbase) }, children: members };
+    const tuplet: CoreElement = { tag: "tuplet", attrs: { "xml:id": this.minted.next(), num: String(ratio.num), numbase: String(ratio.numbase) }, children: members };
     const inserted = [tuplet, ...rests];
     parent.children.splice(sorted[0]!.at, members.length, ...inserted);
     this.memento = { parent, at: sorted[0]!.at, removed: members, inserted };
@@ -1443,6 +1483,8 @@ export class TupletCommand implements Command {
 }
 
 export class CycleDynamCommand implements Command {
+  /** The ids this command mints, the same on every apply (ids.ts). */
+  private readonly minted = new MintedIds();
   readonly label = "cycle dynamic";
   private memento: { measure: CoreElement; at: number; before: CoreElement | null; after: CoreElement | null } | null = null;
 
@@ -1455,6 +1497,7 @@ export class CycleDynamCommand implements Command {
   ) {}
 
   apply(ctx: CommandContext): DirtyRegion[] {
+    this.minted.rewind();
     const ref = ctx.index.byId.get(this.targetId);
     if (!ref) throw new Error("dynamic target not found");
     const measure = ctx.score.measures[ref.measureIndex];
@@ -1465,7 +1508,7 @@ export class CycleDynamCommand implements Command {
     const NEXT: Record<string, string> = {};
     for (let i = 0; i + 1 < this.cycle.length; i++) NEXT[this.cycle[i]!] = this.cycle[i + 1]!;
     if (!existing) {
-      const dynam: CoreElement = { tag: "dynam", attrs: { "xml:id": newId(), staff: String(ref.staffN), startid: `#${this.targetId}` }, children: [this.cycle[0]!] };
+      const dynam: CoreElement = { tag: "dynam", attrs: { "xml:id": this.minted.next(), staff: String(ref.staffN), startid: `#${this.targetId}` }, children: [this.cycle[0]!] };
       measure.children.push(dynam);
       this.memento = { measure, at: measure.children.length - 1, before: null, after: dynam };
     } else if (typeof value === "string" && NEXT[value]) {
@@ -1493,6 +1536,8 @@ export class CycleDynamCommand implements Command {
 
 /** Toggle a <dynam> anchored at the event (same value toggles off). */
 export class ToggleDynamCommand implements Command {
+  /** The ids this command mints, the same on every apply (ids.ts). */
+  private readonly minted = new MintedIds();
   readonly label: string;
   private memento: { measure: CoreElement; at: number; el: CoreElement; added: boolean } | null = null;
 
@@ -1504,6 +1549,7 @@ export class ToggleDynamCommand implements Command {
   }
 
   apply(ctx: CommandContext): DirtyRegion[] {
+    this.minted.rewind();
     const ref = ctx.index.byId.get(this.targetId);
     if (!ref) throw new Error("dynamic target not found");
     const measure = ctx.score.measures[ref.measureIndex];
@@ -1518,7 +1564,7 @@ export class ToggleDynamCommand implements Command {
     } else {
       const dynam: CoreElement = {
         tag: "dynam",
-        attrs: { "xml:id": newId(), staff: String(ref.staffN), startid: `#${this.targetId}` },
+        attrs: { "xml:id": this.minted.next(), staff: String(ref.staffN), startid: `#${this.targetId}` },
         children: [this.value],
       };
       measure.children.push(dynam);

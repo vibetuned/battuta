@@ -250,3 +250,56 @@ describe("SetTempoCommand", () => {
     expect(() => new SetTempoCommand(NaN)).toThrow(/positive/);
   });
 });
+
+// Phase 12, slice 2.
+describe("CommandStack: redo is the edit it was", () => {
+  it("a note deleted to a rest comes back under the SAME id when redone, so a later command still finds it", () => {
+    const { score, snapshot } = setup();
+    const ctx = (): CommandContext => ({ score, index: buildEventIndex(score) });
+    const stack = new CommandStack();
+    stack.execute(ctx(), new DeleteToRestsCommand(["n1"]));
+    const restId = findAll(score.measures[0]!, "rest")[0]!.attrs["xml:id"]!;
+    const afterDelete = snapshot();
+    // A second command addresses what the first one created, by id.
+    stack.execute(ctx(), new DeleteToRestsCommand([restId]));
+    stack.undo(ctx());
+    stack.undo(ctx());
+    stack.redo(ctx());
+    expect(findAll(score.measures[0]!, "rest")[0]!.attrs["xml:id"]).toBe(restId);
+    expect(snapshot()).toBe(afterDelete);
+    expect(() => stack.redo(ctx())).not.toThrow();
+    expect(stack.canRedo).toBe(false);
+    expect(stack.undoDepth).toBe(2);
+  });
+
+  it("a command that throws while being redone stays on the redo stack", () => {
+    const { score, snapshot } = setup();
+    const ctx = (): CommandContext => ({ score, index: buildEventIndex(score) });
+    const stack = new CommandStack();
+    let applies = 0;
+    stack.execute(ctx(), {
+      label: "throws the second time",
+      apply: () => {
+        if (++applies > 1) throw new Error("no");
+        return [];
+      },
+      revert: () => [],
+    });
+    const before = snapshot();
+    stack.undo(ctx());
+    expect(() => stack.redo(ctx())).toThrow("no");
+    expect(stack.canRedo).toBe(true); // still there: it left BOTH stacks before
+    expect(stack.undoDepth).toBe(0);
+    expect(snapshot()).toBe(before);
+  });
+
+  it("a command that throws while being undone stays on the undo stack", () => {
+    const { score } = setup();
+    const ctx = (): CommandContext => ({ score, index: buildEventIndex(score) });
+    const stack = new CommandStack();
+    stack.execute(ctx(), { label: "cannot revert", apply: () => [], revert: () => { throw new Error("no"); } });
+    expect(() => stack.undo(ctx())).toThrow("no");
+    expect(stack.undoDepth).toBe(1);
+    expect(stack.canRedo).toBe(false);
+  });
+});
