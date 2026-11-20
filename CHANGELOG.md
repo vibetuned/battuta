@@ -269,8 +269,42 @@ untouched.
   published from the maintainer's machine — "nothing that ships is built
   on a developer's machine" was true of the desktop bundles only — and
   that the Windows installer is unsigned (the user, the same day), verified
-  by the SHA-256 GitHub shows beside each release file. DESIGN.md's record of the phase waits for its close, after the
-  tablet pass.
+  by the SHA-256 GitHub shows beside each release file. DESIGN.md's record of the phase was written after the tablet pass (*What the editor does not take on trust*).
+- **The tablet pass (2026-11-20; once, at the end, as the user asked).**
+  One debug build for each tablet from this tree, installed over the
+  developer builds that were there (nothing uninstalled). In it, for
+  debug builds on a tablet or a phone only, the shell's probe10
+  (`PHASE12_PROBE`, `lib.rs`): the policy in force; a score saved twice to
+  a file of the probe's own in the app's TEMPORARY folder, the shorter one
+  read back with `read_score`, its time asked; a prefixed score with an
+  inline space opened and saved by the WebView's own parser; and the
+  engraving on the page off no allow-list — a line each to `shell.log` and
+  logcat. **Galaxy Tab S8 Ultra (SM-X906B):** `verify-android.mjs`, 25
+  checks, all passing — its own, and since this phase a second save of the
+  run's score (the first creates the file; this one is the write that
+  replaces it, nothing left beside), `read_score` giving it back, the four
+  probe lines, the policy having blocked nothing the run used (read from
+  the shell's own `[js] csp:` lines, the probe's refusal among them as
+  proof the log works: the WebView's own refusals do not reach logcat),
+  and the stored session listing the tabs it listed before; then, read-only, a
+  score of the user's in a PICKED folder read through `read_score` and
+  `file_mtime` (the document-tree branch: the text the tab holds, the time
+  the session stored), a MusicXML conversion through the formats plugin's
+  worker, and playback in page view — a note lit — with no violation.
+  **iPad Air 11" (M4):** launched on in-memory storage
+  (`BATTUTA_EPHEMERAL_STORAGE` through `devicectl`: a blank `untitled-1`,
+  not the user's session), the four probe lines ok, granita's 13 of 13;
+  then a normal launch, the user's own session back as it was (`untitled-2
+  *`) and the same four lines. All of it in DEBUG builds: the store apps
+  are release builds, with no probe and no violation log. The policy, tried here as an uncommitted
+  edit, is adopted: `tauri.ios.conf.json` and a new
+  `tauri.android.conf.json` carry the desktop's text, and
+  `shell-config.test.ts` holds the five to one. NOT tried, for the user's
+  hand: on the iPad a score in a picked folder saved twice (the write
+  beside the file inside a security-scoped folder; it falls back to
+  writing in place where no file can be made beside it); on both, the
+  pen, the PDF reference, the pitch reference and the share sheet under
+  the policy; a restored tab whose file changed while battuta was closed.
 
 ## 1.3.0 — 2026-11-12 (Phase 11 — The stylus)
 

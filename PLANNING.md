@@ -125,9 +125,11 @@ files opened or saved through a dialog or a launch argument; a path on
 neither list falls back to the save-as dialog; the rendered SVG is
 filtered once, where the render pool receives it; the policy is drafted
 and tried in the desktop shell.
-**As built (2026-11-20).** The record and the policy are the DESKTOP's:
-the tablets' commands and configuration are as they were, to be tried in
-the one tablet pass at the end of the phase. The record starts empty, so
+**As built (2026-11-20).** The record is the DESKTOP's: the tablets'
+commands are as they were, the system's sandbox and pickers being the
+scope there. The policy was the desktop's too until the tablet pass at
+the end of the phase tried it in both tablets' WebViews; it is every
+platform's since. The record starts empty, so
 the first launch after this version asks once for the folder view's
 folder and for each restored tab's file at its first save.
 **Gates.** A test that renders a score carrying foreign markup and finds
@@ -194,7 +196,8 @@ too: its two failing checks were stale, not a fault of the editor) and a
 `shell` job with `cargo test --lib`. The README is the welcome; what it
 held for builders is `BUILDING.md`. The Windows installer is said to be
 unsigned, as it is.
-Left for the phase's close, after the tablet pass: DESIGN.md's record.
+DESIGN.md's record was written after the tablet pass (*What the editor
+does not take on trust*).
 
 ### Slice 8 — Two findings of the phase (the user, 2026-11-20: here)
 

@@ -12,7 +12,12 @@
  * made through the real UI (a tap on the measure, input mode, a pitch key)
  * reaches the document and the player's timemap; a new score's first save
  * lands in battuta's folder (M1); and the app is still alive with no Rust
- * panic logged.
+ * panic logged. Since phase 12: a SECOND save of that score replaces the
+ * file whole and leaves nothing beside it, `read_score` gives it back, the
+ * shell's own probe (`probe10:` in logcat — the policy, the files, the
+ * loader, the engraving, in this WebView) says ok, the policy blocked
+ * nothing the run used, and the stored session lists the tabs it listed
+ * before the run.
  *
  * Leaves the device as it found it — Android's WebView has no incognito
  * storage to isolate a run in, so the run takes back exactly what it made:
@@ -86,6 +91,9 @@ let runFile = null;
 
 try {
   const page = browser.contexts()[0].pages()[0];
+  /** The tabs the stored session lists (names and paths): the same after the run as before. */
+  const storedTabs = () => page.evaluate(() => JSON.stringify((JSON.parse(localStorage.getItem("battuta.session.v1") ?? "null")?.docs ?? []).map((d) => [d.name, d.path ?? null])));
+  let tabsBefore = null;
   // every tile rendered — the first SVG alone says the worker started, not that it finished.
   // Counted in the same breath as the wait: a separate count afterwards once caught the
   // tiles mid-redraw (0 svg in 4 tiles, on a Pixel 9 Pro, 2026-10-29) with all of them drawn.
@@ -96,6 +104,7 @@ try {
     }, null, { timeout: 30000 })
   ).jsonValue();
 
+  tabsBefore = await storedTabs();
   const shell = await page.evaluate(() => window.__BATTUTA_SHELL__ ?? null);
   check(`the shell says what it is before the page runs (${JSON.stringify(shell)})`, shell?.platform === "android" && shell.mobile === true);
   check(`Verovio renders in the WebView (${tiles.svg} svg in ${tiles.tiles} tiles)`, tiles.tiles > 0 && tiles.svg >= tiles.tiles);
@@ -148,9 +157,53 @@ try {
   check(`renamed in the folder, the tab follows it (${unique}.mei listed: ${listed.includes(`${unique}.mei`)})`, listed.includes(`${unique}.mei`));
   const ondisk = adb("shell", "cat", runFile);
   check(`the file on the tablet is the score (${ondisk.length} bytes, MEI: ${ondisk.includes("<mei")})`, ondisk.includes("<mei") && ondisk.includes("<measure"));
+  // --- phase 12 ---------------------------------------------------------------
+  // A second save of the same score: the first CREATED the file, this one
+  // replaces it — written beside it and renamed over it, nothing left beside.
+  await page.locator('.tile[data-index="0"] g[class~="mRest"] use, .tile[data-index="0"] g[class~="rest"] use').first().click({ force: true });
+  await page.waitForFunction(() => document.querySelector("main").dataset.caret, null, { timeout: 5000 });
+  if (!(await page.evaluate(() => Boolean(document.querySelector("main").dataset.entry)))) await page.keyboard.press("i");
+  const depthNew = await page.evaluate(() => window.__SESSION__.stack.undoDepth);
+  await page.keyboard.press("g");
+  await page.waitForFunction((d) => window.__SESSION__.stack.undoDepth > d, depthNew, { timeout: 5000 });
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Control+s");
+  let resaved = "";
+  for (let t = 0; t < 40 && !resaved.includes('pname="g"'); t++) {
+    await sleep(250);
+    resaved = adb("shell", "cat", runFile);
+  }
+  check(`a second save replaces the file whole (${resaved.length} bytes, the note in it: ${resaved.includes('pname="g"')})`, resaved.includes('pname="g"') && resaved.trimEnd().endsWith("</mei>"));
+  const beside = adb("shell", "ls", "-a", runFile.replace(/\/[^/]+$/, "")).split("\n").filter((n) => n.includes(".battuta-") || n.endsWith(".tmp"));
+  check(`…and leaves no temporary file beside it (${beside.join(", ") || "none"})`, beside.length === 0);
+  const readBack = await page.evaluate((path) => window.__TAURI__.core.invoke("read_score", { path }).then((t) => ({ text: t }), (e) => ({ error: String(e) })), runFile);
+  check(`read_score gives the file back (${readBack.error ?? `${readBack.text.length} chars`})`, readBack.text !== undefined && readBack.text.trim() === resaved.trim());
+  // The shell's own probe of this WebView (lib.rs, PHASE12_PROBE): a line each in logcat.
+  let probe = [];
+  for (let t = 0; t < 60; t++) {
+    probe = adb("logcat", "-d").split("\n").filter((l) => l.includes("probe10: ")).map((l) => l.slice(l.indexOf("probe10: ")).replace(/",? source: .*$/, ""));
+    if (probe.some((l) => l.startsWith("probe10: done") || l.startsWith("probe10: FAILED"))) break;
+    await sleep(500);
+  }
+  for (const what of ["policy", "files", "loader", "engraving"]) {
+    const line = probe.find((l) => l.startsWith(`probe10: ${what}`)) ?? `probe10: ${what} — no line`;
+    check(`the shell's probe: ${line.slice("probe10: ".length)}`, new RegExp(`^probe10: ${what} (ok|in force)`).test(line));
+  }
+  // What the policy refused: a debug shell logs every violation as "[js] csp: …"
+  // (the WebView's own "Refused to…" lines do NOT reach logcat — looked for
+  // on 2026-11-20). The probe's one refusal is the proof the log works — it
+  // must be there — and is not a fault: building code from text IS its check.
+  const csp = adb("logcat", "-d").split("\n").filter((l) => l.includes("[js] csp:")).map((l) => l.slice(l.indexOf("[js] csp:")));
+  check(`the shell's log shows what the policy refuses (${csp.find((l) => l.includes("blocked eval")) ?? "the probe's refusal is missing"})`, csp.some((l) => l.includes("blocked eval")));
+  const refused = csp.filter((l) => !l.includes("blocked eval"));
+  check(`the policy blocked nothing the run used (${refused[0] ?? "nothing"})`, refused.length === 0);
+
   await page.locator(".tab.active .tab-close, .tab[aria-selected='true'] .tab-close").first().click().catch(() => undefined);
   await page.waitForFunction((n) => document.querySelectorAll(".tab:not(.tab-new)").length === n, tabs0, { timeout: 5000 }).catch(() => undefined);
   check("its tab closes clean (saved, no prompt)", (await tabs()) === tabs0);
+  await sleep(1600); // the session is stored a second after a change
+  const tabsAfter = await storedTabs();
+  check(`the stored session lists the tabs it listed before the run (${tabsAfter})`, tabsAfter === tabsBefore);
 } catch (e) {
   console.error("SCRIPT ERROR", e);
   failures++;

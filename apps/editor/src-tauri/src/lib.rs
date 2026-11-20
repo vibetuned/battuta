@@ -42,6 +42,56 @@ fn js_log(_app: tauri::AppHandle, msg: String) {
 /// once the page is up — each symbol's class against PyTorch's, to
 /// `shell.log` on iOS and logcat on Android. The native rasteriser is not
 /// Pillow, so a confidence differs a little; a class should not.
+/// The tablets' probe of phase 12 (debug builds on a tablet or a phone
+/// only): what the desktop's smoke and browser checks hold, tried where
+/// they cannot reach — this WebView, this file system. A line each to
+/// `shell.log` (iOS) and logcat (Android), `probe10:` first:
+///   - the content security policy: the page is refused the one harmless
+///     thing it forbids (and a debug shell logs every violation as `csp:`);
+///   - the files: a score saved twice to a file of the probe's own in the
+///     app's TEMPORARY folder — never the user's — the second shorter than
+///     the first (the write that replaces), read back with `read_score`,
+///     its time asked;
+///   - the loader: a prefixed score with a space between two inline
+///     elements, opened and saved by this WebView's own parser;
+///   - the engraving on the page: shapes and text only.
+#[cfg(all(mobile, debug_assertions))]
+const PHASE12_PROBE: &str = r#"setTimeout(async () => {
+  const T = window.__TAURI__;
+  const inv = T && T.core && T.core.invoke;
+  if (!inv) return;
+  const log = (m) => { console.info('probe10: ' + m); inv('js_log', { msg: 'probe10: ' + m }).catch(() => undefined); };
+  try {
+    let refused = false;
+    try { new Function('return 1')(); } catch (_) { refused = true; }
+    log('policy ' + (refused ? 'in force' : 'NOT in force'));
+    const dir = await T.path.tempDir();
+    const path = dir + (dir.endsWith('/') ? '' : '/') + 'battuta-probe10.mei';
+    const long = '<mei>' + 'x'.repeat(4000) + '</mei>';
+    const short = '<mei/>';
+    await inv('save_score', { path, contents: long });
+    const time = await inv('file_mtime', { path });
+    await inv('save_score', { path, contents: short });
+    const back = await inv('read_score', { path });
+    log('files ' + (back === short && typeof time === 'number' ? 'ok (saved twice, the shorter one read back, a time)' : 'WRONG (read ' + String(back).length + ' chars, time ' + typeof time + ')'));
+    const Session = window.__SESSION__ && window.__SESSION__.constructor;
+    if (!Session) log('loader: no session handle');
+    else {
+      const MEI = 'http://www.music-encoding.org/ns/mei';
+      const s = new Session('<?xml version="1.0"?><mei:mei xmlns:mei="' + MEI + '" meiversion="5.0"><mei:meiHead><mei:fileDesc><mei:titleStmt><mei:title>Sonata <mei:rend>in</mei:rend> <mei:rend>C</mei:rend></mei:title></mei:titleStmt><mei:pubStmt/></mei:fileDesc></mei:meiHead><mei:music><mei:body><mei:mdiv><mei:score><mei:scoreDef><mei:staffGrp><mei:staffDef n="1" lines="5" clef.shape="G" clef.line="2"/></mei:staffGrp></mei:scoreDef><mei:section><mei:measure n="1"><mei:staff n="1"><mei:layer n="1"><mei:note pname="c" oct="4" dur="1"/></mei:layer></mei:staff></mei:measure></mei:section></mei:score></mei:mdiv></mei:body></mei:music></mei:mei>');
+      const out = s.saveDocument();
+      const ok = s.score.measures.length === 1 && out.includes('</rend> <rend>') && out.includes('<mei xmlns="' + MEI + '"') && new Session(out).saveDocument() === out;
+      log('loader ' + (ok ? 'ok (a prefixed score, its inline space kept, saved as MEI)' : 'WRONG'));
+    }
+    const drawn = document.querySelectorAll('.tile svg').length;
+    const odd = [...document.querySelectorAll('.tile svg *')].filter((e) => /^(script|image|foreignobject|a|set|iframe)$/i.test(e.localName) || [...e.attributes].some((a) => /^on/i.test(a.name))).length;
+    log('engraving ' + (drawn > 0 && odd === 0 ? 'ok' : 'WRONG') + ' (' + drawn + ' drawings, ' + odd + ' things off the allow-list)');
+    log('done');
+  } catch (e) {
+    log('FAILED ' + ((e && e.message) || e));
+  }
+}, 7000);"#;
+
 #[cfg(all(mobile, debug_assertions))]
 const GRANITA_FIXTURES: &str = include_str!("../plugins/battuta-mobile/granita/fixtures.json");
 #[cfg(all(mobile, debug_assertions))]
@@ -1303,6 +1353,9 @@ pub fn run() {
             // granita's fixtures through the native model: a line per symbol, a summary.
             #[cfg(all(mobile, debug_assertions))]
             let _ = webview.eval(&granita_probe());
+            // Phase 12 on a tablet: the policy, the files, the loader, the engraving.
+            #[cfg(all(mobile, debug_assertions))]
+            let _ = webview.eval(PHASE12_PROBE);
             // Headless shell self-test: exercise the save command end to end.
             if let Some(test_file) = smoke_var("BATTUTA_SHELL_TEST_FILE") {
                 let js = format!(
