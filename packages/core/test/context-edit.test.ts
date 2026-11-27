@@ -110,3 +110,42 @@ describe("ChangeContextCommand: a refused change leaves the document as it found
     }
   });
 });
+
+// The Album campaign (2026-11-26): 17 pieces print C or ¢; the meter select
+// wrote numerals. The symbol stands BESIDE the count and unit, so capacity and
+// validation read what they always read.
+describe("ChangeContextCommand: the meter's symbol (C, ¢)", () => {
+  const BODY = `<measure n="1" xml:id="m1"><staff n="1"><layer n="1"><note xml:id="a" pname="c" oct="4" dur="1"/></layer></staff><staff n="2"><layer n="1"><mRest xml:id="r1"/></layer></staff></measure>
+    <measure n="2" xml:id="m2"><staff n="1"><layer n="1"><note xml:id="b" pname="d" oct="4" dur="1"/></layer></staff><staff n="2"><layer n="1"><mRest xml:id="r2"/></layer></staff></measure>`;
+  const meterAt = (score: ReturnType<typeof scoreFrom>["score"], m: number) => resolveContexts(score)[m]!.get(1)!.meter;
+
+  it("C at the first measure: 4/4 with the symbol; a plain 4/4 after it takes the symbol away again", () => {
+    const { score } = scoreFrom(mei(BODY));
+    const before = serialize(score.scoreEl);
+    const cmd = new ChangeContextCommand(0, { meter: { count: "4", unit: "4", sym: "common" } });
+    cmd.apply({ score, index: buildEventIndex(score) });
+    expect(meterAt(score, 0)).toMatchObject({ count: "4", unit: "4", sym: "common" });
+    cmd.revert({ score, index: buildEventIndex(score) });
+    expect(serialize(score.scoreEl)).toBe(before);
+    cmd.apply({ score, index: buildEventIndex(score) });
+    new ChangeContextCommand(0, { meter: { count: "4", unit: "4" } }).apply({ score, index: buildEventIndex(score) });
+    expect(meterAt(score, 0).sym).toBeUndefined();
+  });
+
+  it("¢ mid-piece: 2/2 with the symbol from that measure on, the first measure untouched; reverts to the byte", () => {
+    const { score } = scoreFrom(mei(BODY));
+    const before = serialize(score.scoreEl);
+    const cmd = new ChangeContextCommand(1, { meter: { count: "2", unit: "2", sym: "cut" } });
+    cmd.apply({ score, index: buildEventIndex(score) });
+    expect(meterAt(score, 0).sym).toBeUndefined();
+    expect(meterAt(score, 1)).toMatchObject({ count: "2", unit: "2", sym: "cut" });
+    cmd.revert({ score, index: buildEventIndex(score) });
+    expect(serialize(score.scoreEl)).toBe(before);
+  });
+
+  it("the plan reads the count and the unit, as for any meter: a C over a 3/4 measure is refused", () => {
+    const { score, contexts } = scoreFrom(mei(`<measure n="1" xml:id="m1"><staff n="1"><layer n="1"><note pname="c" oct="4" dur="2" dots="1"/></layer></staff><staff n="2"><layer n="1"><mRest/></layer></staff></measure>`, `meter.count="3" meter.unit="4" keysig="0"`));
+    expect(planContextChange(score, contexts, 0, { meter: { count: "4", unit: "4", sym: "common" } }).ok).toBe(false);
+  });
+});
+

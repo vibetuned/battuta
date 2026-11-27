@@ -15,7 +15,8 @@
  */
 import { CoreElement, childElements } from "./xml.js";
 import { CoreScore, refreshScore } from "./score.js";
-import { MeasureContext } from "./context.js";
+import { MeasureContext, resolveContexts, inlineClef, type ClefContext } from "./context.js";
+import { EVENT_TAGS, type EventIndex } from "./events.js";
 import { Command, CommandContext, DirtyRegion } from "./commands.js";
 import { validateMeasureDurations } from "./durations.js";
 import { ensureIds, MintedIds } from "./ids.js";
@@ -29,7 +30,8 @@ export interface ClefSpec {
 
 export interface ContextChangeSpec {
   keysig?: string;
-  meter?: { count: string; unit: string };
+  /** `sym`: drawn as C ("common") or ¢ ("cut") — it stands BESIDE the count and the unit, which capacity and validation read. */
+  meter?: { count: string; unit: string; sym?: "common" | "cut" };
   /** Clef change; applies to staffN (required with clef). */
   clef?: ClefSpec;
   staffN?: number;
@@ -76,7 +78,7 @@ interface InsertedDef {
 
 const CLEF_ATTRS = ["clef.shape", "clef.line", "clef.dis", "clef.dis.place"];
 
-function setInlineClefAttrs(el: CoreElement, clef: ClefSpec): void {
+export function setInlineClefAttrs(el: CoreElement, clef: ClefSpec): void {
   for (const a of ["shape", "line", "dis", "dis.place"]) delete el.attrs[a];
   el.attrs["shape"] = clef.shape;
   el.attrs["line"] = String(clef.line);
@@ -157,6 +159,7 @@ export class ChangeContextCommand implements Command {
           delete scoreDef.attrs["meter.sym"];
           scoreDef.attrs["meter.count"] = spec.meter.count;
           scoreDef.attrs["meter.unit"] = spec.meter.unit;
+          if (spec.meter.sym) scoreDef.attrs["meter.sym"] = spec.meter.sym;
           this.removeChildren(scoreDef, new Set(["meterSig", "meterSigGrp"]));
         }
         // Per-staff overrides in the initial defs would defeat the change.
@@ -214,6 +217,7 @@ export class ChangeContextCommand implements Command {
           delete scoreDef.attrs["meter.sym"];
           scoreDef.attrs["meter.count"] = spec.meter.count;
           scoreDef.attrs["meter.unit"] = spec.meter.unit;
+          if (spec.meter.sym) scoreDef.attrs["meter.sym"] = spec.meter.sym;
         }
       }
       if (spec.clef) {
@@ -259,3 +263,60 @@ export class ChangeContextCommand implements Command {
     return ctx.score.measures.slice(from).map((_, i) => ({ measureIndex: from + i, staffN: this.spec.staffN ?? 0 }));
   }
 }
+
+/* ------------------------------------------------------------------ */
+/* A clef inside a measure (phase 14, slice 6; the Album campaign,
+ * 2026-11-26: 21 pieces change clef between two notes of a measure, and
+ * the clef could only be set at a barline. The user, 2026-11-27: the clef
+ * select puts it where the caret is.)
+ *
+ * It is a <clef> in the layer, before the event it takes effect at — MEI's
+ * own way, and what a change at a barline already writes at the END of the
+ * measure before. The resolver has always read one: the last <clef> of a
+ * staff's measure is the clef of the measures after it.
+ */
+
+/** Where an event stands in its layer, and the clefs written before it there. */
+export function clefsBefore(layer: CoreElement, eventId: string): { parent: CoreElement; at: number; clefs: CoreElement[]; eventsBefore: number } | null {
+  const clefs: CoreElement[] = [];
+  let eventsBefore = 0;
+  const walk = (el: CoreElement): { parent: CoreElement; at: number } | null => {
+    for (let i = 0; i < el.children.length; i++) {
+      const c = el.children[i];
+      if (c === undefined || typeof c === "string") continue;
+      if (c.attrs["xml:id"] === eventId) return { parent: el, at: i };
+      if (c.tag === "clef") clefs.push(c);
+      else if (EVENT_TAGS.has(c.tag)) eventsBefore++;
+      else {
+        const hit = walk(c); // beam, tuplet, …
+        if (hit) return hit;
+      }
+    }
+    return null;
+  };
+  const hit = walk(layer);
+  return hit ? { ...hit, clefs, eventsBefore } : null;
+}
+
+export function layerOf(score: CoreScore, measureIndex: number, staffN: number, layerN: number): CoreElement | null {
+  const measure = score.measures[measureIndex];
+  const staff = measure && childElements(measure).find((c) => c.tag === "staff" && Number(c.attrs["n"] ?? "1") === staffN);
+  return (staff && childElements(staff).find((c) => c.tag === "layer" && Number(c.attrs["n"] ?? "1") === layerN)) ?? null;
+}
+
+/**
+ * The clef a reader is under AT an event: its measure's, unless a <clef>
+ * stands before it in its own layer. Null for an id the index does not
+ * know (a note inside a chord: ask for its chord).
+ */
+export function clefInForce(score: CoreScore, contexts: MeasureContext[], index: EventIndex, eventId: string): ClefContext | null {
+  const ref = index.byId.get(eventId);
+  if (!ref) return null;
+  const layer = layerOf(score, ref.measureIndex, ref.staffN, ref.layerN);
+  const found = layer && clefsBefore(layer, eventId);
+  const last = found ? found.clefs[found.clefs.length - 1] : undefined;
+  return (last && inlineClef(last)) ?? contexts[ref.measureIndex]?.get(ref.staffN)?.clef ?? null;
+}
+
+export const sameClef = (a: { shape: string; line: number; dis?: number; disPlace?: string }, b: { shape: string; line: number; dis?: number; disPlace?: string }): boolean =>
+  a.shape === b.shape && a.line === b.line && (a.dis ?? 0) === (b.dis ?? 0) && (a.dis ? a.disPlace === b.disPlace : true);

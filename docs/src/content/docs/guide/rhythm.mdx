@@ -53,8 +53,21 @@ full measure collapses them into a whole-measure rest again.
 
 ## Tuplets
 
-Select exactly **3** notes and press <kbd>shift</kbd> + <kbd>t</kbd> for a
-triplet (3:2), or **6** for a sextuplet (6:4).
+**A triplet where you are.** Put the caret on a note or a rest — or select it —
+and press <kbd>shift</kbd> + <kbd>t</kbd>: it becomes a triplet that fills
+exactly its own time, itself at half its value with two rests after it. A quarter
+rest becomes three eighth rests in the time of two; a half note becomes that note
+as a quarter and two quarter rests. In input mode the input's length becomes the
+members', so the next three keys fill the triplet. Nothing has to fit first, so
+this is how a triplet is written on a measure's last beat.
+
+Inside a triplet you edit as anywhere else: a quarter typed on an eighth takes
+the next one (a quarter and an eighth in one triplet), <kbd>m</kbd> merges two
+members, the duration keys and the dot work.
+
+**From notes already typed.** Select exactly **3** notes and press
+<kbd>shift</kbd> + <kbd>t</kbd> for a triplet (3:2), or **6** for a sextuplet
+(6:4).
 
 <Figure name="tuplet" caption="Three quarters become a 3:2 triplet; the quarter of freed time becomes a rest after it." />
 <Figure name="sextuplet" caption="Six eighths as a 6:4 sextuplet." />
@@ -62,11 +75,16 @@ triplet (3:2), or **6** for a sextuplet (6:4).
 The run shrinks to its tuplet duration and the time it frees becomes rests
 immediately after — which is why the measure stays legal without you doing
 anything. Select notes **inside** a tuplet and press the same keys to unwrap it;
-the rests are consumed back and you get the original bytes.
+the rests are consumed back and you get the original bytes. A tuplet that holds
+only rests **folds** back into the rest it fills, wherever it stands — so to take
+away a triplet that has no rests after it, delete its notes and press the keys
+once more.
 
-It refuses, with a reason, when: the count isn't 3 or 6, the notes aren't
-consecutive, the durations are mixed in a way whose freed time can't be written
-as rests, or you try to unwrap a tuplet whose rests are gone.
+It refuses, with a reason, when: the one event is dotted (it divides in three by
+itself), a measure rest or a grace note; the count is neither 1, 3 nor 6; the
+notes aren't consecutive; the durations are mixed in a way whose freed time can't
+be written as rests; or you try to unwrap a tuplet that has notes in it and no
+rests after it.
 
 ## Auto-beaming
 
@@ -91,6 +109,33 @@ edit. Re-beam with <kbd>alt</kbd> + <kbd>b</kbd> once the rhythm has settled.
 The un-beam travels with the edit as one undo step, and if the edit itself is
 refused, the un-beam rolls back too.
 
+
+### Across the staves
+
+When the print draws notes of one hand on the other staff — a left-hand run that
+climbs into the treble, beamed across — type the notes **in the voice they belong
+to**, as usual. Then:
+
+1. Click the first note that should be drawn on the other staff.
+2. <kbd>shift</kbd>-click a note of that **other staff**: the notes of the first
+   note's voice are taken from the first one on, for as long as the note you
+   shift-clicked lasts.
+3. Press <kbd>alt</kbd> + <kbd>b</kbd>.
+
+Those notes are now drawn on the other staff and beamed with their neighbours
+across the gap. Nothing moves between voices: the caret, the selection and every
+key still treat them as notes of the voice you typed them in, and the other
+staff's own notes are not touched. The same three steps on notes that are all
+drawn across bring them home.
+
+What follows a note across: the fingering, dynamic or fermata on it is drawn by
+the staff the note is drawn on, and its accidentals are read there — if sending
+it across would change what it sounds, the accidental it needs is written, so no
+pitch moves.
+
+<kbd>alt</kbd> + <kbd>b</kbd> with a selection on *one* staff, or with no
+selection, is the auto-beam described above, for every staff of those measures.
+
 ## Grace notes
 
 Select **two adjacent notes of different pitches** and press <kbd>m</kbd>:
@@ -102,6 +147,34 @@ none.
 Its written time folds into the main note — like a merge — and is handed back on
 the way out of the cycle. Two notes of the *same* pitch merge instead, as usual.
 Non-adjacent pairs and sums that can't be folded are refused.
+
+Either of the two may be a **chord**: a note before a chord is the chord's grace,
+and a chord can be the grace. For a **group**, work a pair at a time, from the
+main note backwards: make the last small note a grace, then select the note
+before it and that grace and press <kbd>m</kbd> again — it joins the group, and
+its time goes to the note the group leans on.
+
+A grace note takes no time, and is edited that way:
+
+- The **duration keys and the dot** change how it is drawn and nothing else. An
+  acciaccatura printed as an eighth before an eighth: make the grace from two
+  sixteenths, then lengthen the grace.
+- A **letter or a MIDI key** with the caret on it gives it that pitch; a second
+  one adds to it, a grace chord. The step and octave keys move it — also onto
+  its main note's pitch, which is how a grace on the same pitch is written
+  (<kbd>m</kbd> on a pair whose first *is* a grace cycles it, whatever the
+  pitches).
+- <kbd>Delete</kbd> takes it away; the main note keeps the time it has.
+
+**Small notes *after* a note** — a trill's close — have their own key, the mirror
+of <kbd>m</kbd>: select the note and the one after it, and press
+<kbd>shift</kbd> + <kbd>m</kbd>. The **second** becomes a small note after the
+first — plain, then slashed, then a note again — and its time goes to the note
+before it, so the measure stays as long as it was. It works at the very end of a
+measure, where there is no note to lean on; a group is built a pair at a time,
+from the last note backwards.
+
+<KeymapTable ids={["afterNote"]} />
 
 ## Simile and measure repeats
 

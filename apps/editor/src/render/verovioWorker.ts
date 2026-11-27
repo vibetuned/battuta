@@ -29,8 +29,10 @@ const TILE_OPTIONS = {
   // across tiles, so joined measures read like one continuous system.
   spacingLinear: 0.03,
   spacingNonLinear: 1.0,
-  // data-n on layer groups drives the per-voice colors in the editor CSS.
-  svgAdditionalAttribute: ["layer@n"],
+  // data-n on layer groups drives the per-voice colors in the editor CSS;
+  // data-type on a rest marks the one a tile shows in a SPACE's place (a
+  // hidden rest: core's tile.ts), which the CSS draws faint.
+  svgAdditionalAttribute: ["layer@n", "rest@type"],
 };
 const PAGE_OPTIONS = {
   breaks: "auto",

@@ -7,7 +7,7 @@ import {
   type CommandContext,
   ChangeContextCommand, resolveContexts,
   AddStaffCommand, RemoveStaffCommand,
-  ToggleRepeatCommand, ToggleEndRepeatCommand,
+  ToggleRepeatCommand, ToggleEndRepeatCommand, CycleBarlineCommand,
   AddVoiceCommand, RemoveVoiceCommand,
   caretVertical,
   caretRight, caretLeft,
@@ -162,6 +162,55 @@ describe("structural measure commands", () => {
     expect(dupIds.some((id) => origIds.includes(id))).toBe(false);
     stack.undo(ctxFor(score));
     expect(snapshot()).toBe(before);
+  });
+
+  // Until 2026-11-27 a copy had ids of its own and its marks did not follow:
+  // each still named a note of the ORIGINAL measure, so the mark was drawn
+  // there a second time and the copy showed none.
+  const MARKED = `
+    <measure n="1" xml:id="m1">
+      <staff n="1"><layer n="1"><note pname="c" oct="4" dur="2" xml:id="a"/><note pname="d" oct="4" dur="2" xml:id="b"/></layer></staff>
+      <staff n="2"><layer n="1"><note pname="c" oct="3" dur="1" xml:id="l1"/></layer></staff>
+      <slur xml:id="sl-ab" staff="1" startid="#a" endid="#b"/>
+      <dynam xml:id="dy-a" staff="1" startid="#a">p</dynam>
+      <fing xml:id="fg-b" staff="1" startid="#b" place="above">2</fing>
+      <slur xml:id="sl-bc" staff="1" startid="#b" endid="#c"/>
+      <tempo xml:id="tp" staff="1" tstamp="1">Lento</tempo>
+    </measure>
+    <measure n="2" xml:id="m2">
+      <staff n="1"><layer n="1"><note pname="e" oct="4" dur="1" xml:id="c"/></layer></staff>
+      <staff n="2"><layer n="1"><note pname="c" oct="3" dur="1" xml:id="l2"/></layer></staff>
+      <fermata xml:id="fe-c" staff="1" startid="#c"/>
+    </measure>`;
+  /** A measure's marks as "tag: where each reference lands", by the measure the named note is in (0-based; "?" names nothing). */
+  const landing = (score: ReturnType<typeof scoreFrom>["score"], at: number): string[] => {
+    const home = new Map<string, number>();
+    score.measures.forEach((m, i) => { for (const tag of ["note", "chord", "rest"]) for (const el of findAll(m, tag)) home.set(el.attrs["xml:id"]!, i); });
+    return score.measures[at]!.children.flatMap((c) => (typeof c === "string" || c.tag === "staff" ? [] : [`${c.tag}:${["startid", "endid"].filter((k) => c.attrs[k]).map((k) => home.get(c.attrs[k]!.slice(1)) ?? "?").join(">")}`]));
+  };
+
+  it("a copy's marks name the copy's notes — and a mark that reaches out of the copied measures stays behind", () => {
+    const { score } = scoreFrom(mei(MARKED));
+    const snapshot = () => serialize(score.scoreEl);
+    const before = snapshot();
+    const stack = new CommandStack();
+    stack.execute(ctxFor(score), new DuplicateMeasuresCommand(0, 1));
+    expect(landing(score, 0)).toEqual(["slur:0>0", "dynam:0", "fing:0", "slur:0>2", "tempo:"]); // the original, as it was: its second slur still reaches the E, now two measures on
+    expect(landing(score, 1)).toEqual(["slur:1>1", "dynam:1", "fing:1", "tempo:"]); // the copy: its own notes; the slur that left the measure is not copied
+    const ids = score.measures.flatMap((m) => m.children.flatMap((c) => (typeof c === "string" || c.tag === "staff" ? [] : [c.attrs["xml:id"]])));
+    expect(ids.every((id) => id !== undefined) && new Set(ids).size === ids.length).toBe(true); // and every mark of the copy has an id of its own
+    stack.undo(ctxFor(score));
+    expect(snapshot()).toBe(before);
+    stack.redo(ctxFor(score));
+    expect(landing(score, 1)).toEqual(["slur:1>1", "dynam:1", "fing:1", "tempo:"]);
+  });
+
+  it("two measures copied together: a mark between them is copied between the copies", () => {
+    const { score } = scoreFrom(mei(MARKED));
+    new DuplicateMeasuresCommand(0, 2).apply(ctxFor(score));
+    expect(landing(score, 2)).toEqual(["slur:2>2", "dynam:2", "fing:2", "slur:2>3", "tempo:"]);
+    expect(landing(score, 3)).toEqual(["fermata:3"]);
+    expect(landing(score, 0)).toEqual(["slur:0>0", "dynam:0", "fing:0", "slur:0>1", "tempo:"]);
   });
 });
 
@@ -428,17 +477,22 @@ describe("per-measure voice ranges", () => {
   const three = () => scoreFrom(mei(`${measure(1)} ${measure(2)} ${measure(3)}`));
   const layersAt = (score: ReturnType<typeof three>["score"], m: number) => buildEventIndex(score).layersPerStaff.get(`${m}/1`) ?? [];
 
-  it("adding from m2 leaves m1 alone and draws the boundary double bar", () => {
+  // Until 2026-11-26 a voice added mid-score wrote a double barline before
+  // it ("the bis convention"), and taking the voice away left it there. The
+  // Album campaign met it 456 times in 35 pieces, none of them in the print;
+  // the user's decision that day: a voice writes no barline.
+  it("adding from m2 leaves m1 alone — and writes no barline", () => {
     const { score } = three();
+    const before = serialize(score.scoreEl);
     const cmd = new AddVoiceCommand(1, 1);
     cmd.apply({ score, index: buildEventIndex(score) });
     expect(cmd.layerN).toBe(2);
     expect(layersAt(score, 0)).toEqual([1]);
     expect(layersAt(score, 1)).toEqual([1, 2]);
     expect(layersAt(score, 2)).toEqual([1, 2]);
-    expect(score.measures[0]!.attrs["right"]).toBe("dbl"); // the bis convention
-    const before = serialize(score.scoreEl);
-    void before;
+    expect(score.measures[0]!.attrs["right"]).toBeUndefined();
+    cmd.revert({ score, index: buildEventIndex(score) });
+    expect(serialize(score.scoreEl)).toBe(before);
   });
 
   it("does not clobber an existing special barline; revert restores byte-identically", () => {
@@ -603,15 +657,35 @@ describe("ToggleVoltaCommand (volta number sets)", () => {
     expect(serialize(score.scoreEl)).toBe(before);
   });
 
-  it("group barlines: rptend before a later bracket, dbl on the last (non-final)", () => {
+  // Until 2026-11-27 the LAST bracket of a group closed with a double barline
+  // the command wrote ("group barlines: rptend before a later bracket, dbl on
+  // the last"). The Album campaign's bug 9: the prints have none there. The
+  // user, 2026-11-26: it goes once a double barline can be set by hand — it
+  // can now (CycleBarlineCommand).
+  it("group barlines: rptend before a later bracket — and the last bracket's barline is left as it is", () => {
     const { score } = four();
     new ToggleVoltaCommand(1, 1, 1).apply(ctx(score));
     new ToggleVoltaCommand(1, 1, 2).apply(ctx(score)); // [1, 2] on m2
-    // single bracket, not at score end: closes with a double barline
-    expect(score.measures[1]!.attrs["right"]).toBe("dbl");
+    expect(score.measures[1]!.attrs["right"]).toBeUndefined(); // a single bracket: nothing written
     new ToggleVoltaCommand(2, 2, 3).apply(ctx(score)); // [3] on m3 joins the group
     expect(score.measures[1]!.attrs["right"]).toBe("rptend"); // now has a later sibling
-    expect(score.measures[2]!.attrs["right"]).toBe("dbl"); // group-last, not score-final
+    expect(score.measures[2]!.attrs["right"]).toBeUndefined(); // group-last: left alone
+  });
+
+  it("a repeat sign set by hand on a LONE first ending stays: nothing says who wrote a sign", () => {
+    const { score } = four();
+    score.measures[1]!.attrs["right"] = "rptend"; // alt+r at the caret, before the bracket
+    new ToggleVoltaCommand(1, 1, 1).apply(ctx(score));
+    expect(score.measures[1]!.attrs["right"]).toBe("rptend");
+  });
+
+  it("a double barline set by hand on the last bracket stays — through the bracket and after it is taken away", () => {
+    const { score } = four();
+    score.measures[1]!.attrs["right"] = "dbl";
+    new ToggleVoltaCommand(1, 1, 1).apply(ctx(score));
+    expect(score.measures[1]!.attrs["right"]).toBe("dbl");
+    new ToggleVoltaCommand(1, 1, 1).apply(ctx(score)); // the last number: unwrap
+    expect(score.measures[1]!.attrs["right"]).toBe("dbl");
   });
 
   it("a group-last bracket closing the score keeps its final barline", () => {
@@ -679,3 +753,41 @@ describe("ToggleEndRepeatCommand", () => {
     expect(() => new ToggleEndRepeatCommand(9).apply(ctx)).toThrow(/out of the score/);
   });
 });
+
+// The Album campaign (2026-11-26): 36 pieces have a double or a final barline,
+// and nothing set `@right` to either but a side effect of another command.
+describe("CycleBarlineCommand: single → double → final → single", () => {
+  const two = () => scoreFrom(mei(`${measure(1)} ${measure(2)}`)).score;
+  const ctxOf = (score: ReturnType<typeof two>) => ({ score, index: buildEventIndex(score) });
+
+  it("cycles the measure's right barline, and each step reverts to the byte", () => {
+    const score = two();
+    const seen: (string | undefined)[] = [];
+    for (let i = 0; i < 3; i++) {
+      const before = serialize(score.scoreEl);
+      const cmd = new CycleBarlineCommand(0);
+      cmd.apply(ctxOf(score));
+      seen.push(score.measures[0]!.attrs["right"]);
+      expect(cmd.made).toBe(seen[i] ?? null);
+      cmd.revert(ctxOf(score));
+      expect(serialize(score.scoreEl)).toBe(before);
+      cmd.apply(ctxOf(score));
+    }
+    expect(seen).toEqual(["dbl", "end", undefined]);
+  });
+
+  it("a repeat sign is not this key's: refused, pointing to the repeat key, and nothing changes", () => {
+    const score = two();
+    score.measures[0]!.attrs["right"] = "rptend";
+    const before = serialize(score.scoreEl);
+    expect(() => new CycleBarlineCommand(0).apply(ctxOf(score))).toThrow(/repeat/);
+    expect(serialize(score.scoreEl)).toBe(before);
+  });
+
+  it("a barline of a kind it does not cycle (dashed, invisible) is left alone, with the reason", () => {
+    const score = two();
+    score.measures[0]!.attrs["right"] = "dashed";
+    expect(() => new CycleBarlineCommand(0).apply(ctxOf(score))).toThrow(/dashed/);
+  });
+});
+

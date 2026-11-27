@@ -25,12 +25,14 @@ import { manifest as playback } from "@battuta/plugin-playback/manifest";
 import { manifest as reflection } from "@battuta/plugin-reflection/manifest";
 import { manifest as screencastKeys } from "@battuta/plugin-screencast-keys/manifest";
 import { manifest as stylus } from "@battuta/plugin-stylus/manifest";
+import { manifest as words } from "@battuta/plugin-words/manifest";
 
 export const BUILTIN_PLUGINS: readonly PluginEntry[] = [
   { manifest: reflection, load: () => import("@battuta/plugin-reflection") },
   { manifest: onscreenKeyboard, load: () => import("@battuta/plugin-onscreen-keyboard") },
   { manifest: lyrics, load: () => import("@battuta/plugin-lyrics") },
   { manifest: harmony, load: () => import("@battuta/plugin-harmony") },
+  { manifest: words, load: () => import("@battuta/plugin-words") },
   { manifest: playback, load: () => import("@battuta/plugin-playback") },
   { manifest: formats, load: () => import("@battuta/plugin-formats") },
   { manifest: folderView, load: () => import("@battuta/plugin-folder-view") },

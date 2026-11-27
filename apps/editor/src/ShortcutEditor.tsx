@@ -9,7 +9,7 @@
  * contributed (its bindings leave this very list); the switch persists.
  */
 import { useEffect, useState, type ReactNode } from "react";
-import { bindingText, type KeyBinding, type Keymap, type Layout } from "./keymap";
+import { bindingClashes, bindingText, type KeyBinding, type Keymap, type Layout } from "./keymap";
 import type { PluginInfo } from "./host";
 
 const GROUPS = ["entry", "accidentals", "marks", "rhythm", "repeats", "system"];
@@ -44,6 +44,8 @@ export function ShortcutEditor({
   settingsOf?: (pluginId: string) => ReactNode;
 }) {
   const [capturing, setCapturing] = useState<string | null>(null);
+  /** A key pressed for `id` that other actions already answer: asked about before anything changes. */
+  const [asking, setAsking] = useState<{ id: string; binding: Pick<KeyBinding, "keys" | "shift" | "alt">; from: ReturnType<typeof bindingClashes> } | null>(null);
   const [tab, setTab] = useState<Tab>("shortcuts");
   // Known groups first, in their order; any group a plugin invented after.
   const groups = [...GROUPS, ...Object.values(keymap).map((b) => b.group).filter((g, i, all) => !GROUPS.includes(g) && all.indexOf(g) === i)];
@@ -63,10 +65,24 @@ export function ShortcutEditor({
     }
   }
 
+  // Yes: the key leaves the actions that had it — each keeps its other keys,
+  // or none — and goes to the one it was pressed for.
+  const take = () => {
+    if (!asking) return;
+    for (const other of asking.from) onRebind(other.id, other.left);
+    onRebind(asking.id, asking.binding);
+    setAsking(null);
+  };
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       e.preventDefault();
       e.stopPropagation();
+      if (asking) {
+        if (e.key === "Enter") take();
+        else if (e.key === "Escape") setAsking(null);
+        return;
+      }
       if (!capturing) {
         if (e.key === "Escape") onClose();
         return;
@@ -77,16 +93,20 @@ export function ShortcutEditor({
       }
       if (["Shift", "Control", "Alt", "Meta"].includes(e.key)) return;
       const isLetter = e.key.length === 1 && e.key.toLowerCase() !== e.key.toUpperCase();
-      onRebind(capturing, {
+      const binding = {
         keys: [e.key],
         ...(e.altKey ? { alt: true } : {}),
         ...(isLetter ? {} : { shift: e.shiftKey }),
-      });
+      };
+      const from = bindingClashes(keymap, capturing, binding);
+      if (from.length) setAsking({ id: capturing, binding, from });
+      else onRebind(capturing, binding);
       setCapturing(null);
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [capturing, onRebind, onClose]);
+    // `take` closes over `asking` and `onRebind`, both listed
+  }, [capturing, asking, keymap, onRebind, onClose]);
 
   return (
     <div data-shortcuts style={{ position: "fixed", inset: 0, background: "rgba(10,16,24,.55)", zIndex: 60, display: "flex", alignItems: "center", justifyContent: "center" }} onClick={onClose}>
@@ -131,6 +151,24 @@ export function ShortcutEditor({
         <div data-editor-hint style={{ color: "#89a", fontSize: 12, margin: "0 0 8px" }}>
           {tab === "shortcuts" ? "click a binding, press the new key · esc closes" : "off = deactivated now, remembered · esc closes"}
         </div>
+        {tab === "shortcuts" && asking && (
+          <div data-shortcut-ask={asking.id} role="alertdialog" style={{ background: "#3d3320", border: "1px solid #7a5b1e", borderRadius: 6, padding: "8px 10px", margin: "0 0 8px", position: "sticky", top: 0, zIndex: 1 }}>
+            <div>
+              <strong style={{ fontFamily: "monospace" }}>{bindingText({ ...asking.binding, label: "", group: "" })}</strong> already does:{" "}
+              {asking.from.map((o) => `“${o.label}”`).join(", ")}.
+            </div>
+            <div style={{ margin: "4px 0 6px" }}>
+              Give it to “{keymap[asking.id]?.label ?? asking.id}”? {asking.from.length > 1 ? "Those actions lose" : "That action loses"} this key
+              {asking.from.every((o) => o.left.keys.length === 0) ? ` and ${asking.from.length > 1 ? "have" : "has"} none until you give ${asking.from.length > 1 ? "them" : "it"} another` : ""}.
+            </div>
+            <button data-shortcut-take onClick={take} style={{ fontSize: 12, marginRight: 8 }}>
+              yes, take the key (enter)
+            </button>
+            <button data-shortcut-keep onClick={() => setAsking(null)} style={{ fontSize: 12 }}>
+              no, leave it (esc)
+            </button>
+          </div>
+        )}
         {tab === "plugins" && (
           <div data-plugins-tab>
             {noPlugins ? (
@@ -191,7 +229,7 @@ export function ShortcutEditor({
                       }}
                       title={dupes.has(id) ? "shares a key with another action (context may still separate them)" : "click, then press the new key"}
                     >
-                      {capturing === id ? "press a key…" : bindingText(b)}
+                      {capturing === id ? "press a key…" : bindingText(b) || "— no key"}
                     </button>
                   )}
                 </div>

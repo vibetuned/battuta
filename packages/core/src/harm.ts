@@ -90,7 +90,7 @@ export class SetHarmCommand implements Command {
     } else if (this.text !== "") {
       const attrs: Record<string, string> = {
         "xml:id": this.minted.next(),
-        staff: String(ref.staffN),
+        staff: String(ref.drawnStaffN),
         startid: `#${this.targetId}`,
         place: this.kind === "rna" ? "below" : "above",
       };

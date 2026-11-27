@@ -167,7 +167,12 @@ convention MEI converters follow.
 
 It does this on every edit, as part of the edit — so it undoes with it — and when
 a file is opened, so a file saved without them (by hand, by another tool, by an
-older battuta) gets them on its next save. A note that keeps its accidentals in
+older battuta) gets them on its next save. An edit also keeps the pitch of every
+note it does not touch: where an accidental you add, move or remove would change
+how a later note of the measure reads, that note is given a printed accidental
+(`@accid`) instead of a new sounding one. A change of key signature is such an
+edit: the music stays what it was, and the notes the new signature would alter
+get their accidental printed. A note tied from another follows it. A note that keeps its accidentals in
 an `<accid>` child element keeps them there: battuta writes both accidentals into
 the child rather than adding a second one beside it.
 
@@ -178,6 +183,16 @@ by id, that causes strange behaviour — an edit that lands on the wrong note, a
 control event that follows the wrong anchor. The battuta menu's **regenerate ids** re-mints every id
 in the document and rewrites every reference (`startid`, `endid`, `plist`, …) to
 match. One undo step, and the file is sound afterwards.
+
+### Marks attached to nothing
+
+A file can hold a slur, a fingering or a dynamic that names a note which is not
+in it: another program wrote it that way, or battuta did, before it took a
+note's marks along when the note was deleted. Most are not drawn at all; half a
+slur shows as a stray curve. The battuta menu's **remove marks that name no
+note** takes them out in one undo step and says how many. A mark that also
+stands on a beat keeps its place and only loses the dead reference. battuta
+never does this by itself when it opens a file.
 
 ## Formats
 

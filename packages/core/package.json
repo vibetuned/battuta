@@ -7,8 +7,11 @@
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
-    ".": "./dist/index.js"
+    ".": "./dist/index.js",
+    "./rare": "./dist/rare.js"
   },
+  "sideEffects": false,
+  "//rare": "./rare is the second entry (src/rare.ts): the commands few sessions run, which the editor loads after it has started so they stay out of its startup bundle. sideEffects:false is what lets a bundler drop them from the main entry when nothing imports them by name — and it is a PROMISE: no module of this package may do anything when it is merely imported (no registration, no global written).",
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "prepare": "tsc -p tsconfig.build.json",

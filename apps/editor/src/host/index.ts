@@ -9,7 +9,7 @@
  * built-in plugins unless the URL says ?plugins=off); `createHost` is
  * exported for tests, which pass memory-backed settings and storage.
  */
-import { API_VERSION, DisposableStore, toDisposable, type ActionsService, type Disposable, type KeyPress, type StylusService, type ActivationEvent, type BlockSelection, type CommandMessage, type DocumentInfo, type DocumentQueries, type EditorState, type HostCapability, type KeymapEntry, type PitchEvent, type PluginContext, type PluginEntry, type PluginManifest, type Store, type SylValue, type HarmKind, type NotationFacts, type Timemap, type ViewMode, type ViewService, type CaretPosition } from "@battuta/api";
+import { API_VERSION, DisposableStore, toDisposable, type ActionsService, type Disposable, type KeyPress, type StylusService, type ActivationEvent, type BlockSelection, type CommandMessage, type DocumentInfo, type DocumentQueries, type EditorState, type HostCapability, type KeymapEntry, type PitchEvent, type PluginContext, type PluginEntry, type PluginManifest, type Store, type SylValue, type HarmKind, type WordsKind, type NotationFacts, type Timemap, type ViewMode, type ViewService, type CaretPosition } from "@battuta/api";
 import { isHarmText, type Command } from "@battuta/core";
 import { checkLength, toCommand } from "./messages";
 import { keyMatches, type Layout } from "../keymap";
@@ -48,6 +48,7 @@ export interface SessionAdapter {
   blockOf(eventIds: readonly string[]): BlockSelection | null;
   lyricAt(eventId: string): SylValue | null;
   harmAt(eventId: string, kind: HarmKind): string;
+  wordsAt(eventId: string, kind: WordsKind): string;
   /** The id of the event at a caret position, or null. */
   eventIdAt(caret: CaretPosition): string | null;
   /** The measures in order, by xml:id (null when a measure has none). */
@@ -207,6 +208,7 @@ export function createHost(options: HostOptions = {}): Host {
     blockOf: (ids) => adapter?.blockOf(ids) ?? null,
     lyricAt: (id) => adapter?.lyricAt(id) ?? null,
     harmAt: (id, kind) => adapter?.harmAt(id, kind) ?? "",
+    wordsAt: (id, kind) => adapter?.wordsAt(id, kind) ?? "",
     harmValid: (kind, text) => isHarmText(kind, text), // core's grammar; a question about text, not about a document
     timemap: () => (adapter ? adapter.timemap() : Promise.resolve(null)),
     notation: () => adapter?.notation() ?? { ties: {}, marks: {} },

@@ -35,7 +35,7 @@ const check = (label, ok, detail = "") => {
 };
 
 // The editor's two option sets (src/render/verovioWorker.ts).
-const TILE = { breaks: "none", adjustPageHeight: true, adjustPageWidth: true, header: "none", footer: "none", svgViewBox: true, scale: 40, svgAdditionalAttribute: ["layer@n"] };
+const TILE = { breaks: "none", adjustPageHeight: true, adjustPageWidth: true, header: "none", footer: "none", svgViewBox: true, scale: 40, svgAdditionalAttribute: ["layer@n", "rest@type"] };
 const PAGE = { breaks: "auto", header: "auto", footer: "none", svgViewBox: true, scale: 40, pageHeight: 2970, pageWidth: 2100, adjustPageWidth: false, adjustPageHeight: false };
 const toolkit = new VerovioToolkit(await createVerovioModule());
 const engrave = (mei, options, pages = 2) => {
@@ -63,6 +63,30 @@ const CARRIES_MARKUP = `<?xml version="1.0" encoding="UTF-8"?>
 </scoreDef>
 <section><measure n="1" xml:id="m1"><staff n="1"><layer n="1"><note xml:id="n1" dur="1" pname="c" oct="4"/></layer></staff></measure></section>
 </score></mdiv></body></music></mei>`;
+
+// What phase 14 (the Album) taught the editor to write — notation it did not
+// produce before, so SVG the allow-list was never shown: an opening pickup
+// (measure 0, metcon="false") and a short close, a double and a final barline,
+// a ¢ set in mid-score beside its 2/2, a triplet on a last beat with
+// a quarter and an eighth in it, a hidden rest as the document has it (a space)
+// and as a tile shows it (a rest of type "space"), a fingering below the staff and a finger change, a
+// fermata under the bass, a breath mark and a caesura, a double dot, a slashed grace note, a grace
+// chord, a group of two graces before a chord, and accidentals written to keep
+// a pitch (a ♮ under a sharp key, a flat on a held chord's neighbour).
+const ALBUM = `<?xml version="1.0" encoding="UTF-8"?>
+<mei xmlns="http://www.music-encoding.org/ns/mei" meiversion="5.0">
+<meiHead><fileDesc><titleStmt><title>what the album phase writes</title></titleStmt><pubStmt/></fileDesc></meiHead>
+<music><body><mdiv><score>
+<scoreDef meter.count="2" meter.unit="4" keysig="1s"><staffGrp symbol="brace" bar.thru="true"><staffDef n="1" lines="5" clef.shape="G" clef.line="2"/><staffDef n="2" lines="5" clef.shape="F" clef.line="4"/></staffGrp></scoreDef>
+<section>
+<measure n="0" xml:id="al-m0" metcon="false"><staff n="1"><layer n="1"><note xml:id="al-up" pname="d" oct="5" dur="8"/></layer></staff><staff n="2"><layer n="1"><rest xml:id="al-r0" dur="8"/></layer></staff></measure>
+<measure n="1" xml:id="al-m1" right="dbl"><staff n="1"><layer n="1"><note xml:id="al-dd" pname="g" oct="4" dur="4" dots="2"/><note xml:id="al-s" pname="f" oct="4" dur="16" accid="n"/></layer><layer n="2"><note xml:id="al-v2" pname="b" oct="3" dur="8"/><space xml:id="al-sp" dur="16"/><rest xml:id="al-gh" dur="16" type="space"/><tuplet xml:id="al-t" num="3" numbase="2"><note xml:id="al-t1" pname="c" oct="4" dur="4"/><note xml:id="al-t2" pname="d" oct="4" dur="8"/></tuplet></layer></staff><staff n="2"><layer n="1"><note xml:id="al-g1" pname="a" oct="3" dur="8" grace="unacc" stem.mod="1slash"/><note xml:id="al-b1" pname="g" oct="3" dur="4"/><clef xml:id="al-cl" shape="G" line="2"/><note xml:id="al-g2" pname="c" oct="4" dur="16" grace="unacc" stem.mod="1slash"/><note xml:id="al-g3" pname="b" oct="3" dur="16" grace="unacc" stem.mod="1slash" accid="f"/><chord xml:id="al-ch" dur="4"><note pname="g" oct="2"/><note pname="d" oct="3"/></chord></layer></staff><slur xml:id="al-sl" staff="2" startid="#al-g1" endid="#al-b1"/><fing xml:id="al-f1" staff="2" startid="#al-b1" place="below">5</fing><fing xml:id="al-f2" staff="1" startid="#al-dd" place="above">4-5</fing><fermata xml:id="al-fe" staff="2" startid="#al-ch" place="below" form="inv"/><breath xml:id="al-br" staff="1" startid="#al-dd"/><caesura xml:id="al-ca" staff="1" startid="#al-s"/><dir xml:id="al-dir" staff="1" startid="#al-dd" place="below">dolce</dir><tempo xml:id="al-tp" staff="1" startid="#al-dd" place="above">Lento</tempo><dynam xml:id="al-dy1" staff="1" startid="#al-dd">fp</dynam><dynam xml:id="al-dy2" staff="2" startid="#al-b1">sfp</dynam><dynam xml:id="al-dy3" staff="1" startid="#al-s">pp</dynam><dynam xml:id="al-dy4" staff="2" startid="#al-ch">fz</dynam></measure>
+<scoreDef xml:id="al-cut" meter.count="2" meter.unit="2" meter.sym="cut"/>
+<measure n="2" xml:id="al-m2" metcon="false" right="end"><staff n="1"><layer n="1"><chord xml:id="al-gc" dur="8" grace="acc"><note pname="a" oct="4"/><note pname="c" oct="5" accid="s"/></chord><note xml:id="al-l1" pname="b" oct="4" dur="4" dots="1"/></layer></staff><staff n="2"><layer n="1"><rest xml:id="al-r2" dur="4" dots="1"/></layer></staff></measure>
+<measure n="3" xml:id="al-m3"><staff n="1"><layer n="1"><note xml:id="al-x0" pname="g" oct="5" dur="1"/></layer></staff><staff n="2"><layer n="1"><beam xml:id="al-xb"><note xml:id="al-x1" pname="g" oct="4" dur="8" staff="1"/><note xml:id="al-x2" pname="f" oct="4" dur="8" staff="1"/><note xml:id="al-x3" pname="d" oct="4" dur="8"/><note xml:id="al-x4" pname="b" oct="3" dur="8"/></beam><rest xml:id="al-xr" dur="2"/></layer></staff></measure>
+<measure n="4" xml:id="al-m4"><staff n="1"><layer n="1"><chord xml:id="al-hc" dur="2"><note xml:id="al-h1" pname="e" oct="4"/><note xml:id="al-h2" pname="c" oct="5"><accid xml:id="al-ha" accid="s" enclose="paren"/></note></chord><note xml:id="al-h3" pname="g" oct="4" dur="2"/></layer><layer n="2"><rest xml:id="al-hr" dur="2"/><note xml:id="al-h4" pname="e" oct="4" dur="2"/></layer></staff><staff n="2"><layer n="1"><chord xml:id="al-hl" dur="2"><note xml:id="al-h5" pname="c" oct="3"/><note xml:id="al-h6" pname="g" oct="3"/></chord><note xml:id="al-h7" pname="c" oct="3" dur="2"/></layer></staff><arpeg xml:id="al-arp" staff="1 2" startid="#al-hc" plist="#al-hc #al-hl"/><tie xml:id="al-vt" staff="1" startid="#al-h1" endid="#al-h4"/><gliss xml:id="al-gl" staff="1 2" startid="#al-h6" endid="#al-h3" lform="dotted"/><dynam xml:id="al-pd" staff="2" startid="#al-hl" enclose="paren">f</dynam><arpeg xml:id="al-brk" staff="1" order="nonarp" startid="#al-h1" plist="#al-h1 #al-h2"/><fermata xml:id="al-bf" staff="1" tstamp="5" place="above"/><turn xml:id="al-dt" staff="1" startid="#al-h3" delayed="true" accidupper="s"/><hairpin xml:id="al-eh" staff="2" form="cres" lform="dashed" startid="#al-hl" endid="#al-h7" place="below"/><pedal xml:id="al-pd" staff="2" startid="#al-hl" dir="down"/><pedal xml:id="al-pb" staff="2" startid="#al-h7" dir="bounce"/><slur xml:id="al-os" staff="1" startid="#al-h3" tstamp2="0m+3"/><tie xml:id="al-ot" staff="1" tstamp="0" endid="#al-h1"/><hairpin xml:id="al-s1" staff="1" form="cres" startid="#al-h3" tstamp2="0m+2.5" place="above"/><hairpin xml:id="al-s2" staff="1" form="dim" tstamp="2.5" tstamp2="0m+3" place="above"/><tempo xml:id="al-mm" staff="1" place="above" tstamp="1" midi.bpm="132"><rend fontfam="smufl">\uECA3</rend> = 66</tempo><fing xml:id="al-fr" staff="1" startid="#al-h3" place="above">131</fing><dir xml:id="al-dx" staff="2" place="below" startid="#al-hl" endid="#al-a4" extender="true">cresc.</dir></measure>
+<measure n="5" xml:id="al-m5"><staff n="1"><layer n="1"><note xml:id="al-a1" pname="g" oct="4" dur="1"/><note xml:id="al-a2" pname="a" oct="4" dur="16" grace="unacc"/><note xml:id="al-a3" pname="b" oct="4" dur="16" grace="unacc"/></layer></staff><staff n="2"><layer n="1"><note xml:id="al-a4" pname="c" oct="3" dur="1"/></layer></staff><pedal xml:id="al-pl" staff="2" startid="#al-a1" dir="down"/></measure>
+</section></score></mdiv></body></music></mei>`;
 
 const server = await createServer({ configFile: `${ROOT}/apps/editor/vite.config.ts`, root: `${ROOT}/apps/editor`, server: { port: 0 }, logLevel: "warn" });
 await server.listen();
@@ -110,6 +134,60 @@ try {
       costs[kind].push(...results.map((r) => ({ ms: r.ms, chars: r.chars })));
       check(`1. ${name}, ${kind} options: the filtered drawing is the same DOM`, results.every((r) => r.same && r.removed.length === 0), results.map((r) => `${r.where} ${r.removed.join(",")}`).join(" | ").slice(0, 400));
     }
+  }
+
+  // …and what phase 14 writes: the same, plus that Verovio drew it at all — the pickup as a measure of
+  // its own, the triplet, the graces — and that the timemap starts the first full measure an eighth in.
+  for (const [kind, options] of [["tile", TILE], ["page", PAGE]]) {
+    const drawn = engrave(ALBUM, options);
+    const results = await sameDom(drawn);
+    check(`1. what the Album phase writes, ${kind} options: the filtered drawing is the same DOM`, results.every((r) => r.same && r.removed.length === 0), results.map((r) => `${r.where} ${r.removed.join(",")}`).join(" | ").slice(0, 400));
+    const svg = drawn.join("");
+    const has = (re) => (svg.match(re) ?? []).length;
+    // (a grace note is drawn as a note like any other, smaller: the SVG has no class to count them by)
+    check(`1. …and Verovio drew it (${kind}): six measures, one tuplet, augmentation dots, a meter sign in mid-score`, has(/class="measure"/g) === 6 && has(/class="tuplet"/g) === 1 && has(/class="dots"/g) >= 1 && has(/class="meterSig"/g) >= 2 && has(/class="space"/g) === 1 && (kind !== "tile" || has(/data-type="space"/g) === 1) && has(/class="fing"/g) === 3 && has(/class="fermata"/g) === 2 && has(/class="breath"/g) === 1 && has(/class="caesura"/g) === 1, `measures ${has(/class="measure"/g)} tuplets ${has(/class="tuplet"/g)} dots ${has(/class="dots"/g)} fing ${has(/class="fing"/g)} fermata ${has(/class="fermata"/g)} breath ${has(/class="breath"/g)} caesura ${has(/class="caesura"/g)}`);
+    // the dynamics the grid writes that no key wrote before (fp, sfp, pp, fz): drawn, each one
+    check(`1. …and the grid's dynamics are drawn (${kind}: ${has(/class="dynam"/g)})`, has(/class="dynam"/g) >= 4);
+    // the Held list (slice 12): a line from note to note, parentheses round an accidental and a dynamic, a tie
+    // between two voices, one arpeggio through both staves — each drawn
+    check(`1. …and the Held list's four are drawn (${kind}: gliss ${has(/class="gliss"/g)}, arpeg ${has(/class="arpeg"/g)}, tie ${has(/class="tie"/g)}, parentheses ${has(/E26A/g)})`, has(/class="gliss"/g) === 1 && has(/class="arpeg"/g) >= 1 && has(/class="tie"/g) >= 1 && has(/E26A/g) >= 2);
+    // …and four more of them: the bracket beside two notes of a chord (an <arpeg order="nonarp">: rects, not the
+    // wavy line), a fermata past the last beat, a delayed turn with an accidental above it
+    check(`1. …and a bracket, a fermata over the barline and a delayed turn with its accidental are drawn (${kind}: arpeg ${has(/class="arpeg"/g)}, turn ${has(/class="turn"/g)})`, has(/class="arpeg"/g) === 2 && /id="al-brk"[\s\S]*?<rect/.test(svg) && /id="al-bf"/.test(svg) && has(/class="turn"/g) === 1 && /id="al-dt"[\s\S]*?E262/.test(svg));
+    // an editorial hairpin (the user, 2026-11-27: lform="dashed" — Verovio draws no parentheses round a hairpin): dashed
+    check(`1. …and an editorial hairpin is drawn dashed (${kind})`, /id="al-eh"[^>]*>\s*<polyline[^>]*stroke-dasharray="[^"]+"/.test(svg), (/id="al-eh"[\s\S]{0,200}/.exec(svg) ?? ["not drawn"])[0]);
+    // spans on ONE note (alone.ts, 2026-11-27): a Ped. with no release and a change in one sign, a slur that leaves a
+    // note for the barline and a tie that arrives at one from it, a swell — two hairpins — under one note
+    const drew = (id, re) => new RegExp(`id="${id}"[^>]*>\\s*${re}`).test(svg);
+    check(`1. …and the marks on one note are drawn (${kind}): Ped. alone, the change ✱Ped. in one sign, an open slur, an open tie, a swell`,
+      drew("al-pd", "<use[^>]*E650") && /id="al-pb"[^>]*>\s*<use[^>]*E655[^>]*>\s*<use[^>]*E650/.test(svg) && drew("al-os", "<path") && drew("al-ot", "<path") && drew("al-s1", "<polyline") && drew("al-s2", "<polyline"),
+      ["al-pd", "al-pb", "al-os", "al-ot", "al-s1", "al-s2"].map((id) => `${id}:${new RegExp(`id="${id}"`).test(svg) ? "in" : "MISSING"}`).join(" "));
+    // the last rows of the campaign's table (2026-11-27): a tempo with the music font's half note, a fingering that is
+    // a row, a direction with its dashed line, two small notes after the measure's last note, and a pedal sign on a
+    // right-hand note drawn under the left hand's staff
+    {
+      const rows = {
+        "a metronome half note": /id="al-mm"[\s\S]{0,600}font-family="[^"]+"[^>]*>\uECA3<[\s\S]{0,300}= 66/.test(svg),
+        "a finger row": /id="al-fr"[\s\S]{0,600}>131</.test(svg),
+        "a dashed line after words": /id="al-dx"[\s\S]{0,600}cresc\.[\s\S]{0,600}<rect/.test(svg),
+        "after-notes": /id="al-a2"/.test(svg) && /id="al-a3"/.test(svg),
+        "a pedal under the lower staff": /id="al-pl"[^>]*>\s*<use[^>]*E650/.test(svg),
+      };
+      check(`1. …and the last rows are drawn (${kind}): ${Object.keys(rows).join(", ")}`, Object.values(rows).every(Boolean), Object.entries(rows).filter(([, ok]) => !ok).map(([k]) => `NOT ${k}`).join("; "));
+    }
+    // cross-staff (slice 9): two eighths of the lower voice drawn on the upper staff, beamed with two at home
+    check(`1. …and a beam across the staves is drawn (${kind})`, /id="al-xb"/.test(svg) && /id="al-x1"/.test(svg) && has(/class="beam"/g) >= 1);
+    // words as core writes them (words.ts; the lane itself waits for its API message): a direction below, a tempo word above
+    check(`1. …and a direction and a tempo word are drawn (${kind}: ${has(/class="dir"/g)} + ${has(/class="tempo"/g)})`, has(/class="dir"/g) === 2 && has(/class="tempo"/g) === 2 && /dolce/.test(svg) && /Lento/.test(svg));
+    // a clef inside a measure (slice 6): the two the system opens with, and the one before the bass's second beat
+    check(`1. …and the clef written inside a measure is drawn (${kind}: ${has(/class="clef"/g)} clefs)`, has(/class="clef"/g) >= 3 && /class="layer"[\s\S]*class="clef"/.test(svg));
+  }
+  {
+    toolkit.setOptions(PAGE);
+    toolkit.loadData(ALBUM);
+    const timemap = toolkit.renderToTimemap({ includeMeasures: true });
+    const starts = Object.fromEntries(timemap.filter((e) => e.measureOn).map((e) => [e.measureOn, e.qstamp]));
+    check(`1. …and its timemap counts the pickup as an eighth: the first full measure starts half a quarter in (${JSON.stringify(starts)})`, starts["al-m0"] === 0 && starts["al-m1"] === 0.5 && starts["al-m2"] === 2.5);
   }
 
   // A tile as the edit view draws it — one measure — from this page's own tiles, for the cost below.

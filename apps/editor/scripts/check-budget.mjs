@@ -9,7 +9,8 @@
  *
  *   1. the initial bytes exceed budget.json's ceiling, or
  *   2. any `plugin-*` chunk (named by vite.config.ts's manualChunks) is
- *      reachable from the entry statically — plugin code in the host.
+ *      reachable from the entry statically — plugin code in the host, or
+ *   3. the `core-rare` chunk is — the commands meant to load after startup.
  *
  * Run: npm run budget -w @battuta/editor   (after a build)
  */
@@ -50,6 +51,14 @@ if (lazy.length) console.log(`lazy chunks (not counted): ${lazy.map((c) => `${c.
 let failed = false;
 if (total > budget.initialBytes) {
   console.error(`FAIL  initial chunk ${kb(total)} exceeds the ceiling ${kb(budget.initialBytes)} — move the new code behind a dynamic import or a plugin, or raise budget.json deliberately (and say why in CHANGELOG.md)`);
+  failed = true;
+}
+// The commands few sessions run (`@battuta/core/rare`, loaded by src/rare.ts after startup) are a chunk of their
+// own BECAUSE nothing at startup imports them: one static import of one of them puts the chunk back in the
+// initial closure, and the budget it was split out for is spent again without a line of this file changing.
+const rareChunks = [...initial.keys()].filter((f) => /(^|\/)core-rare-[^/]*\.js$/.test(f));
+if (rareChunks.length) {
+  console.error(`FAIL  the lazily loaded part of core is reached from the initial chunk: ${rareChunks.join(", ")} — something loaded at startup imports one of its commands by name; go through src/rare.ts instead`);
   failed = true;
 }
 if (pluginChunks.length) {

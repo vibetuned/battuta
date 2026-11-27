@@ -9,6 +9,7 @@
  * system clipboard.
  */
 import { CoreElement, childElements, deepClone, serialize } from "./xml.js";
+import { swellPartner } from "./swell.js";
 import { CoreScore } from "./score.js";
 import { MeasureContext, MeterContext } from "./context.js";
 import { newId, type Mint } from "./ids.js";
@@ -107,6 +108,9 @@ export function copyBlock(score: CoreScore, contexts: MeasureContext[], block: B
       const refs = controlRefs(child);
       if (refs.length === 0 || !refs.every((r) => staffOfId.has(r))) continue;
       controls.push({ atMeasure: m - block.measureFrom, staffOffset: staffOfId.get(refs[0]!)! - block.staffFrom, el: deepClone(child) });
+      // a swell under one note is two hairpins and the second names no note (swell.ts): it travels with the first
+      const half = swellPartner(measure, child);
+      if (half) controls.push({ atMeasure: m - block.measureFrom, staffOffset: staffOfId.get(refs[0]!)! - block.staffFrom, el: deepClone(half) });
     }
   }
   const firstStaff = ctx.get(block.staffFrom);

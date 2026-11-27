@@ -16,8 +16,8 @@
  * a surface change and needs a version bump); a plugin still imports only
  * `@battuta/api`, and the boundary test keeps it that way.
  */
-import type { CaretPosition, BlockSelection, Pitch, PitchEvent, SylValue, HarmKind, NotationFacts } from "@battuta/core";
-export type { CaretPosition, BlockSelection, Pitch, PitchEvent, SylValue, HarmKind, NotationFacts, NoteMark, ClefContext, MeterContext, StaffContext } from "@battuta/core";
+import type { CaretPosition, BlockSelection, Pitch, PitchEvent, SylValue, HarmKind, WordsKind, NotationFacts } from "@battuta/core";
+export type { CaretPosition, BlockSelection, Pitch, PitchEvent, SylValue, HarmKind, WordsKind, NotationFacts, NoteMark, ClefContext, MeterContext, StaffContext } from "@battuta/core";
 import type { Timemap } from "./render.js";
 
 export type ViewMode = "tiles" | "pages";
@@ -95,6 +95,8 @@ export interface DocumentQueries {
    * Needs no document: a grammar question.
    */
   harmValid(kind: HarmKind, text: string): boolean;
+  /** The words of this kind at an event, or "" — a direction or a tempo word (1.3.13). */
+  wordsAt(eventId: string, kind: WordsKind): string;
   /**
    * Verovio's timemap for the document, of the expanded form — a render
    * service, read-only (see render.ts). Null with no document open;

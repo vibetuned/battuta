@@ -24,6 +24,13 @@ export interface CaretPosition {
 export interface EventRef extends CaretPosition {
   id: string;
   tag: string;
+  /**
+   * The staff the event is DRAWN on: its own `@staff` when it says one (a
+   * cross-staff note or chord stays in its voice and is drawn on the other
+   * staff — phase 14, slice 9), else `staffN`. What hangs on the event names
+   * this staff, or Verovio puts it by the wrong one.
+   */
+  drawnStaffN: number;
 }
 
 const layerKey = (m: number, s: number, l: number) => `${m}/${s}/${l}`;
@@ -71,7 +78,8 @@ export function buildEventIndex(score: CoreScore): EventIndex {
           const id = ev.attrs["xml:id"];
           if (!id) return; // ensureIds() should have run at import
           ids.push(id);
-          index.byId.set(id, { id, tag: ev.tag, measureIndex: m, staffN: s, layerN: l, eventIndex });
+          const drawn = Number(ev.attrs["staff"]);
+          index.byId.set(id, { id, tag: ev.tag, measureIndex: m, staffN: s, layerN: l, eventIndex, drawnStaffN: Number.isInteger(drawn) && drawn > 0 ? drawn : s });
         });
         index.layers.set(layerKey(m, s, l), ids);
       }

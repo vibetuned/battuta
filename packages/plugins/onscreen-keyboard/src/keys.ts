@@ -141,7 +141,16 @@ export const MOD_VARIANTS: Record<string, ModVariant> = {
   },
 };
 
-/** Short captions for generated buttons; the fallback is the bound key. */
+/**
+ * Short captions for generated buttons. The fallback is the bound key —
+ * and a bare key says nothing where there is no keyboard: on 2026-11-27
+ * the user found eighteen buttons on a tablet that read `K`, `M`, `J`,
+ * `q`… — every action of the Album phase, each reachable and none of
+ * them named. `hasCaption` is what `test/keys.test.ts` holds every row
+ * to, so a new action cannot arrive on the panel as a letter again.
+ */
+export const hasCaption = (id: string): boolean => SHORT[id] !== undefined;
+
 const SHORT: Record<string, string> = {
   inputMode: "input",
   rest: "rest",
@@ -177,6 +186,25 @@ const SHORT: Record<string, string> = {
   "battuta.reflection.cycle": "reflect",
   beam: "beam",
   "file.saveAs": "save as",
+  // The Album phase (2026-11-27): what each does, in the panel's own shorthand.
+  hideRest: "hide rest",
+  respell: "respell",
+  chordNoteOctave: "note 8va",
+  openSlur: "open slur",
+  openTie: "open tie",
+  flipPlace: "flip ↕",
+  fingerRow: "fing row",
+  breath: "breath ’",
+  extender: "- - -",
+  line: "line",
+  parentheses: "( )",
+  ornamentAccid: "orn ♯♭",
+  barlineFermata: "𝄐 barline",
+  bracket: "bracket [",
+  dynamicsGrid: "dyn grid",
+  afterNote: "after-note",
+  shortMeasure: "pickup",
+  barline: "barline",
 };
 
 /** Every variant a base button carries, resolved for one of its keys. */

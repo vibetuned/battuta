@@ -4,6 +4,7 @@
  * effective-context resolver consumes.
  */
 import { CoreElement, childElements, findAll, findFirst } from "./xml.js";
+import { swellPartner } from "./swell.js";
 
 export interface DefItem {
   kind: "def";
@@ -29,6 +30,22 @@ export interface CoreScore {
   measureParent: Map<CoreElement, CoreElement>;
   /** Number of <mdiv>s found; only the first is loaded (Phase 1 limit). */
   mdivCount: number;
+  /**
+   * The ossias, held BESIDE the tree and not in it (ossia.ts): by the
+   * `<staff>` element of the measure each is an alternative for. Nothing
+   * that walks the score meets one; the file has them (`withOssias`).
+   */
+  ossias: Map<CoreElement, OssiaHeld>;
+}
+
+/** An alternative text for one staff of one measure, as it is held out of the tree. */
+export interface OssiaHeld {
+  /** The `<ossia>` element's own attributes (its id). */
+  attrs: Record<string, string>;
+  /** The alternative's voices, as the file has them: `<oLayer>` elements. */
+  layers: CoreElement[];
+  /** The marks that hang on the alternative's notes, taken out of the measure with it. */
+  marks: CoreElement[];
 }
 
 /**
@@ -98,7 +115,136 @@ export function buildScore(root: CoreElement): CoreScore {
     measures: [],
     measureParent: new Map(),
     mdivCount,
+    ossias: new Map(),
   };
   refreshScore(score);
+  liftOssias(score);
   return score;
+}
+
+const refsIn = (c: CoreElement): string[] => [c.attrs["startid"], c.attrs["endid"], ...(c.attrs["plist"] ?? "").split(/\s+/)].filter((r): r is string => !!r && r.startsWith("#")).map((r) => r.slice(1));
+
+/** Every id under these elements. */
+export function idsUnder(els: readonly CoreElement[]): Set<string> {
+  const ids = new Set<string>();
+  const walk = (el: CoreElement): void => {
+    if (el.attrs["xml:id"] !== undefined) ids.add(el.attrs["xml:id"]);
+    for (const c of el.children) if (typeof c !== "string") walk(c);
+  };
+  els.forEach(walk);
+  return ids;
+}
+
+/**
+ * The staff a mark is DRAWN on, given the staff its note is drawn on. A
+ * mark stands by its note — but a PEDAL sign stands under the lower staff
+ * of a braced pair, whichever hand's note says when it goes down (the
+ * Album campaign, 2026-11-27: pedals entered on right-hand notes, where
+ * they sit in time, were drawn under the upper staff; the print has them
+ * under the left hand's). Everything that writes a mark's `@staff` from
+ * its note asks here, so that an edit does not move the sign back.
+ */
+export function staffForMark(score: CoreScore, tag: string, drawnStaffN: number): number {
+  if (tag !== "pedal") return drawnStaffN;
+  const lowest = (grp: CoreElement): number | null => {
+    for (const c of childElements(grp)) {
+      if (c.tag !== "staffGrp") continue;
+      const staves = childElements(c).filter((d) => d.tag === "staffDef").map((d) => Number(d.attrs["n"] ?? "1"));
+      if (c.attrs["symbol"] === "brace" && staves.length > 1 && staves.includes(drawnStaffN)) return staves[staves.length - 1]!;
+      const deeper = lowest(c);
+      if (deeper !== null) return deeper;
+    }
+    return null;
+  };
+  return lowest(score.scoreDef) ?? drawnStaffN;
+}
+
+/** The marks of a measure that hang wholly on these elements: every reference of theirs names something under them. */
+export function marksOn(measure: CoreElement, els: readonly CoreElement[]): CoreElement[] {
+  const ids = idsUnder(els);
+  const on = childElements(measure).filter((c) => {
+    if (c.tag === "staff") return false;
+    const refs = refsIn(c);
+    return refs.length > 0 && refs.every((r) => ids.has(r));
+  });
+  // the second half of a swell under one note names no note (swell.ts): it is where its first half is
+  const halves = on.map((c) => swellPartner(measure, c)).filter((c): c is CoreElement => c !== null && !on.includes(c));
+  return halves.length ? childElements(measure).filter((c) => on.includes(c) || halves.includes(c)) : on;
+}
+
+/**
+ * An ossia in the file — `<staff><ossia><oLayer>…</oLayer><layer>…</layer></ossia></staff>`,
+ * MEI's form for an alternative on the same staff, which must hold both
+ * texts — is taken apart when a score is built: the main text's layers
+ * become the staff's own children again, where the whole editor expects
+ * them, and the alternative, with the marks that hang on it, is held
+ * beside the tree (`score.ossias`). Verovio draws NOTHING of a staff that
+ * holds an `<ossia>` (6.2, rendered), so it must never be handed one.
+ *
+ * The other valid form — `<ossia>` in the measure, holding `<oStaff>` and
+ * `<staff>` — is left as it came: its staff is not a measure's child and
+ * this editor never saw it.
+ */
+function liftOssias(score: CoreScore): void {
+  for (const measure of score.measures) {
+    for (const staff of childElements(measure)) {
+      if (staff.tag !== "staff") continue;
+      const ossia = childElements(staff).find((c) => c.tag === "ossia" && childElements(c).some((x) => x.tag === "oLayer"));
+      if (!ossia) continue;
+      const layers = childElements(ossia).filter((c) => c.tag === "oLayer");
+      const main = childElements(ossia).filter((c) => c.tag !== "oLayer");
+      staff.children = staff.children.flatMap((c) => (c === ossia ? main : [c]));
+      const marks = marksOn(measure, layers);
+      measure.children = measure.children.filter((c) => typeof c === "string" || !marks.includes(c));
+      score.ossias.set(staff, { attrs: { ...ossia.attrs }, layers, marks });
+    }
+  }
+}
+
+/**
+ * Run `fn` with every ossia back in the tree as the file has it — the
+ * `<ossia>` in its staff, holding the alternative's `<oLayer>`s before the
+ * main text's `<layer>`s, and its marks in the measure — and take them out
+ * again, exactly. This is how the document is SAVED; nothing else may see
+ * the tree in this state.
+ */
+export function withOssias<T>(score: CoreScore, fn: () => T): T {
+  const undo: (() => void)[] = [];
+  for (const measure of score.measures) {
+    for (const staff of childElements(measure)) {
+      const held = staff.tag === "staff" ? score.ossias.get(staff) : undefined;
+      if (!held) continue;
+      const before = staff.children;
+      const isLayer = (c: CoreElement | string): boolean => typeof c !== "string" && c.tag === "layer";
+      const first = before.findIndex(isLayer);
+      const ossia: CoreElement = { tag: "ossia", attrs: { ...held.attrs }, children: [...held.layers, ...before.filter(isLayer)] };
+      const others = before.filter((c) => !isLayer(c));
+      const at = first < 0 ? others.length : before.slice(0, first).filter((c) => !isLayer(c)).length;
+      staff.children = [...others.slice(0, at), ossia, ...others.slice(at)];
+      const marksBefore = measure.children;
+      measure.children = [...marksBefore, ...held.marks];
+      undo.push(() => {
+        staff.children = before;
+        measure.children = marksBefore;
+      });
+    }
+  }
+  try {
+    return fn();
+  } finally {
+    for (const u of undo.reverse()) u();
+  }
+}
+
+/** Has this staff of this measure an ossia? */
+export function ossiaAt(score: CoreScore, measureIndex: number, staffN: number): OssiaHeld | null {
+  const measure = score.measures[measureIndex];
+  const staff = measure && childElements(measure).find((c) => c.tag === "staff" && Number(c.attrs["n"] ?? "1") === staffN);
+  return (staff && score.ossias.get(staff)) ?? null;
+}
+
+/** The staves of a measure that have an ossia. */
+export function ossiaStaves(score: CoreScore, measureIndex: number): number[] {
+  const measure = score.measures[measureIndex];
+  return measure ? childElements(measure).filter((c) => c.tag === "staff" && score.ossias.has(c)).map((c) => Number(c.attrs["n"] ?? "1")) : [];
 }

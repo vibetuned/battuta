@@ -64,14 +64,22 @@ function liftBeams(el: CoreElement, out: BeamSlot[]): void {
  */
 function beamContainer(container: CoreElement, onset: { v: Fraction }, scale: Fraction, half: Fraction, created: BeamSlot[], mint: Mint): void {
   const runs: { at: number; len: number }[] = [];
-  let run = { at: -1, len: 0, half: -1 };
+  // `notes`: the beamable events of the run; `len`: its children, a clef
+  // BETWEEN two of them included (a clef changes inside a beam in print, and
+  // until 2026-11-27 one cut the beam in two); `trail`: clefs met since the
+  // last note, the run's only if another note follows.
+  let run = { at: -1, len: 0, notes: 0, trail: 0, half: -1 };
   const flush = () => {
-    if (run.len >= 2) runs.push({ at: run.at, len: run.len });
-    run = { at: -1, len: 0, half: -1 };
+    if (run.notes >= 2) runs.push({ at: run.at, len: run.len });
+    run = { at: -1, len: 0, notes: 0, trail: 0, half: -1 };
   };
   for (let i = 0; i < container.children.length; i++) {
     const c = container.children[i];
     if (c === undefined || typeof c === "string") continue;
+    if (c.tag === "clef") {
+      if (run.notes) run.trail++;
+      continue;
+    }
     if (c.tag === "tuplet") {
       flush();
       const num = Number(c.attrs["num"] ?? "3");
@@ -82,12 +90,16 @@ function beamContainer(container: CoreElement, onset: { v: Fraction }, scale: Fr
     const span = elementSpan(c, scale);
     if (beamable(c)) {
       const halfIndex = fCmp(onset.v, half) < 0 ? 0 : 1;
-      if (run.len && halfIndex !== run.half) flush();
-      if (!run.len) {
+      if (run.notes && halfIndex !== run.half) flush();
+      if (!run.notes) {
         run.at = i;
         run.half = halfIndex;
+      } else {
+        run.len += run.trail; // the clefs between the last note and this one are inside the beam
       }
+      run.trail = 0;
       run.len++;
+      run.notes++;
     } else {
       flush();
     }

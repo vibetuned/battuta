@@ -25,6 +25,7 @@ import type { KeymapEntry } from "@battuta/api";
 import { createHost, memorySettings, type Host } from "../../../../apps/editor/src/host";
 import { memoryStorage } from "../../../../apps/editor/src/host/services";
 import { BUILTIN_PLUGINS } from "../../../../apps/editor/src/host/plugins";
+import { hasCaption } from "../src/keys";
 import { actionFor, actionIds, BACKSPACE, coveredIds, digitAction, displayLabel, DIGIT_PAD_COVERS, DIGIT_PAD_ID, EXTRA_IDS, generatedKeys, MOD_VARIANTS, NO_MODS, panelKeys, physicalKeys, PIANO_COVERS, variantFor } from "../src/keys";
 
 type Layout = "qwerty" | "azerty";
@@ -86,6 +87,24 @@ describe("coverage", () => {
     const system = physicalKeys().filter((s) => s.id === "system");
     expect(new Set(system.map((s) => s.action)).size).toBe(system.length);
   });
+});
+
+describe("captions: a tablet has no keys", () => {
+  for (const layout of LAYOUTS) {
+    it(`${layout}: every button the keymap generates is NAMED — none falls back to the key it is bound to`, () => {
+      // The panel is the only way to these actions on a tablet, and a button that reads "K" or "q" tells
+      // nobody what it does. Every action of the Album phase arrived like that (2026-11-27): reachable,
+      // which the coverage tests above hold, and unnamed, which nothing held.
+      const bare = generatedKeys(union(layout)).filter((k) => !hasCaption(k.action)).map((k) => `${k.id} reads "${k.label}"`);
+      expect(bare).toEqual([]);
+    });
+
+    it(`${layout}: every row reached by a latch is named too`, () => {
+      const rows = new Set(union(layout).map((e) => e.id));
+      const bare = Object.entries(MOD_VARIANTS).filter(([row, v]) => rows.has(row) && !v.labels && !hasCaption(typeof v.action === "string" ? v.action : row)).map(([row]) => row);
+      expect(bare).toEqual([]);
+    });
+  }
 });
 
 describe("the actions the panel can run", () => {

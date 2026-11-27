@@ -51,7 +51,10 @@ everywhere.
   music around the caret, so scales and stepwise lines stay put instead of
   jumping.
 - **<kbd>shift</kbd> + <kbd>A</kbd>–<kbd>G</kbd>** adds a note to the one you
-  just entered, building a chord.
+  just entered, building a chord. The new note goes **above** the chord's top
+  note — the first one of that letter there — so a chord is typed from its bass
+  upward: <kbd>c</kbd>, <kbd>shift</kbd> + <kbd>E</kbd>, <kbd>shift</kbd> +
+  <kbd>G</kbd> is C E G.
 - **<kbd>r</kbd>** (or numpad <kbd>0</kbd>, right under the duration digits) writes a rest of the current duration.
 
 The caret moves on to the next event after each entry. At the **end of the
@@ -72,22 +75,59 @@ selected.
 
 Pressing the same accidental twice removes it; a different one replaces it.
 
+An accidental changes the note it is put on, and no other. On the page a ♮ would
+also cancel the flat of every later B in the measure — so battuta writes that
+flat on the next B, and the ones after it read it. The same holds for every
+edit: a note you enter, change or delete never alters the pitch of a note you
+did not touch; where the page would now read one differently, it gets the
+accidental that keeps it. To change those too, select them with it.
+
 <Figure name="accidentals" caption="Sharp, flat, natural, double sharp." />
+
+### The other name of a note
+
+<kbd>j</kbd> **respells** a note: the same pitch under its other name — G♯ becomes
+A♭ and A♭ becomes G♯, B♯ is C, E♯ is F, C♭ is B, F♭ is E — with the octave
+following the letter (B♯3 is C4) and the accidental written only where the page
+needs it. It is what you want after MIDI entry, which spells a black key the way
+the key signature leans: under flats a played G♯ arrives as A♭. In input mode it
+acts on the note you just entered, otherwise on the one selected or under the
+caret; **on a chord it asks which note**, as an accidental does. One note at a
+time. D, G and A have no second name without a double accidental and are
+refused, and so is a tied note — a tie holds one name on both sides: untie,
+respell, tie again.
+
+### One note of a chord by an octave
+
+<KeymapTable ids={["chordNoteOctave"]} />
+
+<kbd>alt</kbd> + <kbd>shift</kbd> + <kbd>↑</kbd>/<kbd>↓</kbd> moves a whole chord.
+For **one** of its notes, press <kbd>shift</kbd> + <kbd>j</kbd> on the chord: a
+small box has a button for each of the chord's notes. <kbd>←</kbd>/<kbd>→</kbd> —
+or the note's letter, its number, or a tap on it — choose the note;
+<kbd>↑</kbd>/<kbd>↓</kbd>, or the box's **↑ 8va** and **↓ 8va**, move it by an
+octave, each press one undo step; <kbd>Esc</kbd> or **done** closes the box. The note keeps
+its pitch: its accidental is written where the new octave needs it. A move onto a
+note the chord already has is refused.
 
 ### On a chord, battuta asks which note
 
 An accidental on a chord would otherwise sharpen everything. Instead a small
-picker opens listing the chord's notes — `1:c4 2:e4 3:g4`. Press the note's
-letter or its number to apply the accidental to that note alone, <kbd>esc</kbd>
-to cancel.
+picker opens with a button for each of the chord's notes — **c4 e4 g4**. Tap or
+click the note, or press its letter or its number (1 for the first), to apply the
+accidental to that note alone; **cancel**, <kbd>esc</kbd> or a click elsewhere
+leaves the chord as it is.
 
 <Figure name="chord-accidental" caption="One sharp, one note — the rest of the chord untouched." />
 
 ## The dot
 
 <kbd>.</kbd> adds or removes an augmentation dot (on AZERTY, <kbd>:</kbd> is the
-unshifted key, and the keypad's <kbd>.</kbd> works too). Press it repeatedly for
-a second dot.
+unshifted key, and the keypad's <kbd>.</kbd> works too). Press it again for a
+second dot, and once more to take them off. The second dot is added only when
+rests follow the note — as they do while you are entering; where a note follows,
+or the barline, the second press takes the dot off instead, so un-dotting a note
+never costs its neighbour.
 
 The dot always applies to a real event: the note you just entered, or — once the
 caret has moved — the note or rest under the caret. It works outside input mode
@@ -105,6 +145,23 @@ until you pick a new duration digit, which starts plain again.
 
 Deleting never shortens a measure — it replaces notes with rests, which is what
 keeps the measure valid.
+
+**What is about the note goes with it; everything else stays where it is.** When
+a note leaves the page — deleted, typed over, taken by a longer note before it,
+covered by a measure repeat — one rule decides for every mark on it:
+
+- Its **fingering** and its **ornament**, and what joins it to another note — a
+  **slur**, a **tie** (which comes off the neighbour too), a voice-leading line —
+  are removed with it. They are about that note.
+- **Every other mark stays at its place in time**: a dynamic, a hairpin, a pedal
+  mark, a fermata, a breath mark, a chord symbol, a repeat mark, a word or a
+  tempo marking. It now stands on the rest that took the note's place, or on the
+  note you typed over it. So correcting a pitch by retyping it keeps the *p*, the
+  fermata and the *cresc.* If nothing starts at that moment any more — a longer
+  note covers it — the mark goes with the note.
+
+One undo brings everything back, and nothing is ever left in the file attached
+to a note that is no longer there.
 
 ## Why entry is an overwrite mode
 

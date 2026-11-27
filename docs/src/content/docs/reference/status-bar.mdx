@@ -63,7 +63,9 @@ Shows the staff count. Operations:
 
 Shows the caret's voice. Operations: switch to any voice of the caret's staff,
 **add a voice** (from the caret's measure onward), **remove this voice** (from the
-caret's measure onward). A staff's last voice is refused.
+caret's measure onward). A staff's last voice is refused. The same box makes,
+swaps and removes the [ossia](../../guide/structure/#an-ossia) of the caret's
+measure on its staff.
 
 ### harmony
 
@@ -71,12 +73,17 @@ Opens an annotation lane at the caret:
 
 - **chord symbols** — above the staff
 - **roman numerals** — below the staff
+- **directions** — words below the staff (*dolce*, *cresc.*)
+- **tempo words** — words above the staff (*Lento*)
 
-See [Harmony lanes](../../guide/harmony/).
+See [Harmony lanes](../../guide/harmony/) and [Words](../../guide/marks/#words-directions-and-tempo).
 
 ### clef
 
-Staff-local. Stepping onto another staff updates the indicator.
+Staff-local: it shows the clef the caret's note is under, and stepping onto
+another staff updates it. Picking a clef with the caret on a measure's first note
+changes the clef at that measure; with the caret on a later note, the clef is
+written just before that note, [inside the measure](../../guide/structure/#clef-key-and-meter).
 
 | Option | Clef |
 | --- | --- |

@@ -28,7 +28,7 @@ import {
   type Command, type CommandContext, type CoreScore,
 } from "../src/index.js";
 import { ChangeDurationCommand, ToggleEndRepeatCommand, SetSylCommand, CycleDynamCommand, RemoveControlCommand, CycleStaffGroupCommand, SetTempoCommand, RegenerateIdsCommand } from "../src/index.js";
-import { childElements } from "../src/index.js";
+import { childElements, findAll, WithGesturalAccidentals, WithNothingStranded, RemoveStrandedMarksCommand, SetDynamCommand, SetWordsCommand, CrossStaffCommand, CycleLineCommand, ToggleEncloseCommand, EditorialHairpinCommand, PedalSignCommand, OpenArcCommand, HairpinAloneCommand, FingerRowCommand, AfterGraceCommand, ChordNoteOctaveCommand, DirExtenderCommand, ToggleVoiceTieCommand, ToggleArpegAcrossCommand, OrnamentAccidCycleCommand, BarlineFermataCommand, BracketCycleCommand, InlineBarlineCommand, CycleBarlinesCommand, MakeOssiaCommand, SwapOssiaCommand, RemoveOssiaCommand, ossiaAt, withOssias, syncGesturalAccidentals, writtenAccid, gesturalAccid, ShortMeasureCommand, meterCapacity, RespellCommand, CycleBarlineCommand, ChangeFingCommand, ToggleSpaceCommand, FlipPlaceCommand, BreathCycleCommand } from "../src/index.js";
 import { scoreFrom } from "./helpers.js";
 
 const fixtures = join(dirname(fileURLToPath(import.meta.url)), "../../../fixtures");
@@ -37,7 +37,7 @@ const choraleXml = readFileSync(join(fixtures, "Bach-JS_Ein_feste_Burg.mei"), "u
 const syntheticXml = readFileSync(join(fixtures, "synthetic-context-changes.mei"), "utf8");
 
 /** What the two corpus scores lack: a chord, a tuplet, rests, an mRest,
- * marks hung on notes, an ending — and the attributes a toggle removes
+ * marks hung on notes, one that names no note, a tie, an ending — and the attributes a toggle removes
  * written FIRST (a revert that re-adds one at the end is then visible). */
 const varietyXml = `<?xml version="1.0" encoding="UTF-8"?>
 <mei xmlns="http://www.music-encoding.org/ns/mei" meiversion="5.0"><music><body><mdiv><score xml:id="v-score">
@@ -62,9 +62,12 @@ const varietyXml = `<?xml version="1.0" encoding="UTF-8"?>
     <note xml:id="v-n6" pname="d" oct="5" dur="4"/>
     <note xml:id="v-n7" pname="d" oct="5" dur="2"/>
   </layer></staff>
-  <staff n="2" xml:id="v-m2s2"><layer n="1" xml:id="v-m2l2"><note xml:id="v-n8" pname="c" oct="3" dur="2"/><note xml:id="v-n9" pname="c" oct="3" dur="2"/></layer></staff>
+  <staff n="2" xml:id="v-m2s2"><layer n="1" xml:id="v-m2l2"><note tie="i" xml:id="v-n8" pname="c" oct="3" dur="2"/><note tie="t" xml:id="v-n9" pname="c" oct="3" dur="2"/></layer></staff>
   <slur xml:id="v-sl1" staff="1" startid="#v-n6" endid="#v-n7"/>
   <fing xml:id="v-fg1" staff="1" startid="#v-n6" place="above">2</fing>
+  <hairpin xml:id="v-hp1" staff="1" form="cres" startid="#v-n6" endid="#v-n7" place="below"/>
+  <fing xml:id="v-fg2" staff="1" startid="#v-n6" place="above">3</fing>
+  <dir xml:id="v-dr1" staff="1" startid="#v-n3" place="below">dolce</dir>
 </measure>
 <ending n="1" xml:id="v-e1">
 <measure right="rptend" n="3" xml:id="v-m3">
@@ -81,6 +84,8 @@ const varietyXml = `<?xml version="1.0" encoding="UTF-8"?>
     <note xml:id="v-n18" pname="g" oct="4" dur="4"/><rest xml:id="v-r2" dur="4"/><rest xml:id="v-r3" dur="4"/>
   </layer></staff>
   <staff n="2" xml:id="v-m4s2"><layer n="1" xml:id="v-m4l2"><note xml:id="v-n19" pname="c" oct="3" dur="1"/></layer></staff>
+  <fing xml:id="v-fg0" staff="1" startid="#v-gone" place="above">4</fing>
+  <trill xml:id="v-tr1" staff="1" startid="#v-n18"/>
 </measure>
 </section></score></mdiv></body></music></mei>`;
 
@@ -96,7 +101,9 @@ const DOCS = [
 function fresh(xml: string): { score: CoreScore; snapshot: () => string } {
   const { score } = scoreFrom(xml);
   ensureIds(score.scoreEl);
-  return { score, snapshot: () => serialize(score.scoreEl) };
+  // as the document is SAVED: an ossia is held beside the tree (ossia.ts), and a command that makes, swaps or
+  // drops one has to be undone to the byte there too
+  return { score, snapshot: () => withOssias(score, () => serialize(score.scoreEl)) };
 }
 const freshChorale = () => fresh(choraleXml);
 /** What the editor's session does after every execute, undo and redo:
@@ -290,15 +297,197 @@ function makeCommand(ctx: CommandContext, d: CmdDescriptor): Command | null {
     case 40: return new CycleStaffGroupCommand(1, 2);
     case 41: return new SetTempoCommand(d.param % 3 === 0 ? null : 60 + (d.param % 120));
     case 42: return new RegenerateIdsCommand();
+    case 43: {
+      // the tuplet key on ONE event: a triplet filling its time (a plain note, chord or rest), or —
+      // inside a tuplet — the unwrap or the fold; a dotted value, a measure rest, a grace throw -> no-op
+      const all = [...ctx.index.byId.values()].map((r) => r.id);
+      return new TupletCommand([all[(d.targetSeeds[0] ?? 0) % all.length]!]);
+    }
+    case 44: {
+      // the short-measure toggle on any measure: a pickup or a short close where the voices share
+      // rests at an edge, filled out again where it is short; a full or an empty measure throws -> no-op
+      const at = (d.targetSeeds[0] ?? 0) % ctx.score.measures.length;
+      const contexts = resolveContexts(ctx.score);
+      return new ShortMeasureCommand(at, (staffN) => meterCapacity(contexts[at]?.get(staffN)?.meter ?? {}) ?? frac(4, 4));
+    }
+    case 45: {
+      // respell one note — a single note, or one note of a chord; D, G and A, a tied note and a rest throw -> no-op
+      const refs = [...ctx.index.byId.values()].filter((r) => r.tag === "note" || r.tag === "chord");
+      const ref = refs[(d.targetSeeds[0] ?? 0) % refs.length];
+      if (!ref) return null;
+      if (ref.tag === "note") return new RespellCommand(ref.id);
+      const chord = findAll(ctx.score.measures[ref.measureIndex]!, "chord").find((c) => c.attrs["xml:id"] === ref.id);
+      const notes = chord ? childElements(chord).filter((n) => n.tag === "note") : [];
+      const pick = notes[d.param % Math.max(1, notes.length)]?.attrs["xml:id"];
+      return pick ? new RespellCommand(ref.id, pick) : null;
+    }
+    case 46: return new CycleBarlineCommand((d.targetSeeds[0] ?? 0) % ctx.score.measures.length); // a repeat sign there throws -> no-op
+    case 47: {
+      // one fingering of a note rewritten in place: a plain finger takes a change, a change loses it; no fingering in the score -> no-op
+      const fings = ctx.score.measures.flatMap((m) => childElements(m).filter((c) => c.tag === "fing"));
+      const fing = fings[(d.targetSeeds[0] ?? 0) % Math.max(1, fings.length)];
+      const text = fing?.children.filter((c): c is string => typeof c === "string").join("") ?? "";
+      const target = (fing?.attrs["startid"] ?? "").replace(/^#/, "");
+      if (!fing || !/^[1-5](-[1-5])?$/.test(text) || !ctx.index.byId.has(target)) return null;
+      return new ChangeFingCommand(target, text, text.includes("-") ? text[0]! : `${text}-${(d.param % 5) + 1}`);
+    }
+    case 48: {
+      // hide or show rests: one event, or a run of three as one; a note alone or a whole-measure rest throws -> no-op
+      const all = [...ctx.index.byId.values()].map((r) => r.id);
+      const at = (d.targetSeeds[0] ?? 0) % all.length;
+      return new ToggleSpaceCommand(d.param % 2 ? all.slice(at, at + 3) : [all[at]!]);
+    }
+    case 49: {
+      // flip the marks of a note to the other side of the staff; a note with none throws -> no-op
+      const all = [...ctx.index.byId.values()].map((r) => r.id);
+      return new FlipPlaceCommand(all[(d.targetSeeds[0] ?? 0) % all.length]!);
+    }
+    case 50: {
+      // breath mark -> caesura -> none after a note; a rest throws -> no-op
+      const all = [...ctx.index.byId.values()].map((r) => r.id);
+      return new BreathCycleCommand(all[(d.targetSeeds[0] ?? 0) % all.length]!);
+    }
+    case 51:
+      // the repair: marks that name no note; a sound document throws -> no-op
+      return new RemoveStrandedMarksCommand();
+    case 64: {
+      // the ossia of one staff of one measure: made where there is none; else swapped with the main text, or dropped
+      const m = (d.targetSeeds[0] ?? 0) % ctx.score.measures.length;
+      const staves = ctx.index.stavesPerMeasure.get(m) ?? [1];
+      const n = staves[(d.targetSeeds[1] ?? 0) % staves.length] ?? 1;
+      if (!ossiaAt(ctx.score, m, n)) return new MakeOssiaCommand(m, n);
+      return d.param % 3 ? new SwapOssiaCommand(m, n) : new RemoveOssiaCommand(m, n);
+    }
+    case 63: {
+      // the barline key's one cycle: the measure's own, then inside the measure before an event
+      const all = [...ctx.index.byId.values()];
+      const pick = all[(d.targetSeeds[0] ?? 0) % all.length]!;
+      return new CycleBarlinesCommand(pick.measureIndex, d.param % 4 ? pick.id : null);
+    }
+    case 62: {
+      // a barline inside a measure, before an event, on every staff: double, final, none; a measure's first event, or a staff in mid-note there, throws -> no-op
+      const all = [...ctx.index.byId.values()].map((r) => r.id);
+      return new InlineBarlineCommand(all[(d.targetSeeds[0] ?? 0) % all.length]!);
+    }
+    case 61: {
+      // the bracket beside a chord: whole, each pair of neighbours, none; anything but a chord throws -> no-op
+      const all = [...ctx.index.byId.values()].map((r) => r.id);
+      return new BracketCycleCommand(all[(d.targetSeeds[0] ?? 0) % all.length]!);
+    }
+    case 60: {
+      // a fermata over the barline, asked for on a voice's last event; any other event throws -> no-op
+      const all = [...ctx.index.byId.values()];
+      const pick = all[(d.targetSeeds[0] ?? 0) % all.length]!;
+      const events = ctx.index.eventsAt(pick.measureIndex, pick.staffN, pick.layerN);
+      return new BarlineFermataCommand(d.param % 3 ? events[events.length - 1]! : pick.id);
+    }
+    case 59: {
+      // the accidental of an event's ornament; with no trill, mordent or turn it throws -> no-op
+      const all = [...ctx.index.byId.values()].map((r) => r.id);
+      return new OrnamentAccidCycleCommand(all[(d.targetSeeds[0] ?? 0) % all.length]!);
+    }
+    case 58: {
+      // one arpeggio through two or three events of a measure; unless they are notes that start together it throws -> no-op
+      const all = [...ctx.index.byId.values()];
+      const first = all[(d.targetSeeds[0] ?? 0) % all.length]!;
+      const same = all.filter((r) => r.measureIndex === first.measureIndex && r.id !== first.id);
+      const picks = [first.id, ...[d.targetSeeds[1] ?? 0, d.targetSeeds[2] ?? 0].slice(0, 1 + (d.param % 2)).map((seed) => same[seed % Math.max(1, same.length)]?.id).filter((id): id is string => id !== undefined)];
+      return new ToggleArpegAcrossCommand(picks);
+    }
+    case 57: {
+      // a tie between two voices; anything but two notes of one pitch, one after the other, in different voices throws -> no-op
+      const all = [...ctx.index.byId.values()].map((r) => r.id);
+      return new ToggleVoiceTieCommand(all[(d.targetSeeds[0] ?? 0) % all.length]!, all[(d.targetSeeds[1] ?? 0) % all.length]!);
+    }
+    case 56: {
+      // editorial parentheses on an event's accidentals, else its dynamic; with neither it throws -> no-op
+      const all = [...ctx.index.byId.values()].map((r) => r.id);
+      return new ToggleEncloseCommand(all[(d.targetSeeds[0] ?? 0) % all.length]!);
+    }
+    case 55: {
+      // a line from note to note (a <gliss>), cycling its form; anything but two notes one after the other throws -> no-op
+      const all = [...ctx.index.byId.values()].map((r) => r.id);
+      return new CycleLineCommand(all[(d.targetSeeds[0] ?? 0) % all.length]!, all[(d.targetSeeds[1] ?? 0) % all.length]!);
+    }
+    case 54: {
+      // cross-staff: one to three events of a voice drawn on another staff of their measure — or home again;
+      // rests are passed over, the notes' own staff and a measure without the other throw -> no-op
+      const all = [...ctx.index.byId.values()];
+      const first = all[(d.targetSeeds[0] ?? 0) % all.length]!;
+      const run = ctx.index.eventsAt(first.measureIndex, first.staffN, first.layerN).slice(first.eventIndex, first.eventIndex + 1 + (d.param % 3));
+      const staves = ctx.index.stavesPerMeasure.get(first.measureIndex) ?? [];
+      return new CrossStaffCommand(run, staves[(d.targetSeeds[1] ?? 0) % Math.max(1, staves.length)] ?? 1);
+    }
+    case 53: {
+      // words on an event: a direction or a tempo word written, changed, or (empty) cleared
+      const all = [...ctx.index.byId.values()].map((r) => r.id);
+      return new SetWordsCommand(all[(d.targetSeeds[0] ?? 0) % all.length]!, ["dolce", "Lento", "", "cresc."][d.param % 4]!, d.param % 8 < 4 ? "direction" : "tempo");
+    }
+    case 52: {
+      // the dynamics grid's write: one dynamic on an event, by name
+      const all = [...ctx.index.byId.values()].map((r) => r.id);
+      return new SetDynamCommand(all[(d.targetSeeds[0] ?? 0) % all.length]!, ["pp", "p", "ff", "fp", "sfp", "fz"][d.param % 6]!);
+    }
+    case 65: {
+      // an editorial hairpin: the hairpin on two events dashed, or solid again — one that stands in the document
+      // (the variety has one; kind 21 makes more), else any two events, where it throws -> no-op
+      const standing = ctx.score.measures.flatMap((measure) => childElements(measure)).filter((c) => c.tag === "hairpin" && c.attrs["startid"] && c.attrs["endid"]);
+      const one = standing.length && d.param % 4 !== 0 ? standing[(d.targetSeeds[0] ?? 0) % standing.length]! : null;
+      if (one) return new EditorialHairpinCommand(one.attrs["startid"]!.slice(1), one.attrs["endid"]!.slice(1));
+      return new EditorialHairpinCommand(ids[0]!, candidates[(d.targetSeeds[1] ?? 1) % candidates.length]!);
+    }
+    case 66: {
+      // the pedal key on one event: Ped. → ✱Ped. → ✱ → none, whatever it carries
+      const all = [...ctx.index.byId.values()].map((r) => r.id);
+      return new PedalSignCommand(all[(d.targetSeeds[0] ?? 0) % all.length]!);
+    }
+    case 67: {
+      // an open slur or tie on one event: out → in → none; on a rest it throws -> no-op
+      const all = [...ctx.index.byId.values()].map((r) => r.id);
+      return new OpenArcCommand(all[(d.targetSeeds[0] ?? 0) % all.length]!, d.param % 2 === 0 ? "slur" : "tie");
+    }
+    case 68: {
+      // a hairpin under one event — a crescendo, a decrescendo, a swell: set, changed or taken off; a whole-measure rest throws -> no-op
+      const all = [...ctx.index.byId.values()].map((r) => r.id);
+      return new HairpinAloneCommand(all[(d.targetSeeds[0] ?? 0) % all.length]!, (["cres", "dim", "swell"] as const)[d.param % 3]!);
+    }
+    case 69: {
+      // fingers in a row ↔ stacked; a note with no fingering, one finger or a change of finger throws -> no-op
+      const all = [...ctx.index.byId.values()].map((r) => r.id);
+      return new FingerRowCommand(all[(d.targetSeeds[0] ?? 0) % all.length]!);
+    }
+    case 70: {
+      // a small note after a note: an event and the one after it in its voice; rests, the last event and
+      // a sum that is not one written value throw -> no-op
+      const all = [...ctx.index.byId.values()];
+      const first = all[(d.targetSeeds[0] ?? 0) % all.length]!;
+      const row = ctx.index.eventsAt(first.measureIndex, first.staffN, first.layerN);
+      return new AfterGraceCommand(first.id, row[first.eventIndex + 1] ?? first.id);
+    }
+    case 71: {
+      // one note of a chord by an octave; anything but a chord, and an octave the chord already has, throw -> no-op
+      const chords = [...ctx.index.byId.values()].filter((r) => r.tag === "chord");
+      const chord = chords[(d.targetSeeds[0] ?? 0) % Math.max(1, chords.length)];
+      if (!chord) return new ChordNoteOctaveCommand(ids[0]!, ids[0]!, 1);
+      const notes = findAll(ctx.score.measures[chord.measureIndex]!, "chord").find((c) => c.attrs["xml:id"] === chord.id)?.children.filter((c): c is import("../src/index.js").CoreElement => typeof c !== "string" && c.tag === "note") ?? [];
+      return new ChordNoteOctaveCommand(chord.id, notes[(d.targetSeeds[1] ?? 0) % Math.max(1, notes.length)]?.attrs["xml:id"] ?? chord.id, d.param % 2 === 0 ? 1 : -1);
+    }
+    case 72: {
+      // a direction's dashed line to a later event; with no direction on the first it throws -> no-op
+      // (kind 53 writes directions)
+      const withWords = ctx.score.measures.flatMap((measure) => childElements(measure)).filter((c) => c.tag === "dir" && c.attrs["startid"]);
+      const from = withWords.length && d.param % 4 !== 0 ? withWords[(d.targetSeeds[0] ?? 0) % withWords.length]!.attrs["startid"]!.slice(1) : ids[0]!;
+      return new DirExtenderCommand(from, candidates[(d.targetSeeds[1] ?? 1) % candidates.length]!);
+    }
     default:
       throw new Error(`kind ${d.kind} has no case: KINDS and the switch disagree`);
   }
 }
 
 /** One more than the last case above. */
-const KINDS = 43;
+const KINDS = 73;
 /** The first command class a kind builds, for a failure a person can read. */
-const KIND_NAMES = ["TransposeStep", "TransposeOctave", "ToggleAccidental", "DeleteToRests", "InsertMeasures", "DeleteMeasures", "PasteReplaceMeasures", "DuplicateMeasures", "ReplaceEntry", "AddChordNote", "ToggleTie", "ToggleArtic", "ToggleDynam", "MergeEvents", "ChangeContext", "ToggleSlur", "ChainTie", "ChordNoteAccidental", "AddStaff/RemoveStaff", "ToggleFing", "AutoBeam/Unbeam", "CycleHairpin", "ToggleRepeat", "AddVoice/RemoveVoice", "ToggleMark", "OrnamentCycle", "ToggleGrace", "TogglePedal", "ToggleVolta", "BeatRepeat", "MeasureRepeatCycle", "Tuplet", "SetHarm", "SetPitches", "SplitEvent", "ChangeDuration", "ToggleEndRepeat", "SetSyl", "CycleDynam", "RemoveControl", "CycleStaffGroup", "SetTempo", "RegenerateIds"];
+const KIND_NAMES = ["TransposeStep", "TransposeOctave", "ToggleAccidental", "DeleteToRests", "InsertMeasures", "DeleteMeasures", "PasteReplaceMeasures", "DuplicateMeasures", "ReplaceEntry", "AddChordNote", "ToggleTie", "ToggleArtic", "ToggleDynam", "MergeEvents", "ChangeContext", "ToggleSlur", "ChainTie", "ChordNoteAccidental", "AddStaff/RemoveStaff", "ToggleFing", "AutoBeam/Unbeam", "CycleHairpin", "ToggleRepeat", "AddVoice/RemoveVoice", "ToggleMark", "OrnamentCycle", "ToggleGrace", "TogglePedal", "ToggleVolta", "BeatRepeat", "MeasureRepeatCycle", "Tuplet", "SetHarm", "SetPitches", "SplitEvent", "ChangeDuration", "ToggleEndRepeat", "SetSyl", "CycleDynam", "RemoveControl", "CycleStaffGroup", "SetTempo", "RegenerateIds", "TupletOnOne", "ShortMeasure", "Respell", "CycleBarline", "ChangeFing", "ToggleSpace", "FlipPlace", "BreathCycle", "RemoveStrandedMarks", "SetDynam", "SetWords", "CrossStaff", "CycleLine", "ToggleEnclose", "ToggleVoiceTie", "ToggleArpegAcross", "OrnamentAccidCycle", "BarlineFermata", "BracketCycle", "InlineBarline", "CycleBarlines", "MakeOssia/SwapOssia/RemoveOssia", "EditorialHairpin", "PedalSign", "OpenArc", "HairpinAlone", "FingerRow", "AfterGrace", "ChordNoteOctave", "DirExtender"];
 
 const cmdArb = fc.record({
   kind: fc.integer({ min: 0, max: KINDS - 1 }),
@@ -476,5 +665,253 @@ describe("command properties (fast-check)", () => {
     }
     // One assertion, so a run shows both lists.
     expect({ "did not revert or redo to the byte": problems, "changed no document in any attempt": never }).toEqual({ "did not revert or redo to the byte": [], "changed no document in any attempt": [] });
+  });
+});
+
+// The Album campaign (2026-11-26). Everything above runs the commands BARE;
+// the editor never does — the session wraps every edit in
+// WithGesturalAccidentals, and that pass is where bug 3 lived: it read the
+// page again after each edit, so an accidental entered in one voice changed
+// the pitch of a later unmarked note in another. The user's decision that
+// day: pitch survives every edit. So the pool runs once more, wrapped, on
+// documents in step as an opened file is, and three things are held for
+// every kind: the notes the command did not touch sound what they did; the
+// edit reverts to the byte; and redone, it is the edit it was.
+//
+// "Did not touch" is found without asking the pass: the command is applied
+// bare, looked at, and taken back — a note is touched when it is new, or
+// its letter, octave or written accidental changed. One kind of note may
+// change without being touched, by the rule itself (accidentals.ts) — a
+// note held from another; a change of key signature is no exception (the
+// user, 2026-11-27):
+describe("through the pass every edit runs in (WithGesturalAccidentals)", () => {
+  const SEMITONES: Record<string, number> = { s: 1, f: -1, n: 0, x: 2, ss: 2, ff: -2, ts: 3, tf: -3 };
+  interface Seen {
+    pname: string | undefined;
+    oct: string | undefined;
+    written: string | undefined;
+    /** Semitones it sounds with: its written accidental, else its gestural one, else natural. */
+    alter: number;
+    keysig: string;
+    /** Held from another note (@tie t/m, or the end of a <tie>): it is that note, and follows it. */
+    tiedIn: boolean;
+  }
+  /** Every note with an id, as it stands. */
+  function see(score: CoreScore): Map<string, Seen> {
+    const contexts = resolveContexts(score);
+    const tieEnds = new Set<string>();
+    for (const m of score.measures) for (const t of findAll(m, "tie")) if (t.attrs["endid"]) tieEnds.add(t.attrs["endid"].replace(/^#/, ""));
+    const out = new Map<string, Seen>();
+    score.measures.forEach((measure, m) => {
+      for (const staff of childElements(measure).filter((c) => c.tag === "staff")) {
+        const keysig = contexts[m]?.get(Number(staff.attrs["n"] ?? "1"))?.keysig ?? "0";
+        for (const note of findAll(staff, "note")) {
+          const id = note.attrs["xml:id"];
+          if (id === undefined) continue;
+          const written = writtenAccid(note);
+          const accid = written ?? gesturalAccid(note);
+          const tie = note.attrs["tie"];
+          out.set(id, { pname: note.attrs["pname"], oct: note.attrs["oct"], written, alter: accid === undefined ? 0 : (SEMITONES[accid] ?? NaN), keysig, tiedIn: tie === "t" || tie === "m" || tieEnds.has(id) });
+        }
+      }
+    });
+    return out;
+  }
+  const STEPS: Record<string, number> = { c: 0, d: 2, e: 4, f: 5, g: 7, a: 9, b: 11 };
+  const midiOf = (n: Seen): number => (Number(n.oct) + 1) * 12 + (STEPS[n.pname ?? ""] ?? NaN) + n.alter;
+  function inStep(xml: string): { score: CoreScore; snapshot: () => string } {
+    const doc = fresh(xml);
+    syncGesturalAccidentals(doc.score, resolveContexts(doc.score));
+    return doc;
+  }
+  interface Hanging {
+    ids: Set<string>;
+    /** Every reference of a measure's marks, `${mark id}.${attribute}` → the id it names — in the document or not. */
+    refs: Map<string, string>;
+    /** The tie halves that have their other half, `${note id}/in|out` → the other note. */
+    halves: Map<string, string>;
+    /** Every tie half written on a note, paired or not. */
+    tied: Set<string>;
+  }
+  /** What hangs on notes, read without stranded.ts: the ties through the event
+   * index, as the tie key pairs them — an event with the next of its voice. */
+  function hanging(score: CoreScore): Hanging {
+    const ids = new Set<string>();
+    const byId = new Map<string, ReturnType<typeof findAll>[number]>();
+    const walk = (el: CoreScore["scoreEl"]): void => {
+      const id = el.attrs["xml:id"];
+      if (id !== undefined) { ids.add(id); if (!byId.has(id)) byId.set(id, el); }
+      for (const c of childElements(el)) walk(c);
+    };
+    walk(score.scoreEl);
+    const refs = new Map<string, string>();
+    for (const m of score.measures) {
+      for (const c of childElements(m)) {
+        if (c.tag === "staff" || c.attrs["xml:id"] === undefined) continue;
+        for (const a of ["startid", "endid"]) {
+          const to = c.attrs[a]?.replace(/^#/, "");
+          if (to !== undefined) refs.set(`${c.attrs["xml:id"]}.${a}`, to);
+        }
+      }
+    }
+    const halves = new Map<string, string>();
+    const tied = new Set<string>();
+    const index = buildEventIndex(score);
+    const notes = (id: string) => { const el = byId.get(id)!; return el.tag === "chord" ? childElements(el).filter((c) => c.tag === "note") : el.tag === "note" ? [el] : []; };
+    for (const [key, events] of index.layers) {
+      const [m, sN, lN] = key.split("/").map(Number) as [number, number, number];
+      events.forEach((id, i) => {
+        for (const n of notes(id)) {
+          const t = n.attrs["tie"];
+          if (t === "i" || t === "m") tied.add(`${n.attrs["xml:id"]}/out`);
+          if (t === "t" || t === "m") tied.add(`${n.attrs["xml:id"]}/in`);
+        }
+        const next = events[i + 1] ?? index.eventsAt(m + 1, sN, lN)[0];
+        if (next === undefined) return;
+        const free = notes(next).filter((n) => n.attrs["tie"] === "t" || n.attrs["tie"] === "m");
+        for (const a of notes(id)) {
+          if (a.attrs["tie"] !== "i" && a.attrs["tie"] !== "m") continue;
+          const at = free.findIndex((b) => b.attrs["pname"] === a.attrs["pname"] && b.attrs["oct"] === a.attrs["oct"]);
+          if (at < 0) continue;
+          const b = free.splice(at, 1)[0]!;
+          halves.set(`${a.attrs["xml:id"]}/out`, b.attrs["xml:id"]!);
+          halves.set(`${b.attrs["xml:id"]}/in`, a.attrs["xml:id"]!);
+        }
+      });
+    }
+    return { ids, refs, halves, tied };
+  }
+
+  /**
+   * One command as the editor runs it. Null when it is not built or is
+   * refused; else the notes that changed pitch without being touched, and
+   * how many the pass WROTE an accidental on to keep them.
+   */
+  function runWrapped(score: CoreScore, stack: CommandStack, d: CmdDescriptor): { moved: string[]; kept: number; stranded: string[]; taken: number } | null {
+    const ctx = ctxOf(score);
+    const cmd = makeCommand(ctx, d);
+    if (!cmd) return null;
+    const was = see(score);
+    const hungBefore = hanging(score);
+    try {
+      cmd.apply(ctx);
+    } catch {
+      return null;
+    }
+    const bare = see(score);
+    const hungBare = hanging(score);
+    const touched = new Set<string>();
+    for (const [id, n] of bare) {
+      const w = was.get(id);
+      if (!w || w.pname !== n.pname || w.oct !== n.oct || w.written !== n.written) touched.add(id);
+    }
+    cmd.revert(ctx);
+    stack.execute(ctxOf(score), new WithGesturalAccidentals(new WithNothingStranded(cmd))); // as the session composes them
+    settle(score);
+    // nothing that named a note before the edit names nothing after it, and no
+    // note is left tied to one the edit took (stranded.ts)
+    const hung = hanging(score);
+    const stranded: string[] = [];
+    for (const [ref, to] of hungBefore.refs) if (hungBefore.ids.has(to) && hung.refs.get(ref) === to && !hung.ids.has(to)) stranded.push(`${cmd.label}: ${ref} names ${to}, which is gone`);
+    for (const [half, partner] of hungBefore.halves) if (!hung.ids.has(partner) && hung.tied.has(half) && !hung.halves.has(half)) stranded.push(`${cmd.label}: ${half} was tied with ${partner}, which is gone`);
+    const count = (h: Hanging): number => h.refs.size + h.tied.size;
+    const taken = count(hungBare) - count(hung);
+    const moved: string[] = [];
+    let kept = 0;
+    for (const [id, n] of see(score)) {
+      const w = was.get(id);
+      // a note moved by whole octaves is changed, and held all the same: it takes its alteration with it
+      const octave = w !== undefined && cmd.octaveMoved?.has(id) === true && w.pname === n.pname && w.written === (bare.get(id)?.written);
+      // a respelled note has another letter, and the same key under it
+      if (w && cmd instanceof RespellCommand && touched.has(id) && !n.tiedIn && !Number.isNaN(w.alter) && midiOf(n) !== midiOf(w)) moved.push(`${cmd.label}: ${id} was key ${midiOf(w)} (${w.pname}${w.oct}), now ${midiOf(n)} (${n.pname}${n.oct})`);
+      if (!w || (touched.has(id) && !octave)) continue; // made or changed by the command: it reads the page
+      if (n.tiedIn) continue; // held from another note: it follows that note
+      if (Number.isNaN(w.alter)) continue; // an accidental not counted in semitones
+      if (n.alter !== w.alter) moved.push(`${cmd.label}: ${id} (${w.pname}${w.oct}) sounded ${w.alter}, now ${n.alter}`);
+      else if (n.written !== w.written) kept++;
+    }
+    return { moved, kept, stranded, taken };
+  }
+
+  it("random sequences: no untouched note changes pitch, and the whole unwinds and redoes to the byte", () => {
+    fc.assert(
+      fc.property(docArb, fc.array(cmdArb, { minLength: 1, maxLength: 8 }), (doc, descriptors) => {
+        const { score, snapshot } = inStep(xmlOf(doc));
+        const states = [snapshot()];
+        const stack = new CommandStack();
+        for (const d of descriptors) {
+          const ran = runWrapped(score, stack, d);
+          if (!ran) continue;
+          if (ran.moved.length) throw new Error(ran.moved.slice(0, 4).join("; "));
+          if (ran.stranded.length) throw new Error(ran.stranded.slice(0, 4).join("; "));
+          states.push(snapshot());
+        }
+        for (let i = states.length - 2; i >= 0; i--) {
+          stack.undo(ctxOf(score));
+          settle(score);
+          expectSame(snapshot(), states[i]!, `undo to state ${i}`);
+        }
+        for (let i = 1; i < states.length; i++) {
+          stack.redo(ctxOf(score));
+          settle(score);
+          expectSame(snapshot(), states[i]!, `redo to state ${i}`);
+        }
+      }),
+      { numRuns: RUNS },
+    );
+  });
+
+  // Deterministic, as above: every kind, in every document, until it changes
+  // something — and one count more, so the property is not about nothing:
+  // the pass must have WRITTEN an accidental to keep a pitch, somewhere.
+  it("every command kind, wrapped: untouched notes keep their pitch, and the edit reverts and redoes to the byte", () => {
+    let seed = 20261126;
+    const rnd = (): number => (seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff);
+    const never: string[] = [];
+    const problems: string[] = [];
+    let kept = 0;
+    let taken = 0;
+    for (let kind = 0; kind < KINDS; kind++) {
+      let applied = false;
+      for (const doc of DOCS) {
+        const { score, snapshot } = inStep(doc.xml);
+        const original = snapshot();
+        const stack = new CommandStack();
+        for (let attempt = 0; attempt < 80; attempt++) {
+          const ran = runWrapped(score, stack, { kind, targetSeeds: [rnd(), rnd(), rnd(), rnd()], param: rnd() });
+          if (!ran) {
+            const diff = firstDifference(snapshot(), original);
+            if (diff) { problems.push(`${KIND_NAMES[kind]} on the ${doc.name}: not built or refused, and left a change behind — ${diff}`); break; }
+            continue;
+          }
+          const say = (what: string, expected: string): boolean => {
+            const diff = firstDifference(snapshot(), expected);
+            if (diff) problems.push(`${KIND_NAMES[kind]} on the ${doc.name}: ${what} — ${diff}`);
+            return diff === null;
+          };
+          problems.push(...ran.moved.slice(0, 3).map((m) => `${KIND_NAMES[kind]} on the ${doc.name}: ${m}`));
+          problems.push(...ran.stranded.slice(0, 3).map((m) => `${KIND_NAMES[kind]} on the ${doc.name}: ${m}`));
+          kept += ran.kept;
+          taken += ran.taken;
+          const after = snapshot();
+          stack.undo(ctxOf(score));
+          settle(score);
+          if (!say("revert", original)) break;
+          if (after === original) continue; // applied, and changed nothing: keep looking
+          applied = true;
+          stack.redo(ctxOf(score));
+          settle(score);
+          if (!say("redo", after)) break;
+          stack.undo(ctxOf(score));
+          settle(score);
+          say("revert after redo", original);
+          break;
+        }
+      }
+      if (!applied) never.push(KIND_NAMES[kind]!);
+    }
+    expect({ "changed a pitch it did not touch, or did not revert or redo to the byte": problems, "changed no document in any attempt": never }).toEqual({ "changed a pitch it did not touch, or did not revert or redo to the byte": [], "changed no document in any attempt": [] });
+    expect(kept, "accidentals written to keep a pitch, over the whole run").toBeGreaterThan(0);
+    expect(taken, "marks and tie halves taken with the note they hung on, over the whole run").toBeGreaterThan(0);
   });
 });

@@ -5,6 +5,22 @@
         ";"
       ]
     },
+    "afterNote": {
+      "keys": [
+        "M"
+      ]
+    },
+    "barline": {
+      "keys": [
+        "l"
+      ],
+      "alt": true
+    },
+    "barlineFermata": {
+      "keys": [
+        "H"
+      ]
+    },
     "battuta.lyrics.open": {
       "keys": [
         "l"
@@ -22,6 +38,21 @@
         "b"
       ],
       "alt": true
+    },
+    "bracket": {
+      "keys": [
+        "z"
+      ]
+    },
+    "breath": {
+      "keys": [
+        "y"
+      ]
+    },
+    "chordNoteOctave": {
+      "keys": [
+        "J"
+      ]
     },
     "coda": {
       "keys": [
@@ -56,6 +87,17 @@
         "p"
       ]
     },
+    "dynamicsGrid": {
+      "keys": [
+        "p"
+      ],
+      "alt": true
+    },
+    "extender": {
+      "keys": [
+        "q"
+      ]
+    },
     "fermata": {
       "keys": [
         "h"
@@ -73,10 +115,25 @@
       ],
       "locked": true
     },
+    "fingerRow": {
+      "keys": [
+        "K"
+      ]
+    },
     "flat": {
       "keys": [
         "v",
         "f"
+      ]
+    },
+    "flipPlace": {
+      "keys": [
+        "k"
+      ]
+    },
+    "hideRest": {
+      "keys": [
+        "u"
       ]
     },
     "inputMode": {
@@ -87,6 +144,11 @@
     "intensity": {
       "keys": [
         "I"
+      ]
+    },
+    "line": {
+      "keys": [
+        "L"
       ]
     },
     "marcato": {
@@ -117,9 +179,31 @@
       ],
       "locked": true
     },
+    "openSlur": {
+      "keys": [
+        "s"
+      ],
+      "alt": true
+    },
+    "openTie": {
+      "keys": [
+        "t"
+      ],
+      "alt": true
+    },
     "ornament": {
       "keys": [
         "w"
+      ]
+    },
+    "ornamentAccid": {
+      "keys": [
+        "W"
+      ]
+    },
+    "parentheses": {
+      "keys": [
+        ")"
       ]
     },
     "pedal": {
@@ -139,6 +223,11 @@
       ],
       "alt": true
     },
+    "respell": {
+      "keys": [
+        "j"
+      ]
+    },
     "rest": {
       "keys": [
         "r"
@@ -154,6 +243,12 @@
       "keys": [
         "s"
       ]
+    },
+    "shortMeasure": {
+      "keys": [
+        "c"
+      ],
+      "alt": true
     },
     "simile": {
       "keys": [
@@ -225,6 +320,22 @@
         ";"
       ]
     },
+    "afterNote": {
+      "keys": [
+        "M"
+      ]
+    },
+    "barline": {
+      "keys": [
+        "l"
+      ],
+      "alt": true
+    },
+    "barlineFermata": {
+      "keys": [
+        "H"
+      ]
+    },
     "battuta.lyrics.open": {
       "keys": [
         "l"
@@ -242,6 +353,21 @@
         "b"
       ],
       "alt": true
+    },
+    "bracket": {
+      "keys": [
+        "z"
+      ]
+    },
+    "breath": {
+      "keys": [
+        "y"
+      ]
+    },
+    "chordNoteOctave": {
+      "keys": [
+        "J"
+      ]
     },
     "coda": {
       "keys": [
@@ -277,6 +403,17 @@
         "p"
       ]
     },
+    "dynamicsGrid": {
+      "keys": [
+        "p"
+      ],
+      "alt": true
+    },
+    "extender": {
+      "keys": [
+        "q"
+      ]
+    },
     "fermata": {
       "keys": [
         "h"
@@ -294,10 +431,25 @@
       ],
       "locked": true
     },
+    "fingerRow": {
+      "keys": [
+        "K"
+      ]
+    },
     "flat": {
       "keys": [
         "v",
         "f"
+      ]
+    },
+    "flipPlace": {
+      "keys": [
+        "k"
+      ]
+    },
+    "hideRest": {
+      "keys": [
+        "u"
       ]
     },
     "inputMode": {
@@ -308,6 +460,11 @@
     "intensity": {
       "keys": [
         "I"
+      ]
+    },
+    "line": {
+      "keys": [
+        "L"
       ]
     },
     "marcato": {
@@ -337,9 +494,31 @@
       ],
       "locked": true
     },
+    "openSlur": {
+      "keys": [
+        "s"
+      ],
+      "alt": true
+    },
+    "openTie": {
+      "keys": [
+        "t"
+      ],
+      "alt": true
+    },
     "ornament": {
       "keys": [
         "w"
+      ]
+    },
+    "ornamentAccid": {
+      "keys": [
+        "W"
+      ]
+    },
+    "parentheses": {
+      "keys": [
+        ")"
       ]
     },
     "pedal": {
@@ -359,6 +538,11 @@
       ],
       "alt": true
     },
+    "respell": {
+      "keys": [
+        "j"
+      ]
+    },
     "rest": {
       "keys": [
         "r"
@@ -374,6 +558,12 @@
       "keys": [
         "s"
       ]
+    },
+    "shortMeasure": {
+      "keys": [
+        "c"
+      ],
+      "alt": true
     },
     "simile": {
       "keys": [

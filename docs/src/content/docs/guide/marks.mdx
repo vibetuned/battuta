@@ -29,6 +29,10 @@ match; battuta refuses rather than write a tie between different notes.
 With a run selected, <kbd>t</kbd> ties **every consecutive pair** in it, which is
 how you notate a note held over several measures. The same selection unties it.
 
+A held note prints no accidental of its own: tying takes the sign off the second
+note when it only repeats the first one's (an F♯ entered after a barline and then
+tied back to the F♯ before it). Untie, and the sign is written again.
+
 Chords tie the same way, **pitch by pitch**: each note of the chord is tied to
 the note of the same pitch in its neighbour — another chord or a single note —
 and the notes with no partner are left alone, so a chord moving to the next one
@@ -41,6 +45,40 @@ Tie chains are handled as chains, not as isolated pairs: the shared note in the
 middle gets the right MEI value, and untying any link splits the chain into valid
 remainders instead of orphaning half a tie. Playback and rendering follow
 automatically — a chain sounds as one attack for its whole length.
+
+### A tie between two voices
+
+When a note of one voice is held into the same pitch in *another* voice — the last
+eighth of the tenor into the bass's long note — there is no neighbour for
+<kbd>t</kbd> to find. Click the first note, <kbd>shift</kbd>-click the other (it
+may be in the next measure), and press <kbd>t</kbd>: the tie runs from the one
+that starts first to the note of that pitch in the other voice. The same again
+takes it away. A chord's end is its note of the shared pitch.
+
+### A tie or a slur open at one end
+
+<KeymapTable ids={["openTie", "openSlur"]} />
+
+Where a repeat or an ending cuts a tie or a slur in two, the print draws the
+halves: an arc that **leaves** the last note of a first ending for the barline,
+and an arc that **arrives** at the first note of a second ending from the
+barline. Put the caret on the note and press <kbd>alt</kbd> + <kbd>t</kbd> for
+the tie, <kbd>alt</kbd> + <kbd>s</kbd> for the slur. The first press writes the
+arc out to the measure's barline, the second turns it into the arc that comes in
+from the barline, the third takes it away. A note can have an open tie and an
+open slur at once; a chord's open tie is drawn on each of its notes.
+
+An open arc stays inside its measure: out from the note you are on to that
+measure's barline, or in from the barline to it. A slur that leaves from the
+middle of the measure runs over the notes after it.
+
+<Aside type="note" title="An open tie does not join two notes">
+The arc is what the print shows, and nothing more: the file does not say which
+note it comes from. So the note after an open tie is played again, and it is
+written like any other note — an accidental it needs is printed. A tie that
+names both notes, from before the first ending into the second, would be drawn
+as one long arc across the whole first ending.
+</Aside>
 
 ## Slurs
 
@@ -72,16 +110,83 @@ others it toggles, and a note can carry several: a tenuto beside a staccato is
 a portato. Playback holds a tenuto note for its full value; beside a staccato
 the staccato wins, so a portato plays short.
 
+With a **run selected**, an articulation key marks the whole run as one: every
+note and chord of it gets the mark — the ones that already had it keep it — and
+when all of them have it, the same key takes it off them all.
+
 <kbd>h</kbd> puts a fermata over the target.
+
+**A fermata over the barline.** <kbd>shift</kbd> + <kbd>H</kbd> on a measure's
+*last* note or rest puts a fermata over the barline that follows it — on no
+note, at the end of the measure. The same again takes it away.
+
+### The other side of the staff
+
+<KeymapTable ids={["flipPlace"]} />
+
+<kbd>k</kbd> moves the marks of the target that take a side to the other side of
+the staff: its **fingerings**, all of them together; when it has none, its
+**fermata** — below the staff it is drawn inverted; when it has neither, the
+**dynamic** or the hairpin that starts on it.
+
+### Breath marks
+
+<KeymapTable ids={["breath"]} />
+
+<kbd>y</kbd> puts a **breath mark** (the comma) after the target note or chord;
+again, it becomes a **caesura**; a third press takes it away.
 
 <Figure name="fermata" caption="A fermata on the final note." />
 
 ## Ornaments
 
 <kbd>w</kbd> cycles through the ornaments: on a chord it starts with the
-**arpeggio**, then **tremolo**, **trill**, **mordent**, **turn**, then off.
+**arpeggio**, then **tremolo**, **trill**, **mordent**, **turn**, a **delayed
+turn** (played, and drawn, after the note), then off.
+
+<kbd>shift</kbd> + <kbd>W</kbd> gives the note's trill, mordent or turn its
+**accidental**: ♯, then ♭, then ♮ above — and for a mordent or a turn, which have
+a lower neighbour too, the same three below — then none.
 
 <Figure name="ornaments" caption="Arpeggiated chord, tremolo, trill, mordent." />
+
+**One arpeggio through two voices or both hands.** When a chord is split between
+two voices, or the sign runs through both staves: click one of the two chords
+(or notes), <kbd>shift</kbd>-click the other, and press <kbd>w</kbd>. One
+arpeggio is written through both; the same again takes it away. The two have to
+start at the same moment.
+
+### A bracket beside a chord
+
+<kbd>z</kbd> on a chord puts a square bracket beside it — the sign for notes one
+hand takes. Press it again and the bracket joins the chord's two lowest notes
+(one thumb on two keys), then each next pair upward, then it is removed. A chord
+of two notes has the one bracket.
+
+### Editorial parentheses
+
+<kbd>)</kbd> puts the target's written accidental in parentheses — every
+accidental of a chord — or, when it has none, its dynamic: *(f)*. The same key
+again takes them off.
+
+**An editorial hairpin is drawn dashed.** The engraver battuta draws with has no
+parentheses for a hairpin, so the editor's hairpin takes the other sign print
+uses for it: select the hairpin from its first note to its last — the selection
+that made it — and press <kbd>)</kbd>. It is drawn dashed, in every measure it
+runs through; the same again draws it solid. The hairpin key keeps the dash when
+it turns a crescendo into a diminuendo. In the file it is the hairpin's
+`lform="dashed"`. Where the print has "( < )", this is how to enter it.
+
+A fingering cannot be marked as the editor's yet.
+
+### A line from note to note
+
+For a voice-leading line or a glide: click the note it starts from,
+<kbd>shift</kbd>-click the note it goes to — any voice, either staff, the next
+measure — and press <kbd>shift</kbd> + <kbd>L</kbd>. A straight line is drawn
+from the note that comes first to the other. The key again makes it **dotted**,
+then **wavy**, then removes it. Two notes that start together cannot be joined:
+neither comes first.
 
 ## Dynamics
 
@@ -101,39 +206,162 @@ Plain <kbd>i</kbd> is note input, which you reach for far more often. Attack
 intensity is the shifted neighbour.
 </Aside>
 
+### Every dynamic: the grid
+
+<kbd>alt</kbd> + <kbd>p</kbd> opens a small grid under the target note, in either
+mode, with every dynamic battuta writes:
+
+| | | | | | | |
+| --- | --- | --- | --- | --- | --- | --- |
+| *pp* | *p* | *mp* | *mf* | *f* | *ff* | *fff* |
+| *fp* | *sfp* | *sf* | *sfz* | *fz* | *rinf* | *rfz* |
+| `<` | `>` | `<>` | | | | |
+
+The last row is not a dynamic but a [hairpin under that one note](#a-hairpin-under-one-note).
+
+The arrows move the lit cell and <kbd>Enter</kbd> writes it; or type the
+dynamic's own letters — <kbd>f</kbd> <kbd>f</kbd> for *ff*, <kbd>s</kbd> <kbd>f</kbd>
+<kbd>p</kbd> for *sfp* — and press <kbd>Enter</kbd>; or click a cell. The note's
+one dynamic becomes the one you picked. The cell the note already has is framed:
+pick it to take the dynamic off. <kbd>Esc</kbd>, or a click on the score, closes
+the grid and writes nothing. The two cycle keys go on working beside it. A note carries **one** dynamic, the
+last one written: whichever way it comes — a key, the grid, the pen — it
+replaces the one the note had.
+
+In note input, <kbd>alt</kbd> + <kbd>f</kbd> still writes an *f* directly on the
+note just entered.
+
 ### Hairpins
 
 <kbd>p</kbd> **with a run selected** cycles a hairpin over it: none → crescendo →
 diminuendo → none. Runs that cross measures are fine, and so are endpoint pairs
-across staves.
+across staves. For a hairpin the editor added — the print's "( < )" — see
+[Editorial parentheses](#editorial-parentheses).
 
 <Figure name="hairpin" caption="A crescendo over four notes, then a diminuendo." />
 
+### A hairpin under one note
+
+A hairpin printed under a single long note — or a swell, **< >**, on one note —
+has no second note to end on, so <kbd>p</kbd> cannot write it. It is in the
+grid: <kbd>alt</kbd> + <kbd>p</kbd> on the note, then the last row — `<` a
+crescendo, `>` a diminuendo, `<>` a swell — by the arrows, by a click, or typed
+as it looks (<kbd>&lt;</kbd>, <kbd>&gt;</kbd>, or <kbd>&lt;</kbd> then
+<kbd>&gt;</kbd>) and <kbd>Enter</kbd>. The hairpin runs from the note to where the
+note ends; a swell turns at the note's middle. The cell the note already has is
+framed: pick it to take the hairpin off, pick another to change it. A note can
+have a dynamic and a hairpin of its own at once. <kbd>k</kbd> turns it over to
+the other side of the staff, a swell whole.
+
+The hairpin ends where the note ended **when it was written**. Make the note
+longer or shorter afterwards and the hairpin keeps its end: take it off and
+write it again from the grid.
+
 ## Pedal
 
+<KeymapTable ids={["pedal"]} />
+
 <kbd>shift</kbd> + <kbd>p</kbd> over a selection puts the pedal down at the first
-note and up at the last.
+note and up at the last. The same selection again takes it away.
 
 <Figure name="pedal" caption="Pedal down at the first note, released at the last." />
+
+A pedal sign is drawn **under the lower staff** of a braced pair — a piano's left
+hand — whichever hand's note you put it on: write it on the note where it sits
+in time.
+
+**On one note** the same key writes the sign on that note alone, and cycles:
+
+| Press | The note has | For |
+| --- | --- | --- |
+| 1 | **Ped.** | a pedal with no printed release — and the print's "Ped. Ped.", one on each note |
+| 2 | **✱Ped.** | the pedal change on one chord: release and new pedal as one sign, side by side |
+| 3 | **✱** | a release alone |
+| 4 | nothing | |
+
+Two selections that meet on a note leave a release and a Ped. there, one above
+the other; one press on that note makes them the change. A **Ped.** that stands
+alone gets its release when you select from it to a later note and press the
+key: the key writes what is missing. With a change at one of its ends, a pedal
+taken away leaves the half that belongs to its neighbour.
 
 ## Fingering
 
 <KeymapTable ids={["fingering", "fingerChange"]} />
 
 <kbd>alt</kbd> + <kbd>1</kbd>…<kbd>5</kbd> sets the fingering on the target note
-or chord. The same number again removes it, a different one replaces it.
+or chord. The same number again removes it, a different one replaces it. A new
+fingering goes where a print puts it: **above** the staff — and **below** it for
+the bottom staff of a braced pair (a keyboard's left hand) and for a lower voice.
+<kbd>k</kbd> flips it to the other side when the print has it there.
 <kbd>alt</kbd> + <kbd>shift</kbd> + <kbd>1</kbd>…<kbd>5</kbd> **stacks** an extra
 finger, for chords and substitutions.
 
 <kbd>alt</kbd> + <kbd>6</kbd>…<kbd>0</kbd> writes a **change of finger** on the
 existing fingering, where 6–0 stand for the new fingers 1–5: <kbd>alt</kbd> +
 <kbd>2</kbd> then <kbd>alt</kbd> + <kbd>6</kbd> gives `2-1`. The same key removes
-the substitution; a different one replaces it.
+the substitution; a different one replaces it. On a note with several fingers the
+change goes on the **last** one of the stack — enter that finger last.
 
 <Figure name="fingering" caption="Fingerings 1, 2, 3 and the substitution 3-1." />
 
+### Fingers in a row
+
+<KeymapTable ids={["fingerRow"]} />
+
+Over an ornament the print often gives one finger for each of its notes, side by
+side: **131** over a mordent, **232** over a trill. Enter the first finger, stack
+the second on it (<kbd>alt</kbd> + <kbd>shift</kbd> + digit), and press
+<kbd>shift</kbd> + <kbd>k</kbd>: the stack becomes a row. From then on
+<kbd>alt</kbd> + <kbd>shift</kbd> + digit writes at the row's **end**, and may
+repeat a finger — so 131 is <kbd>alt</kbd>+<kbd>1</kbd>,
+<kbd>alt</kbd>+<kbd>shift</kbd>+<kbd>3</kbd>, <kbd>shift</kbd>+<kbd>k</kbd>,
+<kbd>alt</kbd>+<kbd>shift</kbd>+<kbd>1</kbd>. <kbd>shift</kbd> + <kbd>k</kbd>
+again stacks the fingers one above the other; <kbd>alt</kbd> + digit replaces a
+row with a single finger, like any fingering; <kbd>k</kbd> flips it.
+
 These bindings are matched by physical key, so the digit row behaves the same on
 every keyboard layout.
+
+## Words: directions and tempo
+
+Two lanes write the words of a score. Pick one in the status bar's lane box —
+the same box that opens the [harmony lanes](../harmony/) — and a text box opens
+at the caret:
+
+- **directions (below)** — *dolce*, *cresc.*, *sempre legato*: written below the
+  staff of the caret's note.
+- **tempo words (above)** — *Lento*, *Nicht schnell*: written above it.
+
+Type the words — a space is part of the text — and press <kbd>Enter</kbd>: they
+are written on the caret's event and the caret moves to the next one.
+<kbd>Esc</kbd> writes them and leaves the lane; the arrows write and step. The
+box opens on the words the event already has: leave it as it is and nothing
+changes, change it and the words change, empty it and they are taken off. Words
+can stand on a rest.
+
+<kbd>k</kbd> moves a note's direction, or its tempo word, to the other side of
+the staff. Words belong to their place in time: delete or retype the note under
+them and [they stay](../note-entry/#deleting).
+
+A tempo word is text only. The tempo the score *plays* at is the number in the
+header's tempo box, which also takes the print's
+[note value](../playback/#the-scores-tempo) — a half note = 66.
+
+### A dashed line after a direction
+
+<KeymapTable ids={["extender"]} />
+
+For *cresc. - - -*: write the words first, then select from their note to the note
+where the line ends — it may be measures away — and press <kbd>q</kbd>. The same
+selection and <kbd>q</kbd> again takes the line off and leaves the words; another
+end moves it. Change the words in the lane and they keep their line; empty them
+and the line goes with them. If the note the line ends on is taken away, the line
+goes and the words stay.
+
+A very short line has no room for a dash after its words, and none is drawn. A
+**tempo word** has no dashed line — the engraver draws none for one: write those
+words as a direction if they need it.
 
 ## All mark bindings
 

@@ -350,6 +350,1129 @@ moves with the release.
   shell will not reopen, seen to fail first. The whole `test.yml`
   sequence and `cargo test` pass.
 
+The Album ([PLANNING.md](PLANNING.md), Phase 14 — a proposal): on
+2026-11-26 the user had all 43 pieces of Schumann's *Album für die Jugend*
+typed into battuta through its own UI and reported what it could not
+write. Its fixes ride with this release (the user, the same day). The
+entries below change what the editor DOES to a score — on every MIDI
+key, on every edit, on the dot, the tuplet and the merge keys, with a new
+key for a short measure — and all came after the tablet pass. `@battuta/api`
+is 1.3.13 for the words lanes (one message and one query, approved with
+their text before they were written — below); a new plugin,
+`@battuta/plugin-words`, is 1.0.0; no other version has moved.
+
+- **The pitch played is the pitch saved (2026-11-26).** A MIDI key is
+  spelled from the accidentals standing BEFORE the event it lands on; the
+  event was looked for among the staff's notes, so a rest — where entry
+  nearly always lands — was never found, and every written accidental of
+  the measure then counted, later ones included. A D♯ played on beat 1 was
+  saved as a plain D when another voice had a D♯ on beat 3 (the report: 11
+  notes in 6 pieces), and an F on beat 3 got a ♮ for an F♯ that only came
+  on the last eighth. The event is now found whatever it is — a rest, a
+  measure rest, a space, alone or inside a beam or a tuplet — and "before"
+  is the order the pass that writes `@accid.ges` reads the staff in. Two
+  more, found by the tests written for it: a grace note's accidental was
+  not before the note it leans on; and a second key held ADDS a note to the
+  chord, after its others, so the chord's own accidentals are before it —
+  in A major, a C♯ added to a held C♮ was saved as a second C♮. An event
+  that cannot be found is not guessed at: the accidental is written.
+  Gates, seen to fail first: six cases in `accidentals.test.ts`;
+  `midi-spelling.test.ts` through the session — the report's two measures
+  (no. 40 m57, no. 41 m15), and every key of two octaves pressed on every
+  event of five measures, each saved note read back. `verify-phase4.mjs`
+  presses MIDI keys on a page through the test hook, three held at once
+  included, and passes; none of its chords has an accidental in it, so
+  what the argument `App.tsx` passes for a held key DOES is held by the
+  session test alone. (An earlier version of this entry said no browser
+  check pressed a MIDI key: wrong.) Notes typed by letter read the page,
+  as before.
+- **An edit keeps the pitch of the notes it does not touch (2026-11-26;
+  the user's decision: "pitch survive for every edit").** After every edit
+  the page was read again, so an accidental entered in one voice changed
+  the later unmarked note of another: the report's bug 3, five notes in
+  four pieces. A note the edit left alone — the same id, letter, octave
+  and written accidental — that would now read differently is WRITTEN the
+  accidental that keeps it sounding what it did, a ♮ or the one the key or
+  an earlier note had given it, in the same undo step; one sign serves the
+  notes after it. This holds for every edit, the accidental keys included:
+  a ♮ on the first B under one flat leaves the second B flat, with its
+  flat written (the standing test said the opposite and is reversed, with
+  the decision in it). Two things still read the page: a note the edit
+  made or changed, and a note tied from another, which is that note held.
+  A change of KEY SIGNATURE keeps the pitch like any other edit: built
+  first with today's behaviour kept for it (the notes took the new key —
+  the question had named the accidental keys only), then asked with one
+  case — a piece in C has an F, the signature becomes one sharp — and
+  answered on 2026-11-27: "stay F with a ♮ printed". Its test is reversed
+  with the answer in it, and the wrapped property exempts no key change.
+  Opening a file is a plain reading, as before. Gates, seen to fail first: the reversed test and six
+  more in `accidentals.test.ts` (four beside them hold what stays as it
+  was); `pitch-survives.test.ts` through the
+  session, the report's five measures (no. 30 m22, no. 13 m27, no. 34 m22,
+  no. 35 m28 and m31), each wrong by the alteration the campaign's log
+  recorded; and the property pool run WRAPPED for the first time — it ran
+  the commands bare, the editor never does: for every one of the 43 kinds,
+  no untouched note changes pitch, and the edit reverts and redoes to the
+  byte. The pass costs a second walk of the score per edit: in the test
+  runner, a median 3.6 ms from 2.3 on the quartet (4,181 notes) and 6.3
+  from 3.7 on the Brandenburg (9,140). Corrected the next day: notes are
+  told apart by id, and a file can be open with an id on two notes — an
+  unrelated edit then held one to what its namesake sounded and wrote an
+  accidental on it. An id seen twice names neither note; both read the
+  page. A test, seen to fail without the correction.
+- **An octave move takes the alteration with it (2026-11-26; the user:
+  "yes is ok to keep the alteration").** Found while testing the entry
+  above, and older than it: an F that sounded F♯ because of a ♯ earlier in
+  its measure, moved up an octave, landed as F♮ — the sign it read stands
+  in the old octave. A note moved by whole octaves is now held like a note
+  the edit left alone: where the page reads it differently in its new
+  octave, its accidental is written (`Command.octaveMoved`, inside core).
+  A step move is as it was: it drops a written accidental and the key
+  decides. Gates: three cases in `accidentals.test.ts` — the one that
+  shows the fault seen to fail first, the other two holding what already
+  was; and the wrapped property holds the alteration of every note a
+  command moves by octaves.
+- **A voice writes no barline (2026-11-26; the user's decision).** A voice
+  added from a measure on wrote a double barline before it — "the
+  engraver's convention", by the code and the guide — and removing the
+  voice left it: 456 times in 35 pieces of the campaign, none in the
+  print. `AddVoiceCommand` writes none. A score that has one from an
+  earlier version keeps it: nothing says where a barline came from. The
+  standing test is reversed, with the decision in it; `verify-phase5.mjs`
+  checks the same in a browser; the guide's *Score structure* page.
+- **A tie takes the accidental off the note it holds (2026-11-26; the
+  user's decision).** A note entered after a barline gets the sign it
+  needs there; tied afterwards to the same note of the measure before, it
+  kept it — 24 times in 12 pieces — and an engraver prints none on a held
+  note. The tie key (one tie, or a run) now takes a written accidental off
+  the held note when it only repeats what the first note sounds; a sign
+  that says anything else stays; an `<accid>` child loses its `@accid` and
+  stays. The tie taken away again, the note is its own once more and the
+  entry above writes its sign back. Gates: five cases in `entry.test.ts`
+  — four seen to fail first, the fifth (a sign that says something else
+  stays) holding what already was — and one through the pass in
+  `accidentals.test.ts`, seen to fail first.
+- **The dot key: none, one, two (2026-11-26).** It toggled; the guide said
+  a second press adds a second dot, and the campaign wrote no. 17's twelve
+  double-dotted notes as ties. A second press now adds the second dot and
+  a third takes both off. The second dot is added only when its time
+  comes out of RESTS that follow, as it does during entry: built first
+  like the first dot — taking its time from whatever follows — a press
+  meant to un-dot a note beside another note went to two dots and ate a
+  sixteenth of that note (found here on 2026-11-27, before anyone met
+  it). Where a note or the barline follows, or the dot would cross a
+  tuplet, the second press takes the dot off, as the key always did.
+  The input's indicator shows both dots. The PEN's dot is as it was — the
+  same mark again takes it away — its mapping being its own. Gates:
+  `album.test.ts` through the session — the second dot's two cases seen
+  to fail first; the note-beside-it fault seen in a throwaway run, its
+  three cases written with the fix; `verify-phase4.mjs` in a browser,
+  whose old check (the second press un-dots) failed and is brought to the
+  rule.
+- **A triplet where it stands (2026-11-27; the report's bug 5).** A
+  tuplet was made only FROM three or six events typed at full value —
+  which do not fit a measure's last beat: 23 triplets in four pieces were
+  saved as rests. The design, written into PLANNING.md before the code:
+  the tuplet key (shift+T, the same key) on ONE event — selected, or the
+  caret's — makes it a triplet filling exactly its own time, itself at
+  half its value as the first member, keeping its id and everything on
+  it, with two rests of that value after it; in input mode the input's
+  length becomes the members'. Probed first: inside a tuplet the editor
+  already does the rest — a note on each member, a quarter entered on an
+  eighth takes the next one (the campaign's quarter-and-eighth triplets,
+  written as tied eighths), a merge, the duration keys, the dot. And the
+  reverse: a tuplet that holds only rests folds into rests of the time it
+  fills, needing nothing after it — a triplet at the end of a measure
+  could not be taken away at all. Refused with the reason: a dotted
+  value, a measure rest, a grace note. Ratios other than 3:2 and 6:4 are
+  not built: the campaign met none. Gates: seven cases in
+  `entry.test.ts`, six seen to fail first, and the kind added to the
+  property pool, bare and wrapped (44 kinds), whose two counting tests
+  failed until it applied; written with the code and passing at once:
+  `album.test.ts` through the session — no. 42 m11's triplet on beat 4,
+  no. 33's quarter and eighth, the fold — and a section of
+  `verify-phase5.mjs` in a browser: the key at the caret on a last beat,
+  the input's length, three keys filling it, Verovio drawing it. With a
+  dragged block the key takes the block's run, as its rule always said;
+  not tried in a page. The
+  key's label in the shortcut editor says both uses; the pinned keymap
+  (keys and modifiers) is unchanged. The guide's *Rhythm* page.
+- **A grace note takes no time (2026-11-27; the report's bug 6, and what
+  probing it found).** The report: a grace before a chord or a grace
+  chord, refused (20 times); a grace as long as its main note, entered
+  shorter or refused (13); groups (8). Probed, the editor treated a grace
+  as if it took the time it is written with: the duration keys and the
+  dot lengthened it out of its MAIN note, which was destroyed; a letter
+  typed on it replaced it by a real note and destroyed the main note;
+  Delete left a rest that took time and a measure too long; a second key
+  held made a chord that took time; and `m` on a note before a grace gave
+  that note's time to the grace, leaving the measure short. The design,
+  written into PLANNING.md before the code, is the one rule in every
+  place a grace is touched. The duration keys and the dot change how it
+  is drawn and nothing else (an eighth acciaccatura before an eighth). A
+  note entered on it gives it that pitch, and it stays the grace it is; a
+  rest is refused; a note added to it makes a grace chord — the chord
+  carries `@grace`. Delete takes it away and leaves nothing. `m` takes a
+  chord on either side — pairs it refused — and the note leaned on is the
+  next one that is not itself a grace, so a note before a grace joins its
+  group, a pair at a time. `m` keeps every meaning it had: two notes of
+  one pitch merge, two chords of the same pitches merge; a pair whose
+  first IS a grace is cycled whatever the pitches, so a grace moved with
+  the step keys onto its main note's pitch stays one. No new key, nothing
+  in the API. Not built: small notes after a note at the END of a measure
+  (a trill's close before the barline — six in no. 33). Then the rule
+  was made a gate: every command that takes an event, aimed at a grace,
+  at the note before it and at its main note, in three measures — the
+  measure keeps its length, or the command refuses and leaves nothing.
+  It found a sixth place: a merge of a grace with its main note of the
+  same pitch came out as ONE grace, the measure a note short; a merge
+  with a grace on either side is refused. Gates: twelve cases in
+  `entry.test.ts` — eleven seen to fail first, the twelfth (the merge)
+  written after a throwaway run showed the fault; `album.test.ts` through
+  the session, written with the code — no. 36 m34, no. 11's group, no.
+  41's grace on its main note's pitch, and the gate above; a section of
+  `verify-phase5.mjs` in a browser, `m` on a note and the chord after it.
+  Not covered by a test: the key rule's last line, which sends a note and
+  a grace of the SAME pitch to the cycle and not to the merge. For the
+  user: three of the API's message comments no longer describe a grace
+  target — `core.enterNote` gives it the pitch and ignores the duration,
+  `core.erase` leaves no rest, `core.addChordNote` makes a grace chord;
+  the types are unchanged and the text was not touched. The guide's
+  *Rhythm* page.
+- **Pickups and short measures (2026-11-27; a new key, alt+c).** The
+  campaign padded the upbeat and the short last bar of 28 pieces with
+  rests, and its measure numbers ran one ahead of the print after each:
+  the core never counted a `metcon="false"` measure against the meter,
+  and nothing wrote one. Proposed first, the user's answers the same day —
+  "a key toogle key", "ok for the numbering and the rest". One toggle on
+  the caret's measure (`ShortMeasureCommand`): the rests every voice of
+  every staff has in common at the measure's START go, a pickup; with
+  none there, those at its END, a short close; a rest longer than the cut
+  keeps what is left, beside the notes; the measure is marked. An opening
+  pickup becomes measure 0 and the others are renumbered — plain numbers
+  only — and insert, delete and duplicate keep the count from 0, as they
+  already did for a file that came with one. A voice that only rests is
+  written out at the new length: a short measure holds no measure rest.
+  The same key fills a short measure out again, at the start of the
+  first measure and at the end of any other. Refused with the reason: an
+  empty measure, and one whose voices share no rests at either end. THE
+  KEY is alt+c ("cut") — the user asked for a key, the letter was
+  chosen here; it is rebindable, and the pinned keymap gained the one
+  binding (`keymap.snapshot.json`: read it). It was alt+p for a day,
+  and that was a mistake of this entry's first version: alt+p is
+  `dynamic.p` in input mode — a binding with no row in the keymap, which
+  the pinned keymap therefore cannot see — and the new rule, standing
+  above it, took the key wherever Alt+p reaches the page as "p". Moved,
+  the old binding untouched; `verify-phase5.mjs` now presses each new key
+  of the phase in both modes and reads which action ran, and alt+p in
+  input mode with them. `@battuta/api`
+  is untouched: the action's id is the keymap's, as every rebindable
+  one. Gates: `short-measure.test.ts`, seven cases written before the
+  command; the kind in the property pool, bare and wrapped (45 kinds);
+  written with the code: `album.test.ts` — no. 17's eighth upbeat and
+  its 3/8 close, typing in a short measure, the count kept by insert and
+  delete — and a section of `verify-phase5.mjs` in a browser: alt+c on a
+  page, the numbers, Verovio drawing it, the key again, undo. Then the
+  measure's rule was held BEYOND the toggle — a short measure is exempt
+  from the duration check, so nothing else would say: a voice or a staff
+  added over a pickup got a whole-measure rest (entry on it then wrote a
+  full bar into an eighth-long measure); filling out a short measure that
+  held one pushed a full bar of rests beside it; a paste went in at the
+  meter's length; a mark on a rest the cut took was left pointing at
+  nothing. Now a voice or a staff added over a short measure gets rests
+  of ITS length (`short.ts`: what silence is in this measure); a paste is
+  planned against the short measure's own length, and a whole-measure
+  rest is not pasted into one (Phase 13's `metcon` item, closed here); a
+  measure repeat is refused in one; filling out leaves a whole-measure
+  rest alone (a pickup from another tool); a cut that would strand a mark
+  is refused. Gates: six more cases in `short-measure.test.ts`, each seen
+  to fail first, and in `album.test.ts` every command that can touch a
+  measure — twenty-six — aimed at a pickup and the full measure beside
+  it: the rule holds, the full measure stays full, or the command refuses
+  and leaves nothing. `verify-render.mjs` has a score of everything this
+  phase writes — pickup as measure 0, short close, last-beat triplet with
+  a quarter and an eighth, double dot, grace note, grace chord, group,
+  accidentals written to keep a pitch: the allow-list passes it whole in
+  tile and page options, and Verovio's timemap starts the first full
+  measure an eighth in. The on-screen keyboard's coverage test passes
+  with the new action; how its button reads on the panel was not looked
+  at. The guide's *Score structure*
+  page.
+- **One note under its other name, and chords typed upward (2026-11-27;
+  the report's bug 7 — "Ok for bug 7", the user, as proposed).** A MIDI
+  key is spelled by the key signature, the print often has the other
+  name, and nothing could give one note of a chord another letter: 36
+  notes in 12 pieces were saved enharmonically, and a tie into such a
+  note was refused. A new key, `j`, respells ONE note (`RespellCommand`):
+  the same key under its other plain name — G♯ ↔ A♭, B♯ ↔ C, E♯ ↔ F, C♭
+  ↔ B, F♭ ↔ E — the octave following the letter, the accidental written
+  only where the page would not already read it so; in input mode the
+  note just entered, else the one selected or the caret's; on a chord
+  the accidentals' own picker asks which note. A note written with a
+  double comes back to a plain name; D, G and A, which have no second
+  one, are refused, as is a tied note in either form of tie (a tie holds
+  one name on both sides), a chord that already has a note on the new
+  line, and a selection of more than one. And shift + a letter in input
+  mode puts the note ABOVE the chord's top note — c, shift+E, shift+G is
+  C E G, as the guide's example always read; until now the letter went
+  to the octave nearest the pitch before the caret, either side, and the
+  G landed under the C. A plain letter is as it was. Not built, as
+  proposed: one chord note by an octave — the octave keys move the whole
+  chord. The pinned keymap gained its second binding of the phase (`j`).
+  Nothing in the API. Gates: `respell.test.ts`, nine cases written
+  before the command; the kind in the property pool, bare and wrapped
+  (46 kinds), where a respelled note is held to the key it sounded;
+  written with the code: `album.test.ts` — no. 23 m15 whole: three MIDI
+  keys, the tie refused, the A♭ respelled, the tie made, the held note
+  without a sign of its own — and `verify-phase4.mjs` on a page: the
+  chord built upward, `j` on a chord through the picker, the note across
+  the octave line (C♭4 → B3), the notice.
+- **The guide and the app, brought together (2026-11-27).** The report
+  named five places where they disagreed; the user: "the guide is not
+  the rule but there need to be align what ever solution make more sens
+  (changing the docs or adding a feature)". Each on its merits:
+  - *Staccato, accent, the dynamics cycle outside input mode* — the APP
+    moved. The guide's one rule for marks (the note just entered, else
+    the caret's) held for marcato, tenuto and the fermata and not for
+    these three, which answered in input mode only. They answer in both
+    now, and refuse with a notice as the others do.
+  - *Step and octave moves right after an entry* — the APP moved. They
+    took the caret's event, which after an entry is the NEXT one; every
+    mark key takes the note just entered. In input mode, with nothing
+    selected, so do these; the guide says it.
+  - *Letter chords* — the APP moved (the entry above).
+  - *The dot* — both moved (above): a second dot, where rests follow.
+  - *Brace or bracket by shift-click across staves* — the GUIDE moved,
+    by a few words. Tried on a page it works: a click on one staff, a
+    shift-click on the other, shift+G. It does not in INPUT mode, where
+    shift+G adds a G to a chord; the guide now says "outside input mode".
+  - *An articulation on a selected run* — a sixth, which the first of
+    these made plain: the selection page says a run is what an
+    articulation applies to, and every articulation key marked ONE note.
+    The APP moved: the five keys take a run of two or more as one mark —
+    it goes on every note and chord that lacks it, and comes off when all
+    have it (`ToggleArticCommand`; one note toggles as before, and the
+    pen's mark is one note's).
+  Gates: `entry.test.ts`, three cases for the run, the first seen to fail;
+  `verify-phase4.mjs` — a staccato on the caret's chord outside input
+  mode, alt+shift+↑ after an entry, and `j` in INPUT mode right after
+  MIDI keys, one note and a held chord through the picker;
+  `verify-phase5.mjs` — the shift-click and shift+G, a staccato on a run
+  of three and off again. These two scripts and `verify-app.mjs` are not
+  in the CI workflow: whether they join it is the user's.
+- **Barlines, the last ending, C and ¢ (2026-11-27; a new key, alt+l).**
+  36 pieces of the campaign have a double or a final barline, and nothing
+  set either but the side effect of another command. The barline key
+  cycles the right barline of the caret's measure — of a block's last —
+  single → double → final → single (`CycleBarlineCommand`); a repeat sign
+  there is the repeat key's, refused with a pointer to it. With a barline
+  that can be set by hand, the LAST ENDING stops writing one (the
+  report's bug 9; the user's decision of 2026-11-26): the group's last
+  bracket leaves its barline as it is, whatever it is — a repeat sign set
+  by hand on a lone first ending included: nothing says who wrote a sign —
+  and taking a bracket away takes the repeat sign at its end with it and
+  no longer a double barline. A repeat sign put where a double or a final
+  barline stands takes its place, as before — at the caret or around a
+  block; the notice now says so (undo brings it back, the toggle leaves a
+  single one). C and ¢: 17 pieces print one,
+  the meter select wrote numerals; the symbol is written BESIDE the count
+  and the unit (`meter.sym`), so capacity and validation are untouched
+  and 4/4 → C never refits anything; the select offers and shows both.
+  Gates: `arrange.test.ts` — the cycle, the refusals, the volta's two
+  tests reversed with the decision in them; `context-edit.test.ts` —
+  three cases, two seen to fail first; both kinds in the property pool
+  (48); `album.test.ts`; `verify-render.mjs` — a double barline and a ¢
+  in mid-score pass the allow-list whole; `verify-phase5.mjs` on a page —
+  the key's three steps; C in the select, the meter sign on the screen
+  drawn again and the numerals back with 4/4.
+- **A finger change on a stack; a span that starts or ends on a rest;
+  the pedal key says what it needs (2026-11-27; the report's bugs 8, 14
+  and part of 12).** A change like 4-5 was refused wherever a second
+  finger stood on the note. The twelve refusals of the campaign were read
+  against their prints: in every one the change is on the LAST fingering
+  of the stack. That is the rule (`ChangeFingCommand`, the fingering
+  rewritten in place under its id); the same key takes it off. Bug 14 was
+  not the command: a slur between two notes across a measure where the
+  voice pauses is made; the selection had ended ON the pause. The guide
+  says rests at the edges of a selection are passed over for a span, and
+  only a dragged block did it — a slur, a hairpin, a pedal and a tie
+  chain now pass over the rests at the edges of any run, and say so when
+  only one note is left. The pedal key with one note selected did nothing and said nothing:
+  it says what it needs. A pedal or a hairpin on ONE note is not built —
+  it needs a mark that ends by time. Gates: `entry.test.ts`, the finger
+  change; `verify-phase5.mjs` on a page — fingers 1 and 4, the change to
+  5, the same key again; a slur and the tie key over rest, note, note;
+  shift+P with one note.
+- **Hidden rests (2026-11-27; a new key, `u`).** 394 rests in 36 pieces
+  of the campaign stand in the print as nothing — a second voice that
+  sings for part of a measure — and were saved as visible rests. In the
+  file such a rest is `<space>`: the core counted and indexed it already,
+  and nothing entered one. The design, written into PLANNING.md before
+  the code: `u` makes a rest a space and a space a rest, under the same
+  id, with its length, in its place (`ToggleSpaceCommand`) — the rest
+  just entered in input mode, else the caret's, or every rest of a
+  selected run as one (hidden while any is visible, shown when all are
+  hidden; its notes passed over). A whole-measure rest is refused with
+  the way round it: a voice silent for whole measures is taken out of
+  them. EDIT VIEW shows a space as a faint rest — Verovio draws an empty
+  group for a space, with nothing to see, to click or to carry the caret:
+  the tile's slice, a copy made for the engraver, hands it a rest of
+  `type="space"` in the space's place, the render options carry the type
+  to the SVG (`data-type`) and a style draws it at a third of its ink.
+  The document, the saved file and page view keep the space. Typing on a
+  space is typing on a rest — and what is left of a hidden rest stays
+  hidden: built first, a note typed on one, a dot that took part of one
+  and a pickup cut beside a hidden voice all wrote their leftover as
+  VISIBLE rests (found the same day, before anyone met it; three session
+  cases seen to fail). A file that already holds spaces — an import
+  writes them for skipped time; the quartet in the corpus has two — shows
+  them faint in edit view from now on: that is the design, not a change
+  to the file. The pinned keymap gained the binding; nothing
+  in the API. Gates: `space.test.ts`, five cases written before the
+  command — the toggle, the run, the refusals, the tile's slice and its
+  key; the kind in the property pool (49); `album.test.ts` — no. 1 m8,
+  and sixteen commands aimed at a hidden rest and its neighbours;
+  `verify-render.mjs` — a space and a rest of type space pass the
+  allow-list whole; `verify-phase5.mjs` on a page — the key, the faint
+  rest and its box, a click that puts the caret on it, page view drawing
+  nothing, and `u` among the keys whose action is read in both modes.
+  The guide's *Score structure* page.
+- **Which side of the staff, and breath marks (2026-11-27; two new keys,
+  `k` and `y`; a default changes).** The report's row on all 43 pieces:
+  the print puts the left hand's and the lower voice's fingerings BELOW
+  the staff, and battuta wrote every fingering above. Half of the
+  campaign's 8,716 fingerings are the left hand's, so a key alone would
+  have been thousands of presses: the design (in PLANNING.md before the
+  code) is a DEFAULT and a key. A new fingering goes below when its note
+  stands on the bottom staff of a braced group or in a voice other than
+  its staff's first, above otherwise (`fingSide`); one added to a note
+  that has some takes their side. Until now every fingering was written
+  `place="above"`: a user who fingers a left hand sees the difference at
+  the first key. Fingerings in a file are not moved; the pen's fingering
+  is as it was. `k` flips the marks of the target that take a side — its
+  fingerings together, else its fermata (below, drawn inverted), else the
+  dynamic or hairpin that starts on it (`FlipPlaceCommand`). `y` puts a
+  breath mark after the target, then a caesura, then nothing
+  (`BreathCycleCommand`; ten pieces, 22 times, with no command for
+  either). The pinned keymap gained both; nothing in the API. Gates:
+  `placement.test.ts`, eight cases written before the code; both kinds in
+  the property pool (51); `album.test.ts`; `verify-render.mjs` — a
+  fingering below, a fermata under the bass, a breath mark and a caesura
+  pass the allow-list whole and are drawn; `verify-phase5.mjs` — `k` and
+  `y` among the keys whose action is read in both modes. FOUND with it,
+  not fixed: an older check rebinds the tie to `y`, and failed — the
+  shortcut editor takes a key that is already bound without a word, and
+  the earlier rule then answers it. The check uses `q` now. And the
+  bundle: the initial chunk is 438.2 kB of the 450 it may be (412.7 at
+  the start of the phase).
+- **A long selection, measured and made ten times cheaper (2026-11-27;
+  the report's bug 13).** The renderer died in five of the campaign's
+  long runs, near 1.2 GB, where the step was known on a whole-piece
+  shift+→ selection or a volta edit. `spikes/measure-long-run.mjs` opens
+  the quartet and repeats those steps, printing the renderers' resident
+  memory, the time spent on style, the JS heap after a forced collection
+  and the DOM's size. The heap does not grow (16 → 18.5 MB); volta edits
+  and entry leave nothing. A shift+→ press, though, cost 65 ms with
+  nothing selected and 553 ms with 500 notes — 116 seconds of style work
+  to select them: the highlight was one attribute selector per selected
+  note inside the editor's one stylesheet, parsed whole and matched
+  against every element of the page on every press. The highlights are
+  ID selectors of no weight now, in a stylesheet of their own: 19 and 60
+  ms a press, 10 seconds for the same selection, the colours winning and
+  losing as they did. The crash itself was not reproduced, nor 1.2 GB
+  (590 MB with the score open, 700–730 at the end, following the tiles
+  drawn); a run of the report's length was not made. The script judges
+  nothing and is not a gate.
+- **What hangs on a note goes with it, what belongs to the moment stays,
+  and a copy's marks are the copy's (2026-11-27; not in the report —
+  found checking the breath key; older than the phase).** A mark is a
+  child of its measure that names the note it hangs on, and an edit that
+  took the note away left the mark in the file naming nothing: delete to
+  rests, a note or a rest entered over a note, a longer neighbour, a
+  merge, a measure repeat, a beat repeat, a measure deleted under the far
+  end of a span — and a paste or a removed staff, in a case each one's
+  own rule missed: nine edits. Rendered, one by one: Verovio draws none
+  of them (dynamic, fingering, fermata, breath mark, trill, pedal, chord
+  symbol, repeat mark, word, tempo), except a slur or a hairpin with one
+  end left — a stray curve or wedge — and a mark that carries a `@tstamp`
+  beside the id, drawn at its beat. They were saved for good and no key
+  reached them. A tie written on the notes was left half, and is then
+  drawn across the rest that took the note's place. And a duplicated
+  measure's marks went on naming the ORIGINAL's notes — drawn there
+  twice, missing from the copy. None of this is in the campaign's 43
+  files (read: no mark names a missing note). Now every edit runs through
+  one more pass (`WithNothingStranded`, core's new `stranded.ts`), in the
+  same undo step and before the accidentals are read, and the user set
+  its rule the same day — first "carry over what belongs to the moment
+  … and drop what belongs to the note (fingering, slur, ornament)",
+  then, asked about the kinds that left unnamed, "ok for all the mark,
+  the important thing is being consistent". ONE rule, then:
+  - about the NOTE, and gone with it: a fingering, an ornament (trill,
+    mordent, turn, arpeggio), and what joins two notes — a slur, a
+    `<tie>`, a voice-leading `<line>`;
+  - of the MOMENT, every other kind, whoever wrote it: a dynamic, a
+    hairpin, a pedal mark, a fermata, a breath mark, a chord symbol, a
+    repeat mark, a word, a tempo, and whatever else a file from elsewhere
+    hung on a note. It is hung on the event that now STARTS where the
+    note started, in the same voice of the same measure — the rest a
+    Delete left, the note typed over the old one — each dead anchor on
+    its own heir. A pitch corrected by retyping keeps its dynamic, its
+    fermata and its hairpin; nothing the editor cannot write back is lost
+    to an edit of the note under it. When nothing starts at that moment
+    any more (a longer neighbour covers it, a measure repeat stands
+    there, the measure is gone) the mark goes with the note;
+  - the tie half comes off the neighbour, and a note no longer held from
+    another keeps its pitch with its sign written;
+  - only what the edit itself stranded is touched: a file that came with
+    a mark naming nothing keeps it (a repair on request: below);
+  - a mark left standing on a rest comes off there by its own key: the
+    breath key, which writes none on a rest, takes off one that stands
+    on it; the hairpin and pedal keys ask whether a span stands on a
+    selection's own ends before they trim its rests away. Pasting over
+    a measure, removing a voice and removing a staff are NOT under this
+    rule: they take every mark of what they replace or remove.
+  `DuplicateMeasuresCommand` points a copy's references at the copy, and
+  leaves behind a mark that reaches out of the copied measures, as copy
+  does. WHAT A USER SEES: deleting or retyping a note removes its slur,
+  fingering and ornament with it, where before they stopped being drawn
+  and stayed in the file; a whole slur goes when the note at EITHER end
+  goes; the dynamic, the fermata, the hairpin, the pedal marks and the
+  breath mark stay where they were, on the rest or the new note, where
+  before they vanished from the page; one undo returns all of it. The
+  user's other answers, the same day: the pen's eraser does
+  not take a breath mark; a tie over a barline with a measure put between
+  its notes is left as written. The guide says all of it (note entry,
+  structure). Nothing in the API; its comments on `core.erase` and
+  `core.enterNote` say what happens to the note and nothing of its marks,
+  and are left alone. Gates: `stranded.test.ts`, 30 cases — 17 of the
+  first 20 failed with the pass off, and ten fail with the carry-over
+  off; the property pool as the session composes the passes holds, for
+  every kind, that nothing which named a note before an edit names
+  nothing after it — with the pass off it fails, in the random run and
+  for four kinds of the deterministic one (delete to rests, change
+  duration, paste, remove staff; the variety document gained a tie); two
+  cases for duplicate; `marks-go-with-notes.test.ts` through the session
+  and the saved file; `verify-phase5.mjs` on the page — a fingering
+  flipped under the five lines by `k`, a breath mark drawn by `y`, and
+  Delete taking the note's marks out of the file and off the tile, one
+  undo back. Cost, measured again with the carry-over in: 2.1 to 2.4 ms
+  an edit on the two largest fixtures (9,140 notes; 313 measures), which
+  hold almost no dynamics by id, and 4.0 ms on the quartet with a dynamic
+  added to every staff of every measure — beside 3 to 6 for the
+  accidentals.
+- **A clef inside a measure (2026-11-27; the report's row on 21 pieces;
+  the user: the clef select puts it where the caret is).** A clef could
+  change only at a barline. Now, with the caret on a measure's first
+  note the select changes the measure's clef, as before; on a LATER note
+  it writes a `<clef>` just before that note, inside the measure
+  (`InlineClefCommand`) — MEI's own form, and what a barline change has
+  always written at the end of the measure before; the resolver already
+  read one for the measures after. The notes before keep the old clef;
+  that note, the rest of the measure and the measures after read the new
+  one (`clefInForce`), and the select shows the clef the caret's note is
+  under. Asked for the clef in force just before it, the command takes
+  the written change away; another clef there replaces it. THIS CHANGES
+  THE SELECT for a caret standing mid-measure: until now it changed the
+  clef at that measure's start. Around it: auto-beam runs a beam ACROSS
+  a clef between two of its notes, where a clef cut the beam in two; a
+  note is not lengthened or typed over a clef change (refused, saying
+  so), a merge, a triplet and a grace pair across one are refused, a tie
+  across one stands; the pen's pitch at a point is read under the clef
+  in force at the event it lands on (the API's text already said "the
+  clef in force") — the reading itself is tested, the pen's path to it
+  was not driven with a pen or on a page; the pen's own clef mark stays
+  at the measure, as its text says. Known limit: a clef written in a second voice and one at
+  the end of the first — the document's order, not time, decides the
+  next measure's clef. Gates: `inline-clef.test.ts`, nine cases;
+  `album.test.ts` — the session, and every command aimed at the notes
+  around a clef (21 operations on four notes: the measure keeps its
+  length and its clef, or the command refuses and leaves nothing);
+  `verify-render.mjs` — a clef inside a measure passes the allow-list
+  and is drawn; `verify-phase5.mjs` — the select on a page: written
+  before the note, drawn in the tile, read by the next measure, taken
+  away by the old clef, undone.
+- **Every dynamic: a grid on alt+p (2026-11-27; the report's row on 31
+  pieces; the user: "alt+p to open a grid selection like the cross for
+  notes in the stylus plugin").** The keys wrote p mp mf f and sf sfz
+  rinf rfz; the print asked 127 times for fp (60), pp (49), ff (12) and
+  sfp (6). alt+p now opens a grid under the marks' target, in either
+  mode — two rows of seven: loudness from pp to fff, the pen's range,
+  and the attacks fp sfp sf sfz fz rinf rfz. The arrows move the lit
+  cell, enter writes it, the dynamic's own letters go to it (f f → ff),
+  a click picks, esc or a click on the score leaves. A note carries one
+  dynamic: the grid changes the one it has under the same id and on the
+  same side, and the cell it already has takes it off
+  (`SetDynamCommand`). THIS CHANGES ALT+P: in input mode it wrote a p,
+  by a rule with no row in the keymap; it is a pinned binding now
+  (`dynamicsGrid`), and the plain `p` cycle still starts at p. alt+f is
+  left as it was — an f, in input mode, still with no row. The cells are
+  the host's own (the pen's cross is a plugin and stays out of the
+  startup bundle). Nothing in the API: the pen's `core.mark` already
+  takes a dynamic of one to four letters. Gates: three cases for the
+  command and its place in the property pool (53 kinds);
+  `verify-phase5.mjs` — the grid opened, walked, typed into, written
+  from by enter and by click, the one dynamic changed and taken off, on
+  a page; its action read in both modes beside the phase's other keys
+  (alt+f too); `verify-render.mjs` — fp, sfp, pp and fz pass the
+  allow-list and are drawn.
+- **Words: two lanes, a direction below and a tempo word above
+  (2026-11-27; the report's row on all 43 pieces, 230 times; the user:
+  "a lane for text and tempo words"; `@battuta/api` 1.3.13).** Nothing
+  wrote a `<dir>` or a `<tempo>`. Built in the order the plugin contract
+  asks: core first (`SetWordsCommand`, `wordsAt` in `words.ts` — a
+  direction below its staff, a tempo word above, hung on an event, free
+  text; other text changes the one that is there and keeps its other
+  attributes, the same text changes nothing, empty text takes it off);
+  then the API's two additions, PROPOSED WITH THEIR TEXT AND APPROVED
+  BEFORE THEY WERE WRITTEN (the user: "2 ok") — the message
+  `core.setWords` and the query `ctx.query.wordsAt`, with `WordsKind`
+  re-exported from core as `HarmKind` is; the regenerated
+  `api-report.d.ts` shows exactly those; then the plugin,
+  `@battuta/plugin-words` (`battuta.words`): two lanes declared in its
+  manifest, "directions (below)" and "tempo words (above)", in the lane
+  box beside harmony's, no key and no setting, loaded when one is picked.
+  A space is a character of the text; Enter commits and advances; the
+  box opens on what the event has. `k` flips a direction's or a tempo
+  word's side, after the kinds it flipped before. Words are of the
+  moment: the note under them deleted or retyped, they stay. NOT in
+  this cut: a metronome mark inside a tempo (♩ = 60), a tempo unit other
+  than the quarter, a tempo that changes for playback — the score's
+  tempo is still the status bar's one number. Gates: `words.test.ts` in
+  core and its place in the property pool (54 kinds); the host's
+  mapping and query in `host.test.ts`; the plugin's seven cases against
+  a real host; the boundary test (the plugin imports the API and nothing
+  else; README and BUILDING with their headings); the union keymap
+  snapshot unchanged; `verify-render.mjs` — both pass the allow-list
+  and are drawn; `verify-phase5.mjs` — the two lanes on a page: listed,
+  typed with a space, written, drawn, reopened, changed in place,
+  flipped by `k`, left standing on the rest when the note is deleted,
+  undone.
+- **Cross-staff notes (2026-11-27; the report's row on 16 pieces, 108
+  times; the user: "make a cross staff selection and the auto beam key",
+  and, of the two commands that could mean, "nothing moves").** A note
+  of one hand that the print draws on the other staff could only be
+  saved on its own. Now: click the first note to draw across,
+  shift-click a note of the OTHER staff, press alt+b. The notes of the
+  first note's voice, from it on for as long as the shift-clicked note
+  lasts (`crossStaffRun`), are marked with the staff they are drawn on —
+  `@staff` on the note or chord, MEI's own way — and the measures are
+  beamed again, which joins the group across the staves
+  (`CrossStaffCommand`); the same gesture on notes all drawn there
+  brings them home. They stay in their voice: the caret, the selection
+  and every key treat them as before, and the other staff's own voice is
+  not touched. THIS CHANGES ALT+B for a selection that spans two staves:
+  until now it auto-beamed those measures. A selection on one staff, or
+  the caret alone, still does, for every staff. What follows from the
+  one attribute, and was built with it:
+  - **accidentals are read on the staff a note is drawn on**
+    (`accidentals.ts`, now one pass through a measure's time with a state
+    per drawn staff): a note across takes that staff's signs and gives
+    it its own, and one typed in its voice is read at home. Sending a
+    note across changes no pitch — the pass after every edit writes the
+    sign it, or a neighbour on either staff, needs;
+  - **what hangs on it names the staff it is drawn on** (the event
+    index's `drawnStaffN`; the command, for marks already there): a
+    fingering, dynamic or fermata with the voice's staff was set by the
+    wrong staff, far from the note (rendered, both ways). A slur between
+    a note across and one at home names both staves;
+  - a note across that grows into a chord takes where it is drawn to the
+    chord; the staff it is drawn on removed, it comes home with its
+    marks; pasted on another staff it is drawn the same number of staves
+    away, or at home when there is none.
+  Not built: one note of a chord across by itself; the pen landing on a
+  note across finds it from the voice's staff, not from where it is
+  drawn. Gates: `cross-staff.test.ts`, twelve cases — the run, the
+  command, the accidentals on both staves, the marks, staff removal,
+  paste; the property pool (55 kinds: no untouched note changes pitch,
+  with cross-staff edits among every other kind, undone and redone to
+  the byte); `album.test.ts` — No. 15's eleventh measure through the
+  session; `verify-render.mjs` — a beam across the staves passes the
+  allow-list and is drawn; `verify-phase5.mjs` — the gesture on a page:
+  the notes drawn among the other staff's lines, still their voice's,
+  home again, a one-staff selection still the auto-beam.
+- **From the Held list, which the user lifted (2026-11-27: "yes", and
+  "ok for the list" of gestures): four of them built.** Each rendered in
+  Verovio before it was written, and each a pinned key or an existing
+  key on a new kind of selection — two events of DIFFERENT voices, a
+  click and a shift-click, which was already how a slur or a hairpin
+  crosses staves:
+  - **A line from note to note** — a voice-leading line, a glide (three
+    pieces; dotted and wavy in the print). Asked for as a `<line>`;
+    Verovio (6.2) draws nothing for one — the whole drawing compared
+    with and without it is the same — so, the user: "we need to use
+    something like `<gliss staff="1" startid="#note-1" endid="#note-2"
+    lform="solid" />`, remember that note one need to occurs before
+    note 2". shift+L on two selected notes (`CycleLineCommand`): from
+    the one that starts first, in any voices or staves, over a barline;
+    the key again makes it dotted, then wavy, then removes it (the two
+    forms are the print's, and are my addition to "solid"). Two notes
+    that start together are refused. It goes when either note goes.
+  - **Editorial parentheses** (13 pieces) — `)` puts `enclose="paren"`
+    on the target's written accidentals, else on its dynamic
+    (`ToggleEncloseCommand`). The key is `)` and not the `(` proposed:
+    `(` is the quarter-note key on AZERTY's digit row and a volta number
+    on QWERTY. WHAT IT DOES NOT REACH: eleven of the campaign's
+    parentheses are around HAIRPINS, and Verovio draws none there, nor
+    around a fingering (rendered) — none is written. (Those round
+    hairpins got a sign of their own later the same day: the entry on
+    the editorial hairpin, below.)
+  - **A tie between two voices** (9 times) — `t` on a note and a note
+    of its pitch in another voice writes a `<tie>` element from the one
+    that starts first (`ToggleVoiceTieCommand`); the pass over the
+    accidentals already read one.
+  - **One arpeggio through two voices or both staves** (8 pieces) — `w`
+    on two chords or notes that start together writes one `<arpeg>`
+    naming both (`ToggleArpegAcrossCommand`). The pass that takes a
+    mark with its note, and paste, now read a mark's `@plist` too.
+  Then, on the user's answers of the same day (PLANNING.md, slice 12):
+  - **A barline inside a measure** (2 pieces; "cycle between the
+    options") — alt+l is ONE cycle now: the measure's own double and
+    final, as always, then with the caret past the measure's first note
+    a double and a final barline INSIDE it before that note, then none
+    (`CycleBarlinesCommand` over `InlineBarlineCommand`). It is a
+    `<barLine>` in the layer on EVERY staff at that moment; where a
+    staff is in mid-note there the cycle is the measure's three, and
+    says why.
+  - **A delayed turn** ("the cycle") — the ornament key's last step
+    before off. **An ornament's accidental** — shift+W cycles it on
+    the note's trill, mordent or turn: ♯ ♭ ♮ above, then (mordent,
+    turn) below (`OrnamentAccidCycleCommand`; a second cycle on the
+    shifted key, where putting nine more steps into `w` would have
+    been the literal reading).
+  - **A fermata over the barline** ("yes") — shift+H on a measure's
+    last note: a `<fermata>` on the beat past the last, on no note
+    (`BarlineFermataCommand`).
+  - **The bracket** ("find a free key … if is documented") — `z` on a
+    chord: the whole chord, then its two lowest notes, each next pair
+    upward, none (`BracketCycleCommand`). The campaign's brackets are
+    VERTICAL — "[" joining two notes under one thumb, 20 times; one
+    marking a chord for the other hand — so it is MEI's bracket for
+    notes taken together, `<arpeg order="nonarp">`, which Verovio
+    draws as a square bracket, and not the horizontal `<bracketSpan>`
+    the list first named.
+  - **Two dynamics on one note** ("the last to come") — a note has
+    one, and the last written replaces it: the pen's dynamic and the
+    alt+f of input mode now do what the cycle keys and the grid did
+    (the pen's toggle used to write a second one beside it).
+  Still to come: a slur or tie into an ending (with the span on one
+  note). The ossia has its own entry below. The pinned keymap
+  gained `line`, `parentheses`, `ornamentAccid`, `barlineFermata` and
+  `bracket`; nothing in the API (its text for a dynamic — "the same
+  mark again takes it away" — still holds). Gates: core cases for each
+  (`signs.test.ts`, 16) and their places in the property pool (64
+  kinds);
+  `verify-render.mjs` — a dotted line across the staves, parentheses
+  round an accidental and a dynamic, a tie between voices and an
+  arpeggio through both staves pass the allow-list and are drawn;
+  `verify-phase5.mjs` — the line on a page through its three forms, the
+  refusal, the parentheses drawn, and both keys' actions in both modes.
+- **The ossia (2026-11-27; from the Held list — No. 14 prints one; the
+  user's design, answer by answer).** "The `<ossia>` tag exist in mei you
+  can also add the `<oLayer>` … it cannot exist in page view and we need
+  a way to switch the measure in the editor view"; "per staff and per
+  measure … draw like in little in the top of the measure is replacing
+  and replaced when clicked"; "add ossia to the voices context select";
+  "for the whole staff". Two facts set how it is built. MEI's form for an
+  alternative on the same staff holds BOTH texts inside the wrapper —
+  `<staff><ossia><oLayer>…</oLayer><layer>…</layer></ossia></staff>` (read
+  from a fetched summary of the 5.1 guidelines, not from validating a
+  file). And Verovio (6.2), given that, draws NOTHING of the staff,
+  neither text (rendered once). So the ossia is in the FILE as MEI writes
+  it, and in the editor it is held BESIDE the document, never in it
+  (`score.ossias`, taken out when a score is built and put back for the
+  save by `withOssias`): every command, the tiles, the page view,
+  playback and the exports go on meeting the main text and nothing
+  else, and no existing code had to learn to look through a wrapper.
+  Three commands (`ossia.ts`): MAKE — from the voices box, a copy of the
+  staff's voices under ids of its own, to change after a swap; SWAP —
+  the click on the small one, or the voices box: the alternative and the
+  main text change places, each with the marks that hang wholly on its
+  notes, and the ossia is then the text every key works on; REMOVE —
+  the held one is dropped. The small drawing at the top of the tile is
+  a second, small render of that one staff with the alternative in the
+  main text's place (`synthesizeOssiaTile`). A text that is set aside
+  is tied to nothing outside its measure: a tie or a slur across the
+  barline comes off it, and off its neighbour, and is not put back by
+  swapping back (undo does). Limits, said in the guide: a copied or
+  duplicated measure does not take its ossia, and a paste over the
+  measure replaces it without a word; the small drawing sits at the
+  tile's top left whichever staff it is for; the other
+  valid form (`<ossia>` in the measure, `<oStaff>` beside `<staff>`) is
+  left as it comes, and its staff was never visible to this editor.
+  Gates: `ossia.test.ts` in core, thirteen cases — a file's ossia lifted,
+  saved as it came and read back the same; made, removed, swapped, with
+  the marks; an edit of the swapped-in text; the sounding accidentals of
+  what comes in; the small drawing; the property pool, whose snapshot is
+  now the document AS SAVED, so making, swapping and dropping an ossia
+  among every other kind (65) is undone and redone to the byte there
+  too; through the session: a reload, and EVERY EDIT THE SESSION OFFERS
+  aimed at a measure that has one, held and swapped in (26 operations:
+  it is still the measure's unless the staff is replaced or removed, and
+  undo gives the file back) — found on the way: a swap must move the
+  SAME layer elements, or a later command changes the held text and its
+  undo does not; `verify-phase5.mjs`
+  — on a page: made from the voices box, drawn small, swapped by a
+  click, typed into, absent from the page view, swapped back, removed,
+  undone.
+- **A repair for marks that name no note (2026-11-27; the user: yes).**
+  The pass above takes only what an edit of its own strands, so a file
+  that CAME with such marks — another program's export, or a score saved
+  by battuta before that pass — keeps them. The battuta menu has
+  **remove marks that name no note**, beside "regenerate ids"
+  (`RemoveStrandedMarksCommand`): one undo step, a count in the notice,
+  never run by itself on open. A mark that also stands on a beat
+  (`@tstamp`, `@tstamp2`) is on the page: it keeps its beat and only
+  loses the dead reference. In the property pool (52 kinds; the variety
+  document gained a mark that names no note), `stranded.test.ts`, and
+  `verify-phase5.mjs` — the menu entry pressed on a page, on a sound
+  score (it says so, and leaves nothing to undo) and on one given such a
+  mark.
+- **The shortcut editor asks before it takes a key (2026-11-27; the
+  user: "a warning asking if they really want to unbind the current key
+  capability").** A key pressed for an action that another action already
+  answers was taken without a word, and the EARLIER rule went on
+  answering it. Now the editor names what the key does and asks: yes
+  gives the key to the new action and takes it from the other, which
+  keeps its other keys or shows "no key"; no leaves both. An action
+  with no key answers none and is saved that way per layout
+  (`bindingClashes`, five unit cases; `verify-phase5.mjs` — asked, left,
+  taken, routed, reset). WHAT IT CANNOT SEE: a binding with no row in
+  the keymap (alt+f, the *f* of input mode) — and a rebind stored before
+  this release onto `j`, `u`, `k` or `y`, which now shares its key with a
+  new action: both rows show amber in the editor, as shared keys always
+  did, and nothing asks. AND WHAT FOLLOWS FROM "NO KEY": the on-screen
+  keyboard makes its buttons from the rows that have a key, so an action
+  left with none has no button there either (probed: nothing breaks, the
+  button is gone).
+- **On a tablet the new actions had no name, and two pickers could not
+  be answered (2026-11-27; the user, to a hand checklist written as key
+  chords: "you know that we don't have a real keyboard in the tablet ?
+  most of your test involve keyboard shortcuts, that not exist in our
+  virtual keyboard").** Looked at, not assumed: the on-screen keyboard
+  makes one button for every row of the keymap, so each of the phase's
+  eighteen actions was on the panel — reading `u`, `j`, `J`, `s`, `t`,
+  `k`, `K`, `y`, `q`, `L`, `)`, `W`, `H`, `z`, `p`, `M`, `c`, `l`. A
+  button's caption falls back to the key it is bound to, the plugin's
+  table of captions had not been touched all phase, and its tests held
+  that an action is REACHABLE, never that it is named. Now each has a
+  caption in the panel's own shorthand (hide rest, respell, note 8va,
+  open slur, open tie, flip ↕, fing row, breath ’, - - -, line, ( ),
+  orn ♯♭, 𝄐 barline, bracket [, dyn grid, after-note, pickup, barline),
+  and `test/keys.test.ts` fails on any button — generated, or reached by
+  a latch — that reads as its key (seen to fail on all eighteen).
+  And the pickers: while one is open the panel's buttons do nothing (a
+  modal stops every action run by id), so a picker that listened only
+  to keys could not be answered without a keyboard — "which note of the
+  chord?" for an accidental and for the respell key (there since the
+  picker was made), and this phase's one-note-by-an-octave. Both are
+  rows of buttons now: a tap on the note answers; the octave picker has
+  "↑ 8va", "↓ 8va" and "done"; a tap outside closes either. The keys
+  work as before.
+  STILL NOT POSSIBLE BY TOUCH: the gestures that begin with a click and
+  a shift-click on two notes of different staves or voices — cross-staff
+  notes, a tie between voices, an arpeggio through voices, a line from
+  note to note. The panel's shift latch is the plugin's and a tap does
+  not see it.
+  The apps were rebuilt and installed again on both tablets (the
+  Galaxy's eighteen captions read from the running app), and the hand
+  checks — written as taps this time — were the user's: "I tested and
+  they are working, I thing we are good" (2026-11-27).
+- **The tablets, once, at the end of the phase's fixes (2026-11-27; the
+  user: "the tablet and the ipad are connected").** Debug builds of the
+  working tree, installed OVER the apps that were there (never
+  uninstalled: the user's scores live in them).
+  **Galaxy Tab S8 Ultra:** `spikes/verify-android.mjs`, 25 of 25 — the
+  stored session lists the tabs it listed before, the run's score is
+  removed. Then, read-only over the same socket: the WebView fetched
+  `core-rare` (14 ms) and a late-loaded command answered — the part of
+  core that loads after startup arrives in the shell — with the open
+  document at undo depth 0.
+  **iPad Air 11" (M4):** launched on in-memory storage
+  (`BATTUTA_EPHEMERAL_STORAGE` through `devicectl`: a blank
+  `untitled-1`, 4 tiles), `shell.log`: tiles rendered, granita 13 of
+  13, `probe10` policy, files, loader and engraving ok (0 things off
+  the allow-list), no line that is not the probe's; then a normal
+  launch, the user's own session back (7 tiles) and the same lines.
+  NOT SEEN on the iPad: that the late-loaded commands arrive — nothing
+  there evaluates in the page from the Mac, and a failed load is caught
+  without a log line; it is the first item of the hand checklist. NOT
+  SEEN on either: what only a hand shows — the tempo's note in page
+  view, the on-screen panel's new keys, the grid's third row by tap,
+  the chord-note picker by touch, a pen pedal under the lower staff,
+  the soft keyboard's `=`. Those are the user's, from the checklist in
+  the hand-over.
+- **The last rows of the campaign's table (2026-11-27; the user, to the
+  list of what was left: "Great you can continue the 4 item then tell me
+  to plug the tablet for testing" — read as items 1 to 4 of that list,
+  and said so before building).** Each form rendered in Verovio first.
+  - **The tempo's note value** (19 pieces: "M.M. is given as a half note
+    = 66 … entered as 132"). The tempo box takes the print's unit before
+    the number, named as MEI names a duration: `2=66` a half, `4.=54` a
+    dotted quarter, `8=96` an eighth; a number alone is quarters, as
+    before. In the file the score definition gets `@mm`, `@mm.unit` and
+    `@mm.dots` beside `@midi.bpm`, which holds the same speed in
+    quarters — so playback, the MIDI export and a plugin's
+    `document.tempo` are unchanged (measured: Verovio takes `@midi.bpm`
+    where both stand, and counts a dotted unit wrongly from `@mm` alone).
+    The page view prints the unit with the music font's metronome note
+    (`<rend fontfam="smufl">`); a plain quarter is the ♩ it was. That
+    `scoreDef` takes the three `@mm` attributes is from memory of the MEI
+    5 schema and from Verovio reading them there — not checked against
+    the schema itself.
+  - **A pedal sign stands under the lower staff of a brace** (3 pieces:
+    pedals entered on right-hand notes, where they sit in time, were
+    drawn under the upper staff). New signs take the brace's lowest
+    staff as their `@staff`, whichever hand's note they are written on
+    (`staffForMark`), and everything that rewrites a mark's staff from
+    its note asks the same rule, so an edit does not move the sign back:
+    the pass that runs with every edit, paste, the cross-staff command;
+    and removing the lower staff sends the sign to its note's staff
+    where it would have been thrown away with the staff. Signs already
+    in a file are left where they are.
+  - **Fingers in a row** (12 times, 4 pieces: "131" over a mordent, one
+    finger for each note of the ornament; a stack cannot hold a finger
+    twice). shift+K turns the note's stacked fingerings into a row — ONE
+    `<fing>` whose text is the fingers in order, which Verovio draws as
+    that text — and a row back into a stack (`FingerRowCommand`). Once a
+    note has a row, the key that adds a finger (alt+shift+1…5) writes at
+    the row's end, and may repeat one: "131" is 1, add 3, shift+K, add
+    1. Setting a finger (alt+1…5) replaces a row like anything else; a
+    change of finger is refused on one by what it reads.
+  - **A small note after a note** (six, No. 33: the close of a trill at
+    a measure's end, where the grace key has no note to lean on).
+    shift+M on two neighbouring notes makes the SECOND a small note
+    after the first: plain → slashed → a note again; its time goes to
+    the nearest note before it that is not small, and comes back
+    (`AfterGraceCommand`). The two are neighbours in their VOICE,
+    whatever beam either stands in — the campaign's case is two beamed
+    small notes after a note outside their beam, built from the last
+    pair backwards (the first cut asked for one parent, and would have
+    refused exactly that; found by the review, before the hand-over). `grace="unacc"` in the file — MEI's grace
+    that takes its time from the note before — drawn by Verovio before
+    the barline when nothing follows (rendered).
+  - **One note of a chord by an octave** (the report's bug 7, its last
+    part). shift+J on a chord opens a small picker: ←/→, the note's
+    letter or its number choose the note, ↑/↓ move it, each press one
+    undo step (`ChordNoteOctaveCommand`). The note keeps its sound: it
+    goes through the accidentals pass as a note that moved, so its sign
+    is written where the new octave has none. Refused where the chord
+    already has that note.
+  - **A subtitle** (5 pieces). Beside the title box is a second one;
+    Enter in either writes both as one step. In the file a second
+    `<title type="subordinate">` in the title statement, which the page
+    view's header prints under the title (rendered, and seen in the
+    editor). `SetTitleCommand` takes it as an optional third argument:
+    left out, a file's subtitle is not touched.
+  - **A direction's dashed line**, "cresc. - - -" (4 times, 3 pieces).
+    The words first, in the direction lane; then `q` with a run selected
+    from their note to where the line ends writes `extender="true"` and
+    `endid` on the same `<dir>` (`DirExtenderCommand`). The same
+    selection again takes the line off, another end moves it. Tiles
+    learned the span: the tile it starts in draws the words and the line
+    to its edge, a tile it ends in the dashes alone — the words are
+    printed once. If the note the line ends on goes with nothing in its
+    place, the line goes and the words stay. A line shorter than its
+    words gets no dash from Verovio. A TEMPO word has none at all —
+    Verovio draws no line for `<tempo>` (rendered) — and is refused with
+    the way round it.
+  NOT BUILT, each for a reason:
+  - *One note of a chord on the other staff.* Verovio draws it
+    (rendered). The pass that keeps every pitch reads one drawn staff
+    for a whole chord; a chord split over two staves needs it per note,
+    and that pass is not one to bend at the end of a phase.
+  - *A tempo that changes inside a piece* (2 times, 1 piece). The file
+    form is known and plays: a `<tempo midi.bpm>` in mid-score changes
+    the timemap (measured). It needs a gesture of its own — the header's
+    tempo box must keep meaning the score's tempo wherever the caret is
+    — and that is the user's to choose.
+  - *Dedications and footnote text* (the rest of two rows, 21 times).
+    They need an encoded page header and a page footer, which change
+    every score's page; rendered, and brought back as a question. A
+    footnote's MARKER is a direction and can be written today.
+  Six new rows in the keymap (`fingerRow` shift+K, `afterNote` shift+M,
+  `chordNoteOctave` shift+J, `extender` q, with `openSlur` and `openTie`
+  from the entry below), none taken from another action — the
+  key-action gate runs thirty-nine presses in both modes. ONE WAS, for
+  an hour: the dashed line was first put on plain `l`, which is the
+  lyrics plugin's key. Nothing in the editor's own tests saw it — a
+  plugin's key is not a row of the host's keymap, so the pinned keymap
+  and the clash check are blind to it; the lyrics page check, in the
+  full run before the hand-over, failed on its first press. The key is
+  `q` now, and `keymap.test.ts` holds every key a built-in plugin
+  contributes against every row of both default layouts (seen to fail
+  with the row back on `l`). No change to
+  `@battuta/api`. Initial chunk 484.1 kB of 500; the commands are in the
+  part that loads after startup (44 kB).
+  Gates: `tempo-mark.test.ts` (7), `signs.test.ts` (fingers in a row, a
+  small note after a note, one chord note — 11 more), `alone.test.ts`
+  (the pedal's staff, the dashed line, a measure with a grace note — 11
+  more; the pedal's three rules each seen to fail with their line off —
+  the other tests of this entry were written with their code),
+  `album.test.ts` (the tempo's value and the subtitle through the
+  session), the property pool's kinds 70–73, `rare-absent.test.ts`,
+  `verify-phase5.mjs` 7h17 and 7z on a page, and all of it in
+  `verify-render.mjs`'s fixture, where the tempo's note is checked to
+  survive the drawing filter.
+- **Spans on one note: a hairpin or a swell, a pedal sign, a slur or a
+  tie open at one end (2026-11-27; the report's bug 12 and three rows of
+  its table — 65, 16 and 13 times).** Until now each of them needed two
+  events. The design was rendered in Verovio and put to the user as one
+  rule with three decisions; the answer was "Ok so what is left to do ?",
+  which I read as a yes and said so before building; the user's next
+  word, with that reading before them, was "continue".
+  - **A hairpin under one note** — the dynamics grid (alt+p) has a third
+    row, `<` `>` `<>`: a crescendo or a decrescendo from the note to
+    where it ends, or a swell that turns at its middle. Typed as they
+    look, or clicked; the one the note has is framed and comes off when
+    picked again. In the file a hairpin with `startid` and a `tstamp2`
+    inside its measure; the swell is two, the second from a beat with no
+    note of its own (`HairpinAloneCommand`, `swell.ts`). What removes,
+    copies or turns the first half takes the second: the grid, `k`, the
+    pass that runs with every edit, remove voice, copy and paste.
+  - **The pedal on one note** — shift+P cycles Ped. → ✱Ped. → ✱ → none
+    (`PedalSignCommand`): a "Ped." with no printed release, the print's
+    "Ped. Ped.", the change on one chord as ONE sign (`dir="bounce"`,
+    drawn side by side — two signs on one note are drawn one above the
+    other, the campaign's "extra ✱", and one press there makes them the
+    change). The run key knows the change now: a pedal with one at an
+    end is taken away leaving the half that is the neighbour's; and a
+    Ped. that stands alone gets its release from a run selected from it,
+    where before the key would have removed it.
+  - **A slur or a tie open at one end** — alt+s, alt+t on one note
+    (`OpenArcCommand`): out to the measure's barline, then in from it,
+    then none. The arcs at a repeat and at an ending. The barline's beat
+    is counted from what the measure holds. NOT the true link: a tie
+    from before the first ending to the note in the second is drawn by
+    Verovio across the whole first ending (rendered, in either measure);
+    so the file does not say where an arc comes from, the player strikes
+    the note again, and its accidental is printed when it needs one.
+  - **A measure cut short takes its beats with it** — these marks live
+    in pickups and short endings, and the guide has the notes entered
+    first and the measure cut afterwards (alt+c). `ShortMeasureCommand`
+    left a mark's beat where it was: a hairpin on an upbeat ended after
+    its measure did, and — a defect of slice 12, found here — a fermata
+    over a barline that had moved could no longer be reached by its key
+    (the key looked for it on the new beat and wrote a second one). Now
+    time taken from a measure's start moves every beat of its marks back
+    by as much, and time given back moves them on; a measure cut or
+    filled at its end moves its barline, and an arc out of a note and a
+    fermata over the barline go with it (a hairpin under the last note
+    ends where the note does, wherever the barline is).
+  LIMITS: the hairpin keeps its end when the NOTE's length is changed
+  afterwards; an open arc stays in its measure, one per kind on a note;
+  no release by time. The pen's eraser takes neither a hairpin nor a
+  pedal sign (it never did: it removes the marks that stand on one note
+  by themselves), so it cannot leave half a swell. An ossia swapped in
+  sets a swell aside whole with its text. NOT BUILT, and not in what the user saw: `)` on a
+  one-note hairpin; the run key making a change out of a stacked release
+  and Ped. by itself. Two new rows in the keymap (`openSlur`, `openTie`),
+  none taken from another action (the key-action gate, both modes). No
+  change to `@battuta/api`. Initial chunk 475.0 kB of 500; the commands
+  are in the part that loads after startup (37 kB).
+  Gates: `alone.test.ts` (31 — the swell's handling and the cut's
+  re-timing seen to fail with each of seven lines switched off; the open
+  arcs' tests were written with their code, not seen to fail first), the
+  property pool's kinds 67–69,
+  `rare-absent.test.ts`, `verify-phase5.mjs` 7h14–7h16 on a page and the
+  render gate's fixture.
+- **An editorial hairpin is a dashed one (2026-11-27; the user: "we can
+  use the classical lform="dashed" or add two dir surrronding the
+  hairpin ?", then "ok that works for me").** Eleven of the campaign's
+  editorial parentheses are round hairpins, and Verovio 6.2 draws none
+  there (`enclose` on a hairpin is read and ignored). Both of the
+  user's ways were rendered before either was built. `lform="dashed"`:
+  drawn dashed (`dotted` too). Two `<dir>` "(" and ")" at the hairpin's
+  ends: they land on a line BELOW the hairpin; put on its line with
+  `vgrp`, the hairpin has to be a note shorter at each end to leave
+  them room. Two `<dynam>` reading "(" and ")": that draws well —
+  Verovio fits a hairpin between two dynamics — but the file then says
+  the notes have dynamics they do not have, and it takes the note's one
+  dynamic. BUILT: the dashed one. `)` with a hairpin selected from end
+  to end — the selection that makes one, in either order — writes
+  `lform="dashed"` on it, and the same again takes it off
+  (`EditorialHairpinCommand`, in the part of core that loads after
+  startup); on one note the key is what it was, and its refusal now
+  names this gesture. A file's own `lform`: "solid" counts as none, any
+  other value is taken for the editor's and comes off. The hairpin key
+  keeps the dash when it turns a crescendo into a decrescendo. Over a
+  barline every measure's tile draws it dashed, the one that only
+  continues it too. WHAT THIS IS NOT: the print's sign. The print has
+  parentheses; the transcription has the other convention for the same
+  thing. A run selected with NO hairpin on its ends is as before: the
+  key acts on the caret's note. Gates: `signs.test.ts` (7, seen to
+  fail), the property pool's 66th kind — the varied document got a
+  hairpin for it — `album.test.ts`, `rare-absent.test.ts`,
+  `verify-phase5.mjs` 7h13 on a page (a hairpin over a barline: both
+  tiles and the page view dashed, the selection made backwards, the
+  round undone) and a dashed hairpin in `verify-render.mjs`'s fixture.
+- **The commands few sessions run load after startup (2026-11-27; the
+  user: "lazy load please").** With the phase's last features in, the
+  initial chunk stood at 497.0 kB of its 500. Asked whether to raise
+  the ceiling again or to load the rarely used commands lazily, the user
+  chose the second. Core has a second entry, `@battuta/core/rare`
+  (`rare.ts`, with `"sideEffects": false` on the package so a bundler
+  can drop from the main entry what nothing imports by name): the
+  ossia's three commands and its small drawing, cross-staff notes, the
+  bracket, a line from note to note, a tie and an arpeggio between
+  voices, an ornament's accidental, a fermata over a barline, the
+  barline key's cycle and a barline inside a measure, a clef inside a
+  measure, editorial parentheses, the repair for marks that name no
+  note. Three of those classes sat inside files the editor always loads
+  and were moved (`ToggleEncloseCommand` and `InlineClefCommand` into
+  `signs.ts`, `RemoveStrandedMarksCommand` into `repair.ts`); everything
+  is still exported from the main entry too. The editor reaches them
+  through `src/rare.ts` — a dynamic import, so they are a chunk of their
+  own, `core-rare`, 30 kB — which the App asks for as soon as it has
+  mounted; the session's methods stay synchronous, one call and one undo
+  step, and a key pressed in the instant before the chunk arrives is
+  refused with a notice that says so — refused, not kept to run later:
+  by then the caret may be somewhere else. RESULT: the initial chunk is
+  469.3 kB (480,530 bytes) of the 500 kB the user set. The ceiling stays
+  there: it was lowered to 480 by `budget.json`'s own rule ("lower it
+  when a slice moves code out") and put back the same day at the user's
+  word ("why reduce the budget if there still so much work ?") — the
+  phase has more to come.
+  NOT ON THAT PATH: the measure's own barline. Alt+l with the caret on
+  the measure's first note, or with a block, runs the command it ran
+  before the Album and waits for nothing; only with the caret past the
+  first note, where the cycle goes on to a barline inside the measure,
+  is it one of those commands.
+  WHEN THE CHUNK DOES NOT COME: the load never rejects (nothing is
+  thrown at the page). A key that needs it then says the command could
+  not be loaded — not "still loading", which would never come true —
+  asks for the chunk again, and says to save and reload. That last part
+  is there because asking again does not always help: Chromium keeps a
+  module that failed to load for as long as the page lives and sends no
+  second request (seen on the page). The rest of the editor does not
+  depend on the chunk.
+  Gates: the budget check fails when the `core-rare` chunk is reachable
+  statically from the entry; `rare-split.test.ts` fails, without a
+  build, when a file of the editor imports one of those commands by name
+  (seen to fail on one); the editor's tests put the commands in place
+  before they run (`test/setup.ts`), and `rare-absent.test.ts` is the
+  one file that takes them away again — every session method that needs
+  them refuses and leaves the same file and no undo step (the list is
+  checked against `session.ts`), the measure's own barline does not
+  wait, a failed load says so and a second try can bring them; every
+  page check passes with the chunk loaded as the App loads it; and a new
+  `spikes/verify-rare.mjs` runs the BUILT editor, 15 checks: `index.html`
+  names no such chunk and the editor asks for it once by itself; with
+  the request HELD, a score that has an ossia opens and draws without
+  the small drawing and without an error, shift+H is refused and leaves
+  the tab clean, alt+l on the first note works, and on release the small
+  drawing appears and the key works; with the request FAILED, the notice
+  above, no page error, and the measure's own barline still works. That
+  script is not in `test.yml`.
+- **The bundle's ceiling is 500 kB (2026-11-27; the user: "I think we
+  should raise the bundle to 500kb").** From 450: the phase's own code in
+  the editor and in the core it runs on every edit stood at 442.7 kB
+  with a clef inside a measure, the dynamics grid, cross-staff notes and
+  the words still to come. `budget.json` has the record.
+- **Not the editor's: two slurs between the same notes (the report's bug
+  10).** The user, 2026-11-26: in the print they are two voices, each with
+  its slur, and the transcription had them as chords in one. A slur in
+  each of two voices over the same beats stands today (`album.test.ts`).
+
 ## 1.3.0 — 2026-11-12 (Phase 11 — The stylus)
 
 The Apple Pencil and the S Pen write on the score — battuta's first native

@@ -356,7 +356,7 @@ check("voice round unwinds cleanly", await page.evaluate(() => {
   return window.__SESSION__.index.layersPerStaff.get("0/1").length === 1 && window.__SESSION__.index.byId.get(ids[0])?.tag === "mRest";
 }));
 
-// --- 7v2. per-measure voices: add from m3, boundary dbl, colors, arrows ---
+// --- 7v2. per-measure voices: add from m3, no barline written, colors, arrows ---
 await page.locator('.tile[data-index="2"] g[class~="mRest"]').first().click({ force: true });
 await page.waitForFunction(() => document.querySelector("main").dataset.caret !== "", null, { timeout: 5000 });
 await page.selectOption(voiceSel, "add");
@@ -366,7 +366,8 @@ check("voice added from m3 exists in m3+", await page.evaluate(() =>
 check("…but not before it", await page.evaluate(() =>
   JSON.stringify(window.__SESSION__.index.layersPerStaff.get("0/1")) === "[1]" &&
   JSON.stringify(window.__SESSION__.index.layersPerStaff.get("1/1")) === "[1]"));
-check("the boundary measure gets a double barline", await page.evaluate(() => window.__SESSION__.score.measures[1].attrs.right === "dbl"));
+// (until 2026-11-26 the boundary measure got a double barline; the user's decision that day: a voice writes none)
+check("the boundary measure gets no barline", await page.evaluate(() => window.__SESSION__.score.measures[1].attrs.right === undefined));
 await page.waitForFunction(() => document.querySelector('.tile[data-index="2"] g[class~="layer"][data-n="2"]'), null, { timeout: 15000 });
 check("layer groups carry data-n for the voice colors", true);
 await page.waitForFunction(() => document.querySelector('.tile[data-index="3"] g[class~="layer"][data-n="2"]'), null, { timeout: 15000 });
@@ -630,6 +631,49 @@ check("second m turns it into an appoggiatura", (await noteAttr("cc-m1n1", "grac
 await page.keyboard.press("m");
 await page.waitForFunction(() => !JSON.stringify(window.__SESSION__.score.measures[0]).includes('"grace"'), null, { timeout: 5000 });
 check("third m restores both notes", (await noteAttr("cc-m1n2", "dur")) === "2");
+// …and before a CHORD (the Album campaign, 2026-11-26, bug 6: this pair was refused —
+// "merge needs two notes, two rests, or two chords")
+{
+  const depth0 = await page.evaluate(() => window.__SESSION__.stack.undoDepth);
+  await page.locator('g[id="cc-m1n2"] use').first().click({ force: true });
+  await page.waitForFunction(() => document.querySelector("main").dataset.caret === "cc-m1n2", null, { timeout: 5000 });
+  await page.keyboard.press("i");
+  await page.keyboard.press("Shift+G"); // a second pitch on the caret's note: it is a chord now, under a new id
+  await page.waitForFunction(() => window.__SESSION__.index.byId.get(window.__SESSION__.index.eventsAt(0, 1, 1)[1])?.tag === "chord", null, { timeout: 10000 });
+  await page.keyboard.press("Escape");
+  const chordId = await page.evaluate(() => window.__SESSION__.index.eventsAt(0, 1, 1)[1]);
+  await page.waitForFunction((id) => document.querySelector(`g[id="${id}"]`), chordId, { timeout: 15000 });
+  // the tile is drawn again after the chord: a click can land on a node just replaced, so try again (as 7h does)
+  for (let t = 0; t < 5; t++) {
+    const ok = await page.locator('g[id="cc-m1n1"] use').first().click({ force: true })
+      .then(() => page.waitForFunction(() => document.querySelector("main").dataset.caret === "cc-m1n1", null, { timeout: 1500 }))
+      .then(() => page.locator(`g[id="${chordId}"] use`).first().click({ force: true, modifiers: ["Shift"] }))
+      .then(() => page.waitForFunction(() => Number(document.querySelector("main").dataset.selection) === 2, null, { timeout: 1500 }))
+      .catch(() => null);
+    if (ok) break;
+  }
+  await page.waitForFunction(() => Number(document.querySelector("main").dataset.selection) === 2, null, { timeout: 5000 });
+  await page.keyboard.press("m");
+  await page.waitForFunction(() => JSON.stringify(window.__SESSION__.score.measures[0]).includes('"unacc"'), null, { timeout: 5000 });
+  check("m on a note and the chord after it makes the note the chord's acciaccatura", (await noteAttr("cc-m1n1", "grace")) === "unacc" && (await noteAttr(chordId, "dur")) === "1");
+  await page.waitForFunction(() => document.querySelector('.tile[data-index="0"] g[class~="chord"]'), null, { timeout: 15000 });
+  check("…and Verovio draws the chord with its grace", true);
+  const depth1 = await page.evaluate(() => window.__SESSION__.stack.undoDepth);
+  for (let i = 0; i < depth1 - depth0; i++) await page.keyboard.press("Control+z");
+  await page.waitForFunction((d) => window.__SESSION__.stack.undoDepth === d, depth0, { timeout: 15000 });
+  check("the chord round unwinds", (await noteAttr("cc-m1n2", "dur")) === "2" && (await noteAttr("cc-m1n1", "grace")) === "");
+  // the pedal below spans the same two notes: select them again
+  await page.waitForFunction(() => document.querySelector('g[id="cc-m1n2"]'), null, { timeout: 15000 });
+  for (let t = 0; t < 5; t++) {
+    const ok = await page.locator('g[id="cc-m1n1"] use').first().click({ force: true })
+      .then(() => page.waitForFunction(() => document.querySelector("main").dataset.caret === "cc-m1n1", null, { timeout: 1500 }))
+      .then(() => page.locator('g[id="cc-m1n2"] use').first().click({ force: true, modifiers: ["Shift"] }))
+      .then(() => page.waitForFunction(() => Number(document.querySelector("main").dataset.selection) === 2, null, { timeout: 1500 }))
+      .catch(() => null);
+    if (ok) break;
+  }
+  await page.waitForFunction(() => Number(document.querySelector("main").dataset.selection) === 2, null, { timeout: 5000 });
+}
 // pedal over the same selection
 await page.keyboard.press("P");
 await page.waitForFunction(() => JSON.stringify(window.__SESSION__.score.measures[0]).includes('"pedal"'), null, { timeout: 5000 });
@@ -663,7 +707,8 @@ check("block m2–m3 selected for the volta", vBlock === "1-2/1-1");
 await page.keyboard.press("Shift+Digit1");
 await page.waitForFunction(() => window.__SESSION__.score.measureParent.get(window.__SESSION__.score.measures[1])?.tag === "ending", null, { timeout: 10000 });
 check("shift+1 wraps the block in volta 1", await page.evaluate(() => window.__SESSION__.score.measureParent.get(window.__SESSION__.score.measures[1]).attrs.n === "1"));
-check("a lone non-final bracket closes with a double barline", await page.evaluate(() => window.__SESSION__.score.measures[2].attrs.right === "dbl"));
+// (until 2026-11-27 the last bracket of a group was given a double barline; it is left as it is now)
+check("a lone non-final bracket leaves its barline alone", await page.evaluate(() => window.__SESSION__.score.measures[2].attrs.right === undefined));
 await page.keyboard.press("Shift+Digit2");
 await page.waitForFunction(() => window.__SESSION__.score.measureParent.get(window.__SESSION__.score.measures[1])?.attrs.n === "1, 2", null, { timeout: 10000 });
 check("shift+2 on the same block builds the [1, 2] mix", true);
@@ -695,7 +740,7 @@ await page.keyboard.press("Shift+Digit3");
 await page.waitForFunction(() => window.__SESSION__.score.measureParent.get(window.__SESSION__.score.measures[3])?.attrs.n === "3", null, { timeout: 10000 });
 check("shift+3 makes the [3] bracket", true);
 check("the [1, 2] bracket now ends with a repeat barline", await page.evaluate(() => window.__SESSION__.score.measures[2].attrs.right === "rptend"));
-check("…and the [3] bracket with the double barline", await page.evaluate(() => window.__SESSION__.score.measures[3].attrs.right === "dbl"));
+check("…and the [3] bracket, the group's last, with its barline left alone", await page.evaluate(() => window.__SESSION__.score.measures[3].attrs.right === undefined));
 const blockDepthEnd = await page.evaluate(() => window.__SESSION__.stack.undoDepth);
 for (let i = 0; i < blockDepthEnd - blockDepth0; i++) await page.keyboard.press("Control+z");
 await page.waitForFunction((d) => window.__SESSION__.stack.undoDepth === d, blockDepth0, { timeout: 15000 });
@@ -762,6 +807,21 @@ for (let t = 0; t < 5; t++) {
 await page.keyboard.press("Shift+ArrowRight");
 await page.keyboard.press("Shift+ArrowRight");
 await page.waitForFunction(() => Number(document.querySelector("main").dataset.selection) === 3, null, { timeout: 5000 });
+// a run takes an articulation as ONE mark (the guide's selection page; until 2026-11-27 the key marked one note)
+{
+  const artics = () => page.evaluate(() => {
+    const ids = window.__SESSION__.index.eventsAt(0, 1, 1).slice(0, 3);
+    const walk = (el, id) => (el.attrs?.["xml:id"] === id ? el : (el.children ?? []).reduce((a, c) => a || (typeof c !== "string" ? walk(c, id) : null), null));
+    return ids.map((id) => walk(window.__SESSION__.score.measures[0], id)?.attrs.artic ?? "-").join(" ");
+  });
+  const d = await page.evaluate(() => window.__SESSION__.stack.undoDepth);
+  await page.keyboard.press(",");
+  await page.waitForFunction((x) => window.__SESSION__.stack.undoDepth === x + 1, d, { timeout: 5000 });
+  check(`a staccato on a run of three marks all three (${await artics()})`, (await artics()) === "stacc stacc stacc");
+  await page.keyboard.press(",");
+  await page.waitForFunction((x) => window.__SESSION__.stack.undoDepth === x + 2, d, { timeout: 5000 });
+  check(`…and the same key takes it off all three (${await artics()})`, (await artics()) === "- - -");
+}
 await page.keyboard.press("T");
 await page.waitForFunction(() => JSON.stringify(window.__SESSION__.score.measures[0]).includes('"tuplet"'), null, { timeout: 5000 });
 check("shift+t wraps the 3 selected notes in a triplet", await page.evaluate(() => {
@@ -783,6 +843,1042 @@ const tupDepthEnd = await page.evaluate(() => window.__SESSION__.stack.undoDepth
 for (let i = 0; i < tupDepthEnd - tupDepth0; i++) await page.keyboard.press("Control+z");
 await page.waitForFunction((d) => window.__SESSION__.stack.undoDepth === d, tupDepth0, { timeout: 15000 });
 check("tuplet round unwinds cleanly", true);
+
+// --- 7h2. the tuplet key at the caret: a triplet on the measure's last beat ---
+// (the Album campaign, 2026-11-26, bug 5: three notes typed at full value do
+// not fit the last beat, and 23 triplets were saved as rests)
+const lastBeatDepth0 = await page.evaluate(() => window.__SESSION__.stack.undoDepth);
+await page.locator('g[id="cc-m1n1"] use').first().click({ force: true });
+await page.waitForFunction(() => document.querySelector("main").dataset.caret === "cc-m1n1", null, { timeout: 5000 });
+await page.keyboard.press("i");
+await page.keyboard.press("5");
+for (const k of ["c", "d", "e"]) await page.keyboard.press(k); // three quarters: the caret is on the last beat's rest
+await page.waitForFunction(() => window.__SESSION__.index.eventsAt(0, 1, 1).length === 4, null, { timeout: 10000 });
+await page.keyboard.press("T");
+await page.waitForFunction(() => JSON.stringify(window.__SESSION__.score.measures[0]).includes('"tuplet"'), null, { timeout: 5000 });
+const lastBeat = () => page.evaluate(() => {
+  const layer = (el) => el.tag === "layer" ? el : (el.children ?? []).reduce((a, c) => a || (typeof c !== "string" ? layer(c) : null), null);
+  const kids = layer(window.__SESSION__.score.measures[0]).children.filter((c) => typeof c !== "string");
+  const t = kids[kids.length - 1];
+  return { last: t.tag, ratio: `${t.attrs.num}:${t.attrs.numbase}`, members: t.children.filter((c) => typeof c !== "string").map((c) => `${c.tag}${c.attrs.pname ?? ""}/${c.attrs.dur}`) };
+});
+const made = await lastBeat();
+check(`shift+t on the last beat's rest makes a triplet of three eighth rests in its place (${JSON.stringify(made)})`, made.last === "tuplet" && made.ratio === "3:2" && made.members.join(" ") === "rest/8 rest/8 rest/8");
+check("…and the input's length is the members'", (await page.evaluate(() => document.querySelector("main").dataset.entry)) === "8");
+for (const k of ["f", "g", "a"]) await page.keyboard.press(k);
+await page.waitForFunction(() => (JSON.stringify(window.__SESSION__.score.measures[0]).match(/"pname":"[fga]"/g) ?? []).length >= 3, null, { timeout: 10000 });
+const filled = await lastBeat();
+check(`three keys fill it (${filled.members.join(" ")})`, filled.last === "tuplet" && filled.members.join(" ") === "notef/8 noteg/8 notea/8");
+check("…and the measure still holds exactly its four quarters", await page.evaluate(() => {
+  let total = 0;
+  const walk = (el, scale) => {
+    for (const c of el.children ?? []) {
+      if (typeof c === "string") continue;
+      if (c.tag === "tuplet") walk(c, scale * Number(c.attrs.numbase) / Number(c.attrs.num));
+      else if (c.attrs.dur) total += scale / Number(c.attrs.dur);
+      else walk(c, scale);
+    }
+  };
+  const layer = (el) => el.tag === "layer" ? el : (el.children ?? []).reduce((a, c) => a || (typeof c !== "string" ? layer(c) : null), null);
+  walk(layer(window.__SESSION__.score.measures[0]), 1);
+  return Math.abs(total - 1) < 1e-9;
+}));
+await page.waitForFunction(() => document.querySelector('.tile[data-index="0"] g[class~="tuplet"]'), null, { timeout: 15000 });
+check("Verovio draws the last-beat triplet", true);
+await page.keyboard.press("Escape");
+const lastBeatDepthEnd = await page.evaluate(() => window.__SESSION__.stack.undoDepth);
+for (let i = 0; i < lastBeatDepthEnd - lastBeatDepth0; i++) await page.keyboard.press("Control+z");
+await page.waitForFunction((d) => window.__SESSION__.stack.undoDepth === d, lastBeatDepth0, { timeout: 15000 });
+check("last-beat triplet round unwinds cleanly", !(await page.evaluate(() => JSON.stringify(window.__SESSION__.score.measures[0]).includes('"tuplet"'))));
+
+// --- 7h3. alt+c: the caret's measure cut to a pickup, and filled out again ---
+// (the Album campaign, 2026-11-26: 28 pieces had their upbeat padded with rests)
+{
+  const depth0 = await page.evaluate(() => window.__SESSION__.stack.undoDepth);
+  const clickNote = async (id) => {
+    await page.waitForFunction((i) => document.querySelector(`g[id="${i}"]`), id, { timeout: 15000 });
+    for (let t = 0; t < 5; t++) {
+      const ok = await page.locator(`g[id="${id}"] use`).first().click({ force: true })
+        .then(() => page.waitForFunction((i) => document.querySelector("main").dataset.caret === i, id, { timeout: 1500 }))
+        .catch(() => null);
+      if (ok) return;
+    }
+    throw new Error(`could not put the caret on ${id}`);
+  };
+  // m1 is c⁴ e⁴ (halves) over a whole c³: make the first half a rest in both staves
+  for (const id of ["cc-m1n1", "cc-m1n3"]) {
+    const d = await page.evaluate(() => window.__SESSION__.stack.undoDepth);
+    await clickNote(id);
+    await page.keyboard.press("Delete");
+    await page.waitForFunction((x) => window.__SESSION__.stack.undoDepth === x + 1, d, { timeout: 10000 });
+  }
+  await clickNote("cc-m1n2");
+  await page.keyboard.press("Alt+c");
+  await page.waitForFunction(() => window.__SESSION__.score.measures[0].attrs.metcon === "false", null, { timeout: 10000 });
+  const shape = () => page.evaluate(() => {
+    const out = [];
+    const walk = (el) => { for (const c of el.children ?? []) { if (typeof c === "string") continue; if (c.tag === "layer") out.push(c.children.filter((k) => typeof k !== "string").map((k) => `${k.tag}/${k.attrs.dur ?? "-"}`).join(" ")); else walk(c); } };
+    walk(window.__SESSION__.score.measures[0]);
+    return { layers: out, n: window.__SESSION__.score.measures.slice(0, 3).map((m) => m.attrs.n), metcon: window.__SESSION__.score.measures[0].attrs.metcon ?? null };
+  });
+  const cut = await shape();
+  check(`alt+c cuts m1 to its upbeat, in both staves (${JSON.stringify(cut.layers)})`, JSON.stringify(cut.layers) === JSON.stringify(["note/2", "rest/2"]));
+  check(`…and an opening pickup is measure 0 (${cut.n.join(" ")})`, cut.n.join(" ") === "0 1 2");
+  check("…and says so", (await page.evaluate(() => document.querySelector("[data-notice]").textContent)).includes("pickup"));
+  // before the cut the tile held two rests (a half over a whole) and one note; cut, one rest and one note
+  await page.waitForFunction(() => {
+    const tile = document.querySelector('.tile[data-index="0"]');
+    return tile && tile.querySelectorAll('g[class~="rest"]').length === 1 && tile.querySelectorAll('g[class~="note"]').length === 1 && tile.querySelectorAll('g[class~="mRest"]').length === 0;
+  }, null, { timeout: 15000 });
+  check("Verovio draws the short measure: one note over one rest, nothing before them", true);
+  await page.keyboard.press("Alt+c");
+  await page.waitForFunction(() => window.__SESSION__.score.measures[0].attrs.metcon === undefined, null, { timeout: 10000 });
+  const full = await shape();
+  check(`alt+c again fills it out, numbered from 1 (${JSON.stringify(full.layers)} ${full.n.join(" ")})`, JSON.stringify(full.layers) === JSON.stringify(["rest/2 note/2", "rest/2 rest/2"]) && full.n.join(" ") === "1 2 3");
+  const depth1 = await page.evaluate(() => window.__SESSION__.stack.undoDepth);
+  for (let i = 0; i < depth1 - depth0; i++) await page.keyboard.press("Control+z");
+  await page.waitForFunction((d) => window.__SESSION__.stack.undoDepth === d, depth0, { timeout: 15000 });
+  check("the pickup round unwinds", await page.evaluate(() => window.__SESSION__.score.measures[0].attrs.metcon === undefined && window.__SESSION__.score.measures[0].attrs.n === "1"));
+}
+
+// --- 7h3b. the barline key, C in the meter select, a finger change on a stack, a span that starts on a rest ---
+{
+  const depth0 = await page.evaluate(() => window.__SESSION__.stack.undoDepth);
+  const caretOn = async (id) => {
+    await page.waitForFunction((i) => document.querySelector(`g[id="${i}"]`), id, { timeout: 15000 });
+    for (let t = 0; t < 5; t++) {
+      const ok = await page.locator(`g[id="${id}"] use`).first().click({ force: true })
+        .then(() => page.waitForFunction((i) => document.querySelector("main").dataset.caret === i, id, { timeout: 1500 }))
+        .catch(() => null);
+      if (ok) return;
+    }
+    throw new Error(`could not put the caret on ${id}`);
+  };
+  const step = async (keys) => {
+    const d = await page.evaluate(() => window.__SESSION__.stack.undoDepth);
+    await page.keyboard.press(keys);
+    await page.waitForFunction((x) => window.__SESSION__.stack.undoDepth === x + 1, d, { timeout: 5000 });
+  };
+  // alt+l: single → double → final → single (the Album campaign: 36 pieces, and nothing set these)
+  await caretOn("cc-m1n2");
+  const rights = [];
+  for (let i = 0; i < 3; i++) {
+    await step("Alt+l");
+    rights.push(await page.evaluate(() => window.__SESSION__.score.measures[0].attrs.right ?? "single"));
+  }
+  check(`alt+l cycles the measure's barline (${rights.join(" → ")})`, rights.join(" ") === "dbl end single");
+  // C in the meter select: 4/4 with the symbol beside it — in the model, in the select, and ON THE SCREEN
+  // (phase 12's slice 8 was this kind of miss: the XML changed and the drawing did not)
+  // the glyphs of the meter sign in the first measure's own tile (SMuFL: E084 is the numeral 4, E08A common time)
+  const meterDrawn = () => page.evaluate(() => [...document.querySelectorAll('.tile[data-index="0"] g[class~="meterSig"] use')].map((u) => (u.getAttribute("xlink:href") ?? u.getAttribute("href") ?? "").slice(1, 5)).join(" "));
+  const numerals = await meterDrawn();
+  await page.locator('[data-statusbar] select[title^="meter"]').selectOption("C");
+  await page.waitForFunction(() => window.__SESSION__.contexts[0].get(1).meter.sym === "common", null, { timeout: 5000 });
+  const meter = await page.evaluate(() => ({ ...window.__SESSION__.contexts[0].get(1).meter, shown: document.querySelector('[data-statusbar] select[title^="meter"]').value }));
+  check(`C in the meter select is 4/4 drawn as C, and the select shows it (${JSON.stringify(meter)})`, meter.count === "4" && meter.unit === "4" && meter.sym === "common" && meter.shown === "C");
+  await page.waitForFunction(() => [...document.querySelectorAll('.tile[data-index="0"] g[class~="meterSig"] use')].some((u) => (u.getAttribute("xlink:href") ?? u.getAttribute("href") ?? "").includes("E08A")), null, { timeout: 15000 }).catch(() => undefined);
+  const common = await meterDrawn();
+  check(`…and the tile draws the sign, not the numerals (${numerals} → ${common})`, numerals.includes("E084") && common.includes("E08A") && !common.includes("E084"));
+  await page.locator('[data-statusbar] select[title^="meter"]').selectOption("4/4");
+  await page.waitForFunction(() => [...document.querySelectorAll('.tile[data-index="0"] g[class~="meterSig"] use')].some((u) => (u.getAttribute("xlink:href") ?? u.getAttribute("href") ?? "").includes("E084")), null, { timeout: 15000 }).catch(() => undefined);
+  check(`…and 4/4 again draws the numerals (${await meterDrawn()})`, (await meterDrawn()) === numerals);
+  // the pedal key with one note (bug 12: it did nothing, and said nothing): a Ped. on that note alone — 7h14 has the cycle
+  {
+    const d = await page.evaluate(() => window.__SESSION__.stack.undoDepth);
+    await caretOn("cc-m1n2");
+    await page.keyboard.press("Shift+P");
+    await page.waitForFunction((x) => window.__SESSION__.stack.undoDepth === x + 1, d, { timeout: 5000 });
+    const said = await page.evaluate(() => document.querySelector("[data-notice]").textContent);
+    check(`shift+P with one note writes a Ped. on it and says so ("${said.slice(0, 60)}")`, /^Ped\. on this note, no release/.test(said));
+    await page.keyboard.press("Control+z");
+    await page.waitForFunction((x) => window.__SESSION__.stack.undoDepth === x, d, { timeout: 5000 });
+  }
+  // a finger change on a note with two fingers goes on the last of the stack (bug 8: refused twelve times)
+  await caretOn("cc-m1n1");
+  const fings = () => page.evaluate(() => window.__SESSION__.fingAt("cc-m1n1").join(","));
+  await step("Alt+Digit1");
+  await step("Alt+Shift+Digit4");
+  await step("Alt+Digit0");
+  const changed = await fings();
+  await step("Alt+Digit0");
+  check(`a finger change on a stack of two goes on the last one, and the same key takes it off (${changed} → ${await fings()})`, changed === "1,4-5" && (await fings()) === "1,4");
+  // a span whose selection starts on a rest: the rest is passed over (bug 14 — only a dragged block was trimmed)
+  const slurs = () => page.evaluate(() => window.__SESSION__.score.measures[0].children.filter((c) => typeof c !== "string" && c.tag === "slur").map((c) => `${c.attrs.startid}>${c.attrs.endid}`).join(" "));
+  await step("Delete"); // cc-m1n1 becomes a rest; the caret is on it
+  const before = await slurs();
+  await page.keyboard.press("Shift+ArrowRight");
+  await page.keyboard.press("Shift+ArrowRight");
+  await page.waitForFunction(() => Number(document.querySelector("main").dataset.selection) === 3, null, { timeout: 5000 });
+  // the tie key on the same run: the rest is passed over too — what refuses is the pitch of the two notes, not the rest
+  await page.keyboard.press("t");
+  await page.waitForFunction(() => document.querySelector("[data-notice]").textContent.includes("tie"), null, { timeout: 5000 });
+  const tieSaid = await page.evaluate(() => document.querySelector("[data-notice]").textContent);
+  check(`t on a run that starts on a rest reads the two NOTES (${tieSaid.slice(0, 70)})`, /same pitch|tie chain toggled/.test(tieSaid) && !/connect notes and chords/.test(tieSaid));
+  if (/tie chain toggled/.test(tieSaid)) await page.keyboard.press("Control+z");
+  await step("Shift+S"); // rest, cc-m1n2, cc-m2n1: the slur is cc-m1n2 → cc-m2n1 — the fixture has that one, so it goes
+  const after = await slurs();
+  check(`a slur over a run that starts on a rest takes the first NOTE as its start (${before} → ${after || "none"})`, before.includes("#cc-m1n2>#cc-m2n1") && !after.includes("#cc-m1n2>#cc-m2n1"));
+  const depth1 = await page.evaluate(() => window.__SESSION__.stack.undoDepth);
+  for (let i = 0; i < depth1 - depth0; i++) await page.keyboard.press("Control+z");
+  await page.waitForFunction((d) => window.__SESSION__.stack.undoDepth === d, depth0, { timeout: 15000 });
+  check("the round unwinds", await page.evaluate(() => window.__SESSION__.score.measures[0].attrs.right === undefined && window.__SESSION__.contexts[0].get(1).meter.sym === undefined));
+}
+
+// --- 7h3c. u: a rest hidden — a space in the file, a faint rest in edit view, nothing in page view ---
+{
+  const depth0 = await page.evaluate(() => window.__SESSION__.stack.undoDepth);
+  // m1's first half becomes a rest (Delete), then the rest is hidden
+  for (let t = 0; t < 5; t++) {
+    const ok = await page.locator('g[id="cc-m1n1"] use').first().click({ force: true })
+      .then(() => page.waitForFunction(() => document.querySelector("main").dataset.caret === "cc-m1n1", null, { timeout: 1500 }))
+      .catch(() => null);
+    if (ok) break;
+  }
+  await page.keyboard.press("Delete");
+  await page.waitForFunction((d) => window.__SESSION__.stack.undoDepth === d + 1, depth0, { timeout: 10000 });
+  const restId = await page.evaluate(() => window.__SESSION__.index.eventsAt(0, 1, 1)[0]);
+  await page.waitForFunction((id) => document.querySelector(`.tile g[id="${id}"]`), restId, { timeout: 15000 });
+  await page.keyboard.press("u");
+  await page.waitForFunction((d) => window.__SESSION__.stack.undoDepth === d + 2, depth0, { timeout: 5000 });
+  check("u hides the caret's rest: a space in the document, under the same id", await page.evaluate((id) => window.__SESSION__.index.byId.get(id)?.tag === "space" && new RegExp(`<space [^>]*xml:id="${id}"`).test(window.__SESSION__.saveDocument()), restId));
+  await page.waitForFunction((id) => document.querySelector(`.tile g[id="${id}"][data-type="space"]`), restId, { timeout: 15000 });
+  const faint = await page.evaluate((id) => {
+    const g = document.querySelector(`.tile g[id="${id}"]`);
+    return { cls: g.getAttribute("class"), opacity: getComputedStyle(g).opacity, drawn: g.querySelectorAll("use, path").length > 0, box: g.getBoundingClientRect().width > 0 };
+  }, restId);
+  check(`edit view draws it as a faint rest, with a box to click (${JSON.stringify(faint)})`, faint.cls.includes("rest") && Number(faint.opacity) < 0.5 && faint.drawn && faint.box);
+  // the caret can be put on it with the mouse
+  await page.locator('g[id="cc-m1n2"] use').first().click({ force: true });
+  await page.waitForFunction(() => document.querySelector("main").dataset.caret === "cc-m1n2", null, { timeout: 5000 });
+  let onIt = false;
+  for (let t = 0; t < 5 && !onIt; t++) {
+    onIt = await page.locator(`.tile g[id="${restId}"] use`).first().click({ force: true })
+      .then(() => page.waitForFunction((id) => document.querySelector("main").dataset.caret === id, restId, { timeout: 1500 }))
+      .then(() => true).catch(() => false);
+  }
+  check("…and a click on it puts the caret there", onIt);
+  // page view: the real document — the space is drawn as nothing
+  await page.locator("button", { hasText: "page view" }).click();
+  await page.waitForFunction(() => document.querySelector(".page svg g.note"), null, { timeout: 60000 });
+  const inPage = await page.evaluate((id) => { const g = document.querySelector(`.page svg g[id="${id}"]`); return g ? { cls: g.getAttribute("class"), drawn: g.querySelectorAll("use, path").length } : null; }, restId);
+  check(`page view draws nothing for it (${JSON.stringify(inPage)})`, inPage !== null && inPage.cls === "space" && inPage.drawn === 0);
+  await page.locator("button", { hasText: "edit view" }).click();
+  await page.waitForFunction(() => document.querySelector('.tile g[id="cc-m1n2"]'), null, { timeout: 60000 });
+  await page.locator('g[id="cc-m1n2"] use').first().click({ force: true });
+  const depth1 = await page.evaluate(() => window.__SESSION__.stack.undoDepth);
+  for (let i = 0; i < depth1 - depth0; i++) await page.keyboard.press("Control+z");
+  await page.waitForFunction((d) => window.__SESSION__.stack.undoDepth === d, depth0, { timeout: 15000 });
+  check("the hidden-rest round unwinds", await page.evaluate(() => !/<space\b/.test(window.__SESSION__.saveDocument())));
+}
+
+// --- 7h4. the phase's new keys run their own action, in both modes — and take no one else's ---
+// (alt+c was alt+p for a day: alt+p was `dynamic.p` in input mode then, a binding the keymap had no
+// row for, and the new rule sat above it. The pinned keymap cannot see such a clash; this can.
+// alt+p is the dynamics grid's since 2026-11-27, by the user's decision, with a row of its own.)
+{
+  const depth0 = await page.evaluate(() => window.__SESSION__.stack.undoDepth);
+  const ran = async (keys) => {
+    await page.keyboard.press(keys);
+    await page.waitForTimeout(80);
+    return page.evaluate(() => window.__HOST__.actions.lastKeyAction);
+  };
+  const settle = async () => {
+    const d = await page.evaluate(() => window.__SESSION__.stack.undoDepth);
+    for (let i = 0; i < d - depth0; i++) await page.keyboard.press("Control+z");
+    await page.waitForFunction((x) => window.__SESSION__.stack.undoDepth === x, depth0, { timeout: 15000 });
+    await page.keyboard.press("Escape"); // a picker, if one opened
+  };
+  const seen = {};
+  for (const mode of ["outside input mode", "in input mode"]) {
+    await page.locator('g[id="cc-m1n2"] use').first().click({ force: true });
+    await page.waitForFunction(() => document.querySelector("main").dataset.caret === "cc-m1n2", null, { timeout: 5000 });
+    if (mode === "in input mode") await page.keyboard.press("i");
+    for (const [keys, action] of [["Alt+c", "shortMeasure"], ["Alt+l", "barline"], ["j", "respell"], ["Shift+T", "tuplet"], ["u", "hideRest"], ["k", "flipPlace"], ["y", "breath"], ["Alt+p", "dynamicsGrid"], ["Shift+L", "line"], [")", "parentheses"], ["Shift+W", "ornamentAccid"], ["Shift+H", "barlineFermata"], ["z", "bracket"], ["Alt+s", "openSlur"], ["Alt+t", "openTie"], ["Shift+K", "fingerRow"], ["Shift+M", "afterNote"], ["Shift+J", "chordNoteOctave"], ["q", "extender"]]) {
+      const got = await ran(keys);
+      seen[`${keys} ${mode}`] = got === action ? "ok" : String(got);
+      await settle();
+      if (mode === "in input mode") {
+        await page.locator('g[id="cc-m1n2"] use').first().click({ force: true });
+        await page.keyboard.press("i");
+      }
+    }
+    if (mode === "in input mode") {
+      // alt+f is still the f of input mode, a binding with no row in the keymap (alt+p was its twin until 2026-11-27)
+      const got = await ran("Alt+f");
+      seen["Alt+f in input mode"] = got === "dynamic.f" ? "ok" : String(got);
+      await settle();
+      await page.keyboard.press("Escape");
+    }
+  }
+  const wrong = Object.entries(seen).filter(([, v]) => v !== "ok").map(([k, v]) => `${k} ran ${v}`);
+  check(`alt+c, alt+l, j, shift+T, u, k, y, alt+p, shift+L, ), shift+W, shift+H, z, alt+s, alt+t, shift+K, shift+M, shift+J and q each run their own action in both modes, and alt+f in input mode is still the f (${wrong.join("; ") || "all thirty-nine"})`, wrong.length === 0);
+}
+
+// --- 7h5. k and y drawn on the page; what hangs on a note goes with it, what belongs to the moment stays (2026-11-27) ---
+{
+  const depth0 = await page.evaluate(() => window.__SESSION__.stack.undoDepth);
+  const NOTE = "cc-m1n2"; // the fixture hangs a slur on it already: every reading below is beside that
+  for (let t = 0; t < 5; t++) {
+    const ok = await page.locator(`g[id="${NOTE}"] use`).first().click({ force: true })
+      .then(() => page.waitForFunction((x) => document.querySelector("main").dataset.caret === x, NOTE, { timeout: 1500 }))
+      .catch(() => null);
+    if (ok) break;
+  }
+  const step = async (keys, n) => {
+    await page.keyboard.press(keys);
+    await page.waitForFunction((d) => window.__SESSION__.stack.undoDepth === d, depth0 + n, { timeout: 10000 });
+  };
+  const KINDS = ["fing", "fermata", "breath"];
+  /** The note's fingering, fermata and breath mark as the FILE has them, and as its tile draws them. */
+  const read = () => page.evaluate(([id, kinds]) => {
+    const xml = window.__SESSION__.saveDocument();
+    const ids = new Set([...xml.matchAll(/xml:id="([^"]+)"/g)].map((m) => m[1]));
+    const file = [...xml.matchAll(/<(\w+)\b([^>]*)>/g)].filter((m) => kinds.includes(m[1]) && m[2].includes(`"#${id}"`)).map((m) => `${m[1]}${/place="below"/.test(m[2]) ? "↓" : ""}`).sort().join(" ");
+    const orphans = [...xml.matchAll(/(?:startid|endid)="#([^"]+)"/g)].filter((m) => !ids.has(m[1])).length;
+    const tile = (document.querySelector(`.tile g[id="${id}"]`) ?? document.querySelector('.tile[data-index="0"] svg g.measure'))?.closest("svg");
+    const drawn = tile ? kinds.filter((c) => tile.querySelector(`g.${c}`)).sort().join(" ") : "no tile";
+    // the five lines of the note's OWN staff: that staff group's own paths
+    const lines = [...(document.querySelector(`.tile g[id="${id}"]`)?.closest("g.staff")?.querySelectorAll(":scope > path") ?? [])].map((l) => l.getBoundingClientRect());
+    const fing = tile?.querySelector("g.fing")?.getBoundingClientRect();
+    const side = !fing || lines.length < 5 ? null : fing.top > Math.max(...lines.map((l) => l.bottom)) ? "below" : fing.bottom < Math.min(...lines.map((l) => l.top)) ? "above" : "on the staff";
+    return { file, drawn, side, orphans };
+  }, [NOTE, KINDS]);
+  /** Read once the tile has caught up with the file (or the wait runs out — the check then says what it saw). */
+  const settled = async (file, side) => {
+    for (let t = 0; t < 60; t++) {
+      const r = await read();
+      if (r.file === file && r.drawn === file.replaceAll("↓", "") && (side === undefined || r.side === side)) return r;
+      await page.waitForTimeout(250);
+    }
+    return read();
+  };
+  const ok = (r, file, side) => r.file === file && r.drawn === file.replaceAll("↓", "") && r.orphans === 0 && (side === undefined || r.side === side);
+
+  await step("Alt+3", 1); // a fingering: above, on a single staff's first voice
+  const up = await settled("fing", "above");
+  check(`a fingering is written, and drawn above the five lines (${JSON.stringify(up)})`, ok(up, "fing", "above"));
+  await step("k", 2);
+  const down = await settled("fing↓", "below");
+  check(`k: it is below in the file, and the tile draws it under the five lines (${JSON.stringify(down)})`, ok(down, "fing↓", "below"));
+  await step("y", 3);
+  const breath = await settled("breath fing↓");
+  check(`y: a breath mark in the file, and one drawn in the tile (${JSON.stringify(breath)})`, ok(breath, "breath fing↓"));
+  await step("h", 4);
+  const three = await settled("breath fermata fing↓");
+  check(`a fermata beside them: three marks on the one note, all drawn (${JSON.stringify(three)})`, ok(three, "breath fermata fing↓"));
+  // the note is deleted: what is about the NOTE goes with it — the fingering, the fixture's slur — out of the file
+  // and off the page; what belongs to the MOMENT stays, on the rest that took its place: the fermata and the
+  // breath mark (the user, 2026-11-27: one rule for every mark)
+  const slurs = await page.evaluate((id) => (window.__SESSION__.saveDocument().match(new RegExp(`<slur\\b[^>]*"#${id}"`, "g")) ?? []).length, NOTE);
+  await step("Delete", 5);
+  let gone = await read();
+  for (let t = 0; t < 60 && gone.drawn !== "breath fermata"; t++) { await page.waitForTimeout(250); gone = await read(); }
+  const left = await page.evaluate((id) => {
+    const xml = window.__SESSION__.saveDocument();
+    const s = window.__SESSION__;
+    const fermata = /<fermata\b[^>]*startid="#([^"]+)"/.exec(/<measure\b[\s\S]*?<\/measure>/.exec(xml)[0])?.[1];
+    const m1 = /<measure\b[\s\S]*?<\/measure>/.exec(xml)[0];
+    return { named: xml.includes(`"#${id}"`), fermataOn: fermata ? s.index.byId.get(fermata)?.tag ?? "nothing" : "none", fings: (m1.match(/<fing\b/g) ?? []).length };
+  }, NOTE);
+  check(`Delete takes the fingering and the ${slurs} slur with the note — nothing in the file names it or any note that is gone — and leaves the fermata and the breath mark, on the rest, drawn (${JSON.stringify({ ...gone, ...left })})`, slurs > 0 && !left.named && left.fermataOn === "rest" && gone.drawn === "breath fermata" && gone.orphans === 0);
+  // …and a mark left standing on a rest can still be taken off there by its own key: the breath mark's writes none on
+  // a rest, and removes the one that stands on it
+  await step("y", 6);
+  let after = await read();
+  for (let t = 0; t < 60 && after.drawn !== "fermata"; t++) { await page.waitForTimeout(250); after = await read(); }
+  check(`y on that rest takes the breath mark off it (drawn: ${after.drawn})`, after.drawn === "fermata" && (await page.evaluate(() => !/<breath\b/.test(/<measure\b[\s\S]*?<\/measure>/.exec(window.__SESSION__.saveDocument())[0]))));
+  await step("Control+z", 5);
+  await step("Control+z", 4);
+  const back = await settled("breath fermata fing↓");
+  const slursBack = await page.evaluate((id) => (window.__SESSION__.saveDocument().match(new RegExp(`<slur\\b[^>]*"#${id}"`, "g")) ?? []).length, NOTE);
+  check(`one undo brings the note back with all of them, drawn (${JSON.stringify(back)}, ${slursBack} slur)`, ok(back, "breath fermata fing↓") && slursBack === slurs);
+  for (let i = 0; i < 4; i++) await page.keyboard.press("Control+z");
+  await page.waitForFunction((d) => window.__SESSION__.stack.undoDepth === d, depth0, { timeout: 15000 });
+  check("the round unwinds", (await read()).file === "");
+}
+
+// --- 7h7. alt+p: the dynamics grid (the user, 2026-11-27) ---
+{
+  const depth0 = await page.evaluate(() => window.__SESSION__.stack.undoDepth);
+  const NOTE = "cc-m1n2";
+  for (let t = 0; t < 5; t++) {
+    const ok = await page.locator(`g[id="${NOTE}"] use`).first().click({ force: true })
+      .then(() => page.waitForFunction((x) => document.querySelector("main").dataset.caret === x, NOTE, { timeout: 1500 }))
+      .catch(() => null);
+    if (ok) break;
+  }
+  const grid = () => page.evaluate(() => {
+    const g = document.querySelector("[data-dyn-pick]");
+    return g ? { cells: [...g.querySelectorAll("[data-dyn]")].map((b) => b.dataset.dyn).join(" "), lit: g.querySelector("[data-lit]")?.dataset.dyn ?? null, has: g.querySelector("[data-has]")?.dataset.dyn ?? null } : null;
+  });
+  const dynamOf = () => page.evaluate((id) => window.__SESSION__.dynamAt(id), NOTE);
+  const drawn = (text) => page.waitForFunction(([id, text]) => {
+    const tile = document.querySelector(`.tile g[id="${id}"]`)?.closest("svg");
+    const d = tile?.querySelector("g.dynam");
+    return text === null ? tile && !d : !!d;
+  }, [NOTE, text], { timeout: 15000 }).then(() => true).catch(() => false);
+  const opened = async () => { await page.keyboard.press("Alt+p"); await page.waitForFunction(() => document.querySelector("[data-dyn-pick]"), null, { timeout: 5000 }); };
+
+  await opened();
+  const first = await grid();
+  check(`alt+p opens a grid of fourteen dynamics in two rows and the three hairpins of one note in a third, a cell lit, nothing written yet (${JSON.stringify(first)})`, first.cells === "pp p mp mf f ff fff fp sfp sf sfz fz rinf rfz < > <>" && first.lit === "mf" && first.has === null && (await dynamOf()) === null);
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowRight");
+  check(`the arrows move the lit cell (${(await grid()).lit})`, (await grid()).lit === "ff");
+  await page.keyboard.press("ArrowDown");
+  check(`…down a row (${(await grid()).lit})`, (await grid()).lit === "rinf");
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowRight"); // the row's end: it stays
+  check(`…and stop at the row's end (${(await grid()).lit})`, (await grid()).lit === "rfz");
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => !document.querySelector("[data-dyn-pick]"), null, { timeout: 5000 });
+  check("esc leaves, and nothing was written", (await dynamOf()) === null && (await page.evaluate((d) => window.__SESSION__.stack.undoDepth === d, depth0)));
+
+  await opened();
+  await page.keyboard.press("f");
+  await page.keyboard.press("p"); // f, then p: fp
+  check(`typing the dynamic's letters goes to it (${(await grid()).lit})`, (await grid()).lit === "fp");
+  await page.keyboard.press("Enter");
+  await page.waitForFunction((d) => window.__SESSION__.stack.undoDepth === d + 1, depth0, { timeout: 10000 });
+  check(`enter writes it on the note, in the file and on the tile, and the grid is gone (${await dynamOf()})`, (await dynamOf()) === "fp" && (await drawn("fp")) && (await grid()) === null);
+
+  await opened();
+  const again = await grid();
+  check(`opened again, the grid shows what the note has (${JSON.stringify({ lit: again.lit, has: again.has })})`, again.lit === "fp" && again.has === "fp");
+  await page.locator('[data-dyn="pp"]').click();
+  await page.waitForFunction((d) => window.__SESSION__.stack.undoDepth === d + 2, depth0, { timeout: 10000 });
+  const one = await page.evaluate((id) => (window.__SESSION__.saveDocument().match(new RegExp(`<dynam\\b[^>]*"#${id}"`, "g")) ?? []).length, NOTE);
+  check(`a click on another cell changes the note's dynamic — one dynamic, not two (${await dynamOf()}, ${one})`, (await dynamOf()) === "pp" && one === 1);
+
+  await opened();
+  await page.keyboard.press("Enter"); // the lit cell is the one it has
+  await page.waitForFunction((d) => window.__SESSION__.stack.undoDepth === d + 3, depth0, { timeout: 10000 });
+  check("the one it has, chosen again, takes it off — from the file and the tile", (await dynamOf()) === null && (await drawn(null)));
+
+  // in input mode too, on the note just entered — and a click on the score closes it
+  await opened();
+  await page.locator('g[id="cc-m1n1"] use').first().click({ force: true });
+  await page.waitForFunction(() => !document.querySelector("[data-dyn-pick]"), null, { timeout: 5000 }).catch(() => null);
+  check("a click on the score closes the grid", (await grid()) === null);
+  for (let i = 0; i < 3; i++) await page.keyboard.press("Control+z");
+  await page.waitForFunction((d) => window.__SESSION__.stack.undoDepth === d, depth0, { timeout: 15000 });
+  check("the dynamics round unwinds", (await dynamOf()) === null);
+}
+
+// --- 7h8. the menu's repair: marks that name no note (the user, 2026-11-27) ---
+{
+  const depth0 = await page.evaluate(() => window.__SESSION__.stack.undoDepth);
+  const press = async () => {
+    await page.locator("[data-menu-toggle]").click();
+    await page.locator("[data-remove-stranded]").click();
+    await page.waitForTimeout(150);
+    return page.evaluate(() => document.querySelector("[data-notice]").textContent);
+  };
+  const sound = await press();
+  check(`on a sound score the repair says there is nothing to take, and leaves nothing to undo ("${sound}")`, /no mark in this score/.test(sound) && (await page.evaluate((d) => window.__SESSION__.stack.undoDepth === d, depth0)));
+  // a mark that names no note, as a file from elsewhere may bring one (put straight into the document: no key can make one any more)
+  await page.evaluate(() => window.__SESSION__.score.measures[0].children.push({ tag: "fermata", attrs: { "xml:id": "zz-lost", staff: "1", startid: "#zz-nobody" }, children: [] }));
+  const said = await press();
+  const after = await page.evaluate(() => ({ depth: window.__SESSION__.stack.undoDepth, there: window.__SESSION__.saveDocument().includes("zz-lost") }));
+  check(`with one in the file it takes it out, says how many, in one undo step ("${said}")`, /1 mark that named no note removed/.test(said) && !after.there && after.depth === depth0 + 1);
+  await page.keyboard.press("Control+z");
+  await page.waitForFunction((d) => window.__SESSION__.stack.undoDepth === d, depth0, { timeout: 10000 });
+  check("undo puts it back as it came", await page.evaluate(() => window.__SESSION__.saveDocument().includes("zz-lost")));
+  await page.evaluate(() => { const m = window.__SESSION__.score.measures[0]; m.children = m.children.filter((c) => typeof c === "string" || c.attrs["xml:id"] !== "zz-lost"); });
+}
+
+// --- 7h9. cross-staff: a selection across two staves, then alt+b (the user, 2026-11-27: nothing moves) ---
+{
+  const depth0 = await page.evaluate(() => window.__SESSION__.stack.undoDepth);
+  const click = async (id, shift = false) => {
+    for (let t = 0; t < 5; t++) {
+      const ok = await page.locator(`g[id="${id}"] use`).first().click({ force: true, ...(shift ? { modifiers: ["Shift"] } : {}) })
+        .then(() => page.waitForFunction((x) => document.querySelector("main").dataset.caret === x, id, { timeout: 1500 }))
+        .catch(() => null);
+      if (ok) return;
+    }
+    throw new Error(`7h9: the caret never landed on ${id}`);
+  };
+  /** The two notes of the upper staff's first measure: the staff each says it is drawn on, and the staff whose five lines it is drawn among. */
+  const read = () => page.evaluate(() => {
+    const xml = window.__SESSION__.saveDocument();
+    const file = ["cc-m1n1", "cc-m1n2"].map((id) => /staff="(\d)"/.exec(new RegExp(`<note[^>]*xml:id="${id}"[^>]*>`).exec(xml)[0])?.[1] ?? "-").join("");
+    const tile = document.querySelector('.tile[data-index="0"] svg');
+    const lines = (n) => [...(tile?.querySelector(`g.staff[id="cc-m1s${n}"]`)?.querySelectorAll(":scope > path") ?? [])].map((l) => l.getBoundingClientRect());
+    const band = (n) => { const l = lines(n); return l.length ? [Math.min(...l.map((r) => r.top)) - 30, Math.max(...l.map((r) => r.bottom)) + 30] : null; };
+    const on = (id) => { const head = tile?.querySelector(`g[id="${id}"] .notehead, g[id="${id}"] use`)?.getBoundingClientRect(); if (!head) return "?"; const y = head.top + head.height / 2; const b1 = band(1), b2 = band(2); return b2 && y >= b2[0] && y <= b2[1] ? "2" : b1 && y >= b1[0] && y <= b1[1] ? "1" : "?"; };
+    const voice = window.__SESSION__.index.eventsAt(0, 1, 1).join(",");
+    return { file, drawn: on("cc-m1n1") + on("cc-m1n2"), voice };
+  });
+  const settled = async (file, drawn) => {
+    for (let t = 0; t < 60; t++) {
+      const r = await read();
+      if (r.file === file && r.drawn === drawn) return r;
+      await page.waitForTimeout(250);
+    }
+    return read();
+  };
+  const start = await read();
+  await click("cc-m1n1");
+  await click("cc-m1n3", true); // a note of the lower staff: a whole note, it lasts the measure
+  await page.keyboard.press("Alt+b");
+  await page.waitForFunction((d) => window.__SESSION__.stack.undoDepth === d + 1, depth0, { timeout: 10000 });
+  const said = await page.evaluate(() => document.querySelector("[data-notice]").textContent);
+  const across = await settled("22", "22");
+  check(`alt+b on it: the upper voice's two notes say staff 2 in the file, are DRAWN among the lower staff's lines, and are still the upper staff's voice (${JSON.stringify(across)}, was ${JSON.stringify(start)})`, across.file === "22" && across.drawn === "22" && across.voice === start.voice && start.file === "--" && start.drawn === "11");
+  check(`the notice says what happened (${said})`, /2 notes drawn on staff 2/.test(said));
+  // the same gesture again brings them home
+  await click("cc-m1n1");
+  await click("cc-m1n3", true);
+  await page.keyboard.press("Alt+b");
+  await page.waitForFunction((d) => window.__SESSION__.stack.undoDepth === d + 2, depth0, { timeout: 10000 });
+  const home = await settled("--", "11");
+  check(`the same again brings them home (${JSON.stringify(home)})`, home.file === "--" && home.drawn === "11");
+  // a selection on ONE staff still auto-beams
+  await click("cc-m1n1");
+  await click("cc-m1n2", true);
+  await page.keyboard.press("Alt+b");
+  await page.waitForTimeout(200);
+  check(`a selection on one staff is still the auto-beam (${await page.evaluate(() => document.querySelector("[data-notice]").textContent)})`, /auto-beamed/.test(await page.evaluate(() => document.querySelector("[data-notice]").textContent)));
+  const depth1 = await page.evaluate(() => window.__SESSION__.stack.undoDepth);
+  for (let i = 0; i < depth1 - depth0; i++) await page.keyboard.press("Control+z");
+  await page.waitForFunction((d) => window.__SESSION__.stack.undoDepth === d, depth0, { timeout: 15000 });
+  check("the cross-staff round unwinds", (await read()).file === "--");
+}
+
+// --- 7h10. shift+L: a line from note to note, between the staves; ")": parentheses round an accidental ---
+{
+  const depth0 = await page.evaluate(() => window.__SESSION__.stack.undoDepth);
+  const click = async (id, shift = false) => {
+    for (let t = 0; t < 5; t++) {
+      const ok = await page.locator(`g[id="${id}"] use`).first().click({ force: true, ...(shift ? { modifiers: ["Shift"] } : {}) })
+        .then(() => page.waitForFunction((x) => document.querySelector("main").dataset.caret === x, id, { timeout: 1500 }))
+        .catch(() => null);
+      if (ok) return;
+    }
+    throw new Error(`7h10: the caret never landed on ${id}`);
+  };
+  const line = () => page.evaluate(() => {
+    const m = /<measure\b[\s\S]*?<\/measure>/.exec(window.__SESSION__.saveDocument())[0];
+    const g = /<gliss\b[^>]*>/.exec(m)?.[0];
+    return { file: g ? `${/startid="#([^"]+)"/.exec(g)[1]}>${/endid="#([^"]+)"/.exec(g)[1]} ${/lform="(\w+)"/.exec(g)[1]} staff ${/staff="([^"]+)"/.exec(g)[1]}` : "none", drawn: document.querySelectorAll('.tile[data-index="0"] svg g.gliss').length };
+  });
+  const settled = async (file, drawn) => { for (let t = 0; t < 60; t++) { const r = await line(); if (r.file === file && r.drawn === drawn) return r; await page.waitForTimeout(250); } return line(); };
+  // from the lower staff's whole note to the upper staff's SECOND note: the lower one starts first
+  await click("cc-m1n2");
+  await click("cc-m1n3", true);
+  await page.keyboard.press("Shift+L");
+  await page.waitForFunction((d) => window.__SESSION__.stack.undoDepth === d + 1, depth0, { timeout: 10000 });
+  const solid = await settled("cc-m1n3>cc-m1n2 solid staff 1 2", 1);
+  check(`shift+L on two notes of different staves: a line from the one that starts first, in the file and drawn (${JSON.stringify(solid)})`, solid.file === "cc-m1n3>cc-m1n2 solid staff 1 2" && solid.drawn === 1);
+  await click("cc-m1n2");
+  await click("cc-m1n3", true);
+  await page.keyboard.press("Shift+L");
+  await page.waitForFunction((d) => window.__SESSION__.stack.undoDepth === d + 2, depth0, { timeout: 10000 });
+  check(`again: dotted (${(await settled("cc-m1n3>cc-m1n2 dotted staff 1 2", 1)).file})`, (await line()).file === "cc-m1n3>cc-m1n2 dotted staff 1 2");
+  for (let i = 0; i < 2; i++) { await click("cc-m1n2"); await click("cc-m1n3", true); await page.keyboard.press("Shift+L"); await page.waitForFunction((d) => window.__SESSION__.stack.undoDepth === d, depth0 + 3 + i, { timeout: 10000 }); }
+  const off = await settled("none", 0);
+  check(`wavy, then none: gone from the file and the tile (${JSON.stringify(off)})`, off.file === "none" && off.drawn === 0);
+  // two notes that start together are refused, and say why
+  await click("cc-m1n1");
+  await click("cc-m1n3", true);
+  await page.keyboard.press("Shift+L");
+  await page.waitForTimeout(200);
+  check(`two notes that start together are refused (${await page.evaluate(() => document.querySelector("[data-notice]").textContent)})`, /start together/.test(await page.evaluate(() => document.querySelector("[data-notice]").textContent)));
+  // parentheses: a sharp on the note, then ")"
+  await click("cc-m1n2");
+  await page.keyboard.press("s");
+  await page.waitForFunction((d) => window.__SESSION__.stack.undoDepth === d + 5, depth0, { timeout: 10000 });
+  await page.keyboard.press(")");
+  await page.waitForFunction((d) => window.__SESSION__.stack.undoDepth === d + 6, depth0, { timeout: 10000 });
+  const paren = await page.evaluate(() => /<accid\b[^>]*accid="s"[^>]*enclose="paren"|<accid\b[^>]*enclose="paren"[^>]*accid="s"/.test(window.__SESSION__.saveDocument()));
+  const drawnParen = await page.waitForFunction(() => { const acc = document.querySelector('.tile[data-index="0"] svg g[id="cc-m1n2"] g.accid'); return acc && acc.querySelectorAll("use").length >= 3; }, null, { timeout: 15000 }).then(() => true).catch(() => false);
+  check(`")" puts the note's sharp in parentheses: in the file, and three glyphs where one stood (${paren}, ${drawnParen})`, paren && drawnParen);
+  const depth1 = await page.evaluate(() => window.__SESSION__.stack.undoDepth);
+  for (let i = 0; i < depth1 - depth0; i++) await page.keyboard.press("Control+z");
+  await page.waitForFunction((d) => window.__SESSION__.stack.undoDepth === d, depth0, { timeout: 15000 });
+  check("the line and parentheses round unwinds", (await line()).file === "none" && (await page.evaluate(() => !/enclose=/.test(window.__SESSION__.saveDocument()))));
+}
+
+// --- 7h11. a barline inside a measure, a fermata over the barline, an ornament's accidental (2026-11-27) ---
+{
+  const depth0 = await page.evaluate(() => window.__SESSION__.stack.undoDepth);
+  const at = async (id) => {
+    for (let t = 0; t < 5; t++) {
+      const ok = await page.locator(`g[id="${id}"] use`).first().click({ force: true })
+        .then(() => page.waitForFunction((x) => document.querySelector("main").dataset.caret === x, id, { timeout: 1500 }))
+        .catch(() => null);
+      if (ok) return;
+    }
+    throw new Error(`7h11: the caret never landed on ${id}`);
+  };
+  const m1 = () => page.evaluate(() => /<measure\b[\s\S]*?<\/measure>/.exec(window.__SESSION__.saveDocument())[0]);
+  const said = () => page.evaluate(() => document.querySelector("[data-notice]").textContent);
+  const press = async (keys, n) => { await page.keyboard.press(keys); await page.waitForFunction((d) => window.__SESSION__.stack.undoDepth === d, depth0 + n, { timeout: 10000 }); };
+  // ONE cycle: the measure's own barline, double then final (7h3b holds those three presses, with the caret in
+  // mid-measure where no barline can stand inside) — and, where every staff has a note starting, on to one INSIDE
+  // the measure. m3: four quarters over two halves; before the third quarter both staves start a note.
+  const m3 = () => page.evaluate(() => { const s = window.__SESSION__; const m = s.score.measures[2]; const layers = []; const walk = (el) => { for (const c of el.children) { if (typeof c === "string") continue; if (c.tag === "layer") layers.push(c.children.filter((x) => typeof x !== "string").map((x) => (x.tag === "barLine" ? `|${x.attrs.form}|` : x.tag[0])).join("")); else walk(c); } }; walk(m); return `${m.attrs.right ?? "single"} ${layers.join(" / ")}`; });
+  const m3start = await m3();
+  await at("cc-m3n3");
+  const seen = [];
+  for (let i = 0; i < 5; i++) { await press("Alt+l", i + 1); seen.push(await m3()); }
+  check(`alt+l on m3's third quarter cycles the measure's double and final, then a double and a final INSIDE it on both staves, then none (${seen.join(" → ")})`, seen.join(" → ") === "dbl nnnn / nn → end nnnn / nn → single nn|dbl|nn / n|dbl|n → single nn|end|nn / n|end|n → single nnnn / nn" && m3start === "single nnnn / nn");
+  for (let i = 0; i < 2; i++) await page.keyboard.press("Control+z");
+  await page.waitForFunction((d) => window.__SESSION__.stack.undoDepth === d, depth0 + 3, { timeout: 10000 });
+  const barDrawn = await page.waitForFunction(() => document.querySelectorAll('.tile[data-index="2"] svg g.layer g.barLine').length >= 2, null, { timeout: 15000 }).then(() => true).catch(() => false);
+  check(`…and the one inside is drawn in the tile, in both staves (${await m3()})`, barDrawn && (await m3()) === "single nn|dbl|nn / n|dbl|n");
+  for (let i = 0; i < 3; i++) await page.keyboard.press("Control+z");
+  await page.waitForFunction((d) => window.__SESSION__.stack.undoDepth === d, depth0, { timeout: 10000 });
+  // a fermata over the barline: shift+H on the measure's last note
+  await at("cc-m1n2");
+  await press("Shift+H", 1);
+  const ferm = /<fermata\b[^>]*>/.exec(await m1())?.[0] ?? "";
+  const drawn = await page.waitForFunction(() => document.querySelector('.tile[data-index="0"] svg g.fermata'), null, { timeout: 15000 }).then(() => true).catch(() => false);
+  check(`shift+H on the measure's last note: a fermata on the beat past the last, on no note, drawn (${ferm})`, /tstamp="5"/.test(ferm) && !/startid/.test(ferm) && drawn);
+  await press("Shift+H", 2);
+  check("again: it is gone", !/<fermata\b/.test(await m1()));
+  // an ornament's accidental: a trill by the ornament key (tremolo, then trill), then shift+W
+  await press("w", 3);
+  await press("w", 4);
+  await press("Shift+W", 5);
+  check(`shift+W gives the trill a sharp above ("${await said()}")`, /trill ♯ above/.test(await said()) && /<trill\b[^>]*accidupper="s"/.test(await m1()));
+  const depth1 = await page.evaluate(() => window.__SESSION__.stack.undoDepth);
+  for (let i = 0; i < depth1 - depth0; i++) await page.keyboard.press("Control+z");
+  await page.waitForFunction((d) => window.__SESSION__.stack.undoDepth === d, depth0, { timeout: 15000 });
+  check("the signs round unwinds", !/<(trill|fermata|barLine)\b/.test(await m1()) && (await m3()) === m3start);
+}
+
+// --- 7h12. the ossia: made from the voices box, drawn small above its measure, swapped in by a click (2026-11-27) ---
+{
+  const depth0 = await page.evaluate(() => window.__SESSION__.stack.undoDepth);
+  const voices = 'select[title^="voices"]';
+  for (let t = 0; t < 5; t++) {
+    const ok = await page.locator('g[id="cc-m2n1"] use').first().click({ force: true })
+      .then(() => page.waitForFunction(() => document.querySelector("main").dataset.caret === "cc-m2n1", null, { timeout: 1500 }))
+      .catch(() => null);
+    if (ok) break;
+  }
+  const read = () => page.evaluate(() => {
+    const s = window.__SESSION__;
+    const xml = s.saveDocument();
+    const m2 = [...xml.matchAll(/<measure\b[\s\S]*?<\/measure>/g)][1][0];
+    const thumb = document.querySelector('.tile[data-index="1"] .ossia');
+    return {
+      saved: /<ossia\b/.test(m2) ? (m2.match(/<(ossia|oLayer|layer)\b/g) ?? []).map((t) => t.slice(1)).slice(0, 3).join(">") : "none",
+      main: s.index.eventsAt(1, 1, 1).map((id) => s.index.byId.get(id).tag[0] + (s.score.measures[1] && (function f(el) { for (const c of el.children) { if (typeof c === "string") continue; if (c.attrs["xml:id"] === id) return c.attrs.dur ?? ""; const r = f(c); if (r !== null) return r; } return null; })(s.score.measures[1]))).join(" "),
+      thumb: thumb ? { notes: thumb.querySelectorAll("g.note").length, staves: thumb.querySelectorAll("g.staff").length, small: thumb.getBoundingClientRect().height < (document.querySelector('.tile[data-index="1"] [data-tile-frame]').getBoundingClientRect().height) } : null,
+      options: [...document.querySelectorAll('select[title^="voices"] option')].map((o) => o.value).filter((v) => v.startsWith("ossia")).join(","),
+    };
+  });
+  const settled = async (want) => { for (let t = 0; t < 60; t++) { const r = await read(); if (want(r)) return r; await page.waitForTimeout(250); } return read(); };
+  const start = await read();
+  check(`with no ossia the voices box offers to add one, and the measure has none (${JSON.stringify(start)})`, start.options === "ossia:add" && start.saved === "none" && start.thumb === null);
+  await page.selectOption(voices, "ossia:add");
+  await page.waitForFunction((d) => window.__SESSION__.stack.undoDepth === d + 1, depth0, { timeout: 10000 });
+  const made = await settled((r) => r.thumb !== null);
+  check(`"add an ossia": the file holds an <ossia> with the alternative and the main text; a small drawing of one staff with the measure's note sits at the top of the tile; the measure itself is unchanged (${JSON.stringify(made)})`, made.saved === "ossia>oLayer>layer" && made.thumb !== null && made.thumb.notes === 1 && made.thumb.staves === 1 && made.thumb.small && made.main === start.main && made.options === "ossia:swap,ossia:remove");
+  // a click on the small one swaps it in; a half note entered there changes the measure's text, and the small one is now the old text
+  await page.locator('.tile[data-index="1"] .ossia').click();
+  await page.waitForFunction((d) => window.__SESSION__.stack.undoDepth === d + 2, depth0, { timeout: 10000 });
+  check(`a click on it swaps it in: the caret is in the measure, on its text (${await page.evaluate(() => document.querySelector("main").dataset.caret)})`, await page.evaluate(() => { const s = window.__SESSION__; return s.index.eventsAt(1, 1, 1).includes(document.querySelector("main").dataset.caret) && document.querySelector("main").dataset.caret !== "cc-m2n1"; }));
+  await page.keyboard.press("i");
+  await page.keyboard.press("6"); // a half note
+  await page.keyboard.press("a");
+  await page.keyboard.press("Escape");
+  await page.waitForFunction((d) => window.__SESSION__.stack.undoDepth === d + 3, depth0, { timeout: 10000 });
+  const changed = await settled((r) => r.thumb !== null && r.main !== start.main);
+  check(`typing changes the text that was swapped in, not the one set aside (${JSON.stringify(changed)})`, changed.main !== start.main && changed.thumb.notes === 1);
+  // page view: the main text only — what is the measure's text now
+  await page.locator("button", { hasText: "page view" }).click();
+  await page.waitForFunction(() => document.querySelector(".page svg g.note"), null, { timeout: 60000 });
+  const inPage = await page.evaluate(() => ({ ossia: !!document.querySelector(".page .ossia"), old: !!document.querySelector('.page svg g[id="cc-m2n1"]') }));
+  check(`the page view draws the measure's text and no ossia (${JSON.stringify(inPage)})`, !inPage.ossia && !inPage.old);
+  await page.locator("button", { hasText: "edit view" }).click();
+  await page.waitForFunction(() => document.querySelector('.tile[data-index="1"] .ossia'), null, { timeout: 60000 });
+  // swapped back from the voices box; removed; all undone
+  for (let t = 0; t < 5; t++) {
+    const id = await page.evaluate(() => window.__SESSION__.index.eventsAt(1, 1, 1)[0]);
+    const ok = await page.locator(`g[id="${id}"] use`).first().click({ force: true }).then(() => page.waitForFunction((x) => document.querySelector("main").dataset.caret === x, id, { timeout: 1500 })).catch(() => null);
+    if (ok) break;
+  }
+  await page.selectOption(voices, "ossia:swap");
+  await page.waitForFunction((d) => window.__SESSION__.stack.undoDepth === d + 4, depth0, { timeout: 10000 });
+  const back = await settled((r) => r.main === start.main);
+  check(`"swap with the ossia" in the voices box brings the first text back as the measure's (${JSON.stringify(back)})`, back.main === start.main && back.saved === "ossia>oLayer>layer");
+  for (let t = 0; t < 5; t++) {
+    const ok = await page.locator('g[id="cc-m2n1"] use').first().click({ force: true }).then(() => page.waitForFunction(() => document.querySelector("main").dataset.caret === "cc-m2n1", null, { timeout: 1500 })).catch(() => null);
+    if (ok) break;
+  }
+  await page.selectOption(voices, "ossia:remove");
+  await page.waitForFunction((d) => window.__SESSION__.stack.undoDepth === d + 5, depth0, { timeout: 10000 });
+  const gone = await settled((r) => r.thumb === null);
+  check(`"remove the ossia": gone from the file and from the tile (${JSON.stringify(gone)})`, gone.saved === "none" && gone.thumb === null && gone.main === start.main);
+  for (let i = 0; i < 5; i++) await page.keyboard.press("Control+z");
+  await page.waitForFunction((d) => window.__SESSION__.stack.undoDepth === d, depth0, { timeout: 15000 });
+  check("the ossia round unwinds", (await read()).saved === "none");
+}
+
+// --- 7h13. ")" on a hairpin selected from end to end: the editor's hairpin, dashed (the user, 2026-11-27) ---
+// The print has such a hairpin in parentheses; Verovio draws none round a hairpin, and a dashed one is the other
+// sign for it. Over a barline: the second measure's tile draws only a CONTINUATION, and that is dashed too.
+{
+  const depth0 = await page.evaluate(() => window.__SESSION__.stack.undoDepth);
+  const click = async (id, shift = false) => {
+    for (let t = 0; t < 5; t++) {
+      const ok = await page.locator(`g[id="${id}"] use`).first().click({ force: true, ...(shift ? { modifiers: ["Shift"] } : {}) })
+        .then(() => page.waitForFunction((x) => document.querySelector("main").dataset.caret === x, id, { timeout: 1500 }))
+        .catch(() => null);
+      if (ok) return;
+    }
+    throw new Error(`7h13: the caret never landed on ${id}`);
+  };
+  const A = "cc-m1n1", B = "cc-m2n1";
+  const press = async (keys, n, from = A, to = B) => {
+    await click(from);
+    await click(to, true);
+    await page.keyboard.press(keys);
+    await page.waitForFunction((d) => window.__SESSION__.stack.undoDepth === d, depth0 + n, { timeout: 10000 });
+  };
+  /** The hairpin from A to B as the file has it, and — per tile it runs through — how many hairpins are drawn and how many of them dashed. */
+  const read = () => page.evaluate(([a, b]) => {
+    const tag = [...window.__SESSION__.saveDocument().matchAll(/<hairpin\b[^>]*>/g)].map((m) => m[0]).find((t) => t.includes(`startid="#${a}"`) && t.includes(`endid="#${b}"`));
+    const tile = (i) => { const all = [...document.querySelectorAll(`.tile[data-index="${i}"] svg g.hairpin`)]; return `${all.filter((g) => g.querySelector("[stroke-dasharray]")).length}/${all.length}`; };
+    return { file: tag ? `${/form="(\w+)"/.exec(tag)[1]}${/lform="(\w+)"/.exec(tag) ? " " + /lform="(\w+)"/.exec(tag)[1] : ""}` : "none", tiles: `${tile(0)} ${tile(1)}` };
+  }, [A, B]);
+  const settled = async (file, tiles) => { for (let t = 0; t < 60; t++) { const r = await read(); if (r.file === file && r.tiles === tiles) return r; await page.waitForTimeout(250); } return read(); };
+  const start = await read();
+  const [n0, n1] = start.tiles.split(" ").map((t) => Number(t.split("/")[1]));
+  await press("p", 1);
+  const solid = await settled("cres", `0/${n0 + 1} 0/${n1 + 1}`);
+  check(`a hairpin over the barline: in the file, drawn in both measures' tiles, solid (${JSON.stringify(start)} → ${JSON.stringify(solid)})`, start.file === "none" && solid.file === "cres" && solid.tiles === `0/${n0 + 1} 0/${n1 + 1}`);
+  await press(")", 2);
+  const dashed = await settled("cres dashed", `1/${n0 + 1} 1/${n1 + 1}`);
+  const said = await page.evaluate(() => document.querySelector("[data-notice]").textContent);
+  check(`")" with the hairpin selected from end to end: dashed in the file and in BOTH tiles — the one that only continues it too (${JSON.stringify(dashed)}; "${said}")`, dashed.file === "cres dashed" && dashed.tiles === `1/${n0 + 1} 1/${n1 + 1}` && /the hairpin is dashed/.test(said));
+  await page.locator("button", { hasText: "page view" }).click();
+  await page.waitForFunction(() => document.querySelector(".page svg g.hairpin"), null, { timeout: 60000 });
+  const inPage = await page.evaluate(() => { const all = [...document.querySelectorAll(".page svg g.hairpin")]; return `${all.filter((g) => g.querySelector("[stroke-dasharray]")).length}/${all.length}`; });
+  check(`the page view draws it dashed (${inPage})`, Number(inPage.split("/")[0]) >= 1);
+  await page.locator("button", { hasText: "edit view" }).click();
+  await page.waitForFunction(() => document.querySelector('.tile[data-index="0"] svg g.hairpin'), null, { timeout: 60000 });
+  await press("p", 3);
+  const dim = await settled("dim dashed", `1/${n0 + 1} 1/${n1 + 1}`);
+  check(`the hairpin key turns it into a decrescendo and keeps the dash (${JSON.stringify(dim)})`, dim.file === "dim dashed" && dim.tiles === `1/${n0 + 1} 1/${n1 + 1}`);
+  await press(")", 4);
+  const again = await settled("dim", `0/${n0 + 1} 0/${n1 + 1}`);
+  check(`")" again: solid, in the file and in both tiles (${JSON.stringify(again)})`, again.file === "dim" && again.tiles === `0/${n0 + 1} 0/${n1 + 1}`);
+  // picked from its last note back to its first: the same hairpin
+  await press(")", 5, B, A);
+  const backwards = await settled("dim dashed", `1/${n0 + 1} 1/${n1 + 1}`);
+  check(`selected from its last note back to its first, ")" finds the same hairpin (${JSON.stringify(backwards)})`, backwards.file === "dim dashed");
+  // one note alone: the key is what it was — nothing on this note takes parentheses, and the refusal says where a hairpin's are
+  await click(B);
+  await page.keyboard.press(")");
+  await page.waitForTimeout(300);
+  const alone = await page.evaluate(() => document.querySelector("[data-notice]").textContent);
+  check(`on one note alone the key is what it was, and its refusal names the gesture ("${alone.slice(0, 150)}")`, /parentheses refused/.test(alone) && /select it from its first note to its last/.test(alone) && (await page.evaluate((d) => window.__SESSION__.stack.undoDepth === d, depth0 + 5)));
+  for (let i = 0; i < 5; i++) await page.keyboard.press("Control+z");
+  await page.waitForFunction((d) => window.__SESSION__.stack.undoDepth === d, depth0, { timeout: 15000 });
+  const undone = await settled("none", `0/${n0} 0/${n1}`);
+  check(`the editorial hairpin round unwinds (${JSON.stringify(undone)})`, undone.file === "none" && undone.tiles === start.tiles);
+}
+
+// --- 7h14. shift+P on ONE note: Ped. → ✱Ped. → ✱ → none, drawn (the user, 2026-11-27) ---
+// A "Ped." with no printed release, the print's "Ped. Ped.", the change on one chord (the campaign's bug 12 and
+// "an extra ✱"): E650 is the Ped. glyph, E655 the release; a change is both in ONE sign, side by side.
+{
+  const depth0 = await page.evaluate(() => window.__SESSION__.stack.undoDepth);
+  const click = async (id, shift = false) => {
+    for (let t = 0; t < 5; t++) {
+      const ok = await page.locator(`g[id="${id}"] use`).first().click({ force: true, ...(shift ? { modifiers: ["Shift"] } : {}) })
+        .then(() => page.waitForFunction((x) => document.querySelector("main").dataset.caret === x, id, { timeout: 1500 }))
+        .catch(() => null);
+      if (ok) return;
+    }
+    throw new Error(`7h14: the caret never landed on ${id}`);
+  };
+  /** The pedal signs of measure 1 as the file has them, and as its tile draws them (per sign: its glyphs). */
+  const read = () => page.evaluate(() => {
+    const file = window.__SESSION__.score.measures[0].children.filter((c) => typeof c !== "string" && c.tag === "pedal").map((c) => `${c.attrs.dir}@${c.attrs.startid.slice(1)}`).join(" ");
+    const drawn = [...document.querySelectorAll('.tile[data-index="0"] svg g.pedal')].map((g) => [...g.querySelectorAll("use")].map((u) => /E65[05]/.exec(u.getAttribute("xlink:href") ?? u.getAttribute("href") ?? "")?.[0] ?? "?").join("+")).sort().join(" ");
+    return { file: file || "none", drawn: drawn || "none" };
+  });
+  const settled = async (file, drawn) => { for (let t = 0; t < 60; t++) { const r = await read(); if (r.file === file && r.drawn === drawn) return r; await page.waitForTimeout(250); } return read(); };
+  const step = async (n) => { await page.keyboard.press("Shift+P"); await page.waitForFunction((d) => window.__SESSION__.stack.undoDepth === d, depth0 + n, { timeout: 10000 }); };
+  const N = "cc-m1n2";
+  await click(N);
+  const seen = [];
+  for (const [n, file, drawn] of [[1, `down@${N}`, "E650"], [2, `bounce@${N}`, "E655+E650"], [3, `up@${N}`, "E655"], [4, "none", "none"]]) {
+    await step(n);
+    const r = await settled(file, drawn);
+    seen.push(`${r.file} ${r.drawn}`);
+  }
+  check(`one note, four presses: Ped., the change ✱Ped. in one sign, the release alone, none — in the file and on the tile (${seen.join(" → ")})`,
+    seen.join("|") === [`down@${N} E650`, `bounce@${N} E655+E650`, `up@${N} E655`, "none none"].join("|"));
+  // two runs that meet leave a release and a Ped. stacked on the note they share; one press there makes them the change
+  await click("cc-m1n1"); await click(N, true); await step(5);
+  await click(N); await click("cc-m2n1", true); await step(6);
+  const stacked = await read();
+  await click(N);
+  await step(7);
+  const change = await settled(`down@cc-m1n1 bounce@${N}`, "E650 E655+E650");
+  check(`two pedals that meet on a note stack a release and a Ped. there (${stacked.file}); shift+P on that note alone makes them the change (${JSON.stringify(change)})`,
+    stacked.file === `down@cc-m1n1 up@${N} down@${N}` && change.file === `down@cc-m1n1 bounce@${N}` && change.drawn === "E650 E655+E650");
+  // the run key on the first pedal now: it stands (Ped. at its start, the change at its end) — taken away, the change is a Ped. again
+  await click("cc-m1n1"); await click(N, true); await step(8);
+  const first = await settled(`down@${N}`, "E650");
+  check(`the first pedal taken away with its run selected: the change is the second pedal's Ped. again (${JSON.stringify(first)})`, first.file === `down@${N}`);
+  for (let i = 0; i < 8; i++) await page.keyboard.press("Control+z");
+  await page.waitForFunction((d) => window.__SESSION__.stack.undoDepth === d, depth0, { timeout: 15000 });
+  const undone = await settled("none", "none");
+  check(`the pedal round unwinds (${JSON.stringify(undone)})`, undone.file === "none" && undone.drawn === "none");
+}
+
+// --- 7h15. alt+s, alt+t on ONE note: a slur or a tie open at one end — out to the barline, in from it (the user, 2026-11-27) ---
+// The arcs at a repeat and at an ending. In the file: startid + a tstamp2 at the barline's beat, then tstamp 0 +
+// endid; drawn in the tile and in the page view, and never in the neighbouring measure's tile.
+{
+  const depth0 = await page.evaluate(() => window.__SESSION__.stack.undoDepth);
+  const N = "cc-m1n1";
+  for (let t = 0; t < 5; t++) {
+    const ok = await page.locator(`g[id="${N}"] use`).first().click({ force: true })
+      .then(() => page.waitForFunction((x) => document.querySelector("main").dataset.caret === x, N, { timeout: 1500 }))
+      .catch(() => null);
+    if (ok) break;
+  }
+  /** The open arcs of measure 1 as the file has them, and how many slurs and ties the first two tiles draw. */
+  const read = () => page.evaluate(() => {
+    const els = window.__SESSION__.score.measures[0].children.filter((c) => typeof c !== "string" && (c.tag === "slur" || c.tag === "tie") && !(c.attrs.startid && c.attrs.endid));
+    const file = els.map((c) => `${c.tag}:${c.attrs.startid ? `${c.attrs.startid.slice(1)}>${c.attrs.tstamp2}` : `${c.attrs.tstamp}>${c.attrs.endid.slice(1)}`}`).join(" ");
+    const count = (i) => `${document.querySelectorAll(`.tile[data-index="${i}"] svg g.slur`).length}s${document.querySelectorAll(`.tile[data-index="${i}"] svg g.tie`).length}t`;
+    return { file: file || "none", tiles: `${count(0)} ${count(1)}` };
+  });
+  const settled = async (file, tiles) => { for (let t = 0; t < 60; t++) { const r = await read(); if (r.file === file && (tiles === null || r.tiles === tiles)) return r; await page.waitForTimeout(250); } return read(); };
+  const base = await read();
+  const [s0, t0] = /(\d+)s(\d+)t/.exec(base.tiles).slice(1).map(Number);
+  const next = base.tiles.split(" ")[1];
+  const step = async (keys, n) => { await page.keyboard.press(keys); await page.waitForFunction((d) => window.__SESSION__.stack.undoDepth === d, depth0 + n, { timeout: 10000 }); };
+  await step("Alt+s", 1);
+  const out = await settled(`slur:${N}>0m+5`, `${s0 + 1}s${t0}t ${next}`);
+  const said = await page.evaluate(() => document.querySelector("[data-notice]").textContent);
+  check(`alt+s on one note: an open slur from the note to the barline — in the file, one more slur on its tile, none on the next (${JSON.stringify(base)} → ${JSON.stringify(out)}; "${said.slice(0, 50)}")`,
+    out.file === `slur:${N}>0m+5` && out.tiles === `${s0 + 1}s${t0}t ${next}` && /an open slur, from this note to the barline/.test(said));
+  await step("Alt+s", 2);
+  const inn = await settled(`slur:0>${N}`, `${s0 + 1}s${t0}t ${next}`);
+  check(`alt+s again: arriving at the note from the barline (${JSON.stringify(inn)})`, inn.file === `slur:0>${N}` && inn.tiles === `${s0 + 1}s${t0}t ${next}`);
+  await step("Alt+t", 3);
+  const both = await settled(`slur:0>${N} tie:${N}>0m+5`, `${s0 + 1}s${t0 + 1}t ${next}`);
+  check(`alt+t: an open tie beside it, its own cycle (${JSON.stringify(both)})`, both.file === `slur:0>${N} tie:${N}>0m+5` && both.tiles === `${s0 + 1}s${t0 + 1}t ${next}`);
+  // the page view draws both, from the same file
+  await page.locator("button", { hasText: "page view" }).click();
+  await page.waitForFunction(() => document.querySelector(".page svg g.note"), null, { timeout: 60000 });
+  const inPage = await page.evaluate(() => ({ slurs: document.querySelectorAll(".page svg g.slur").length, ties: document.querySelectorAll(".page svg g.tie").length }));
+  await page.locator("button", { hasText: "edit view" }).click();
+  await page.waitForFunction(() => document.querySelector('.tile[data-index="0"] svg g.note'), null, { timeout: 60000 });
+  await step("Alt+s", 4);
+  await step("Alt+t", 5);
+  await step("Alt+t", 6);
+  const none = await settled("none", base.tiles);
+  await page.locator("button", { hasText: "page view" }).click();
+  await page.waitForFunction(() => document.querySelector(".page svg g.note"), null, { timeout: 60000 });
+  const pageAfter = await page.evaluate(() => ({ slurs: document.querySelectorAll(".page svg g.slur").length, ties: document.querySelectorAll(".page svg g.tie").length }));
+  await page.locator("button", { hasText: "edit view" }).click();
+  await page.waitForFunction(() => document.querySelector('.tile[data-index="0"] svg g.note'), null, { timeout: 60000 });
+  check(`the page view drew the open slur and the open tie, and draws neither once they are cycled away (${JSON.stringify(inPage)} → ${JSON.stringify(pageAfter)})`, inPage.slurs === pageAfter.slurs + 1 && inPage.ties === pageAfter.ties + 1);
+  check(`a third press takes each away: the file and the tiles as they were (${JSON.stringify(none)})`, none.file === "none" && none.tiles === base.tiles);
+  for (let i = 0; i < 6; i++) await page.keyboard.press("Control+z");
+  await page.waitForFunction((d) => window.__SESSION__.stack.undoDepth === d, depth0, { timeout: 15000 });
+  check("the open arcs round unwinds", (await settled("none", base.tiles)).file === "none");
+}
+
+// --- 7h16. the grid's third row: a hairpin, or a swell, under ONE note (the user, 2026-11-27) ---
+// 65 times in the campaign. It ends where the note ends — by time: startid + tstamp2 — and a swell is two
+// hairpins, the second with no note of its own; both stay in their measure.
+{
+  const depth0 = await page.evaluate(() => window.__SESSION__.stack.undoDepth);
+  const NOTE = "cc-m1n2";
+  const caret = async () => {
+    for (let t = 0; t < 5; t++) {
+      const ok = await page.locator(`g[id="${NOTE}"] use`).first().click({ force: true })
+        .then(() => page.waitForFunction((x) => document.querySelector("main").dataset.caret === x, NOTE, { timeout: 1500 }))
+        .catch(() => null);
+      if (ok) return;
+    }
+  };
+  const opened = async () => { await caret(); await page.keyboard.press("Alt+p"); await page.waitForFunction(() => document.querySelector("[data-dyn-pick]"), null, { timeout: 5000 }); };
+  const depth = (n) => page.waitForFunction((d) => window.__SESSION__.stack.undoDepth === d, depth0 + n, { timeout: 10000 });
+  /** The hairpins of measure 1 that end by time, as the file has them; what the session says the note carries; how many hairpins the first two tiles draw. */
+  const read = () => page.evaluate((id) => {
+    const els = window.__SESSION__.score.measures[0].children.filter((c) => typeof c !== "string" && c.tag === "hairpin" && !c.attrs.endid);
+    const file = els.map((c) => `${c.attrs.form}${c.attrs.startid ? "@" + c.attrs.startid.slice(1) : "@beat"}${/^0m\+[\d.]+$/.test(c.attrs.tstamp2 ?? "") ? "" : " BAD-END"}${c.attrs.place ? " " + c.attrs.place : ""}`).join(" + ");
+    const n = (i) => document.querySelectorAll(`.tile[data-index="${i}"] svg g.hairpin`).length;
+    return { file: file || "none", has: window.__SESSION__.hairpinAloneAt(id), tiles: `${n(0)} ${n(1)}` };
+  }, NOTE);
+  const settled = async (file, tiles) => { for (let t = 0; t < 60; t++) { const r = await read(); if (r.file === file && r.tiles === tiles) return r; await page.waitForTimeout(250); } return read(); };
+  const base = await read();
+  const [n0, n1] = base.tiles.split(" ").map(Number);
+
+  await opened();
+  await page.keyboard.press("<");
+  const lit = await page.evaluate(() => document.querySelector("[data-dyn-pick] [data-lit]")?.dataset.dyn);
+  await page.keyboard.press("Enter");
+  await depth(1);
+  const cres = await settled(`cres@${NOTE}`, `${n0 + 1} ${n1}`);
+  const said = await page.evaluate(() => document.querySelector("[data-notice]").textContent);
+  check(`typed "<" in the grid, enter: a crescendo under that note alone — in the file with an end by time, one more hairpin on its tile, none on the next (lit ${lit}; ${JSON.stringify(cres)}; "${said}")`,
+    lit === "<" && cres.file === `cres@${NOTE}` && cres.has === "cres" && cres.tiles === `${n0 + 1} ${n1}` && /a crescendo under this note alone/.test(said));
+  await opened();
+  const marked = await page.evaluate(() => [...document.querySelectorAll("[data-dyn-pick] [data-has]")].map((b) => b.dataset.dyn).join(" "));
+  await page.locator('[data-dyn-pick] [data-dyn="<>"]').click();
+  await depth(2);
+  const swell = await settled(`cres@${NOTE} + dim@beat`, `${n0 + 2} ${n1}`);
+  check(`the grid marks the one it has (${marked}); a click on "<>" changes it for a swell: two hairpins, the second from a beat (${JSON.stringify(swell)})`,
+    marked === "<" && swell.file === `cres@${NOTE} + dim@beat` && swell.has === "swell" && swell.tiles === `${n0 + 2} ${n1}`);
+  // the flip key turns the swell over whole
+  await caret();
+  await page.keyboard.press("k");
+  await depth(3);
+  const flipped = await settled(`cres@${NOTE} above + dim@beat above`, `${n0 + 2} ${n1}`);
+  check(`k turns the swell over whole — both halves above (${flipped.file})`, flipped.file === `cres@${NOTE} above + dim@beat above` && flipped.has === "swell");
+  await page.locator("button", { hasText: "page view" }).click();
+  await page.waitForFunction(() => document.querySelector(".page svg g.note"), null, { timeout: 60000 });
+  const inPage = await page.evaluate(() => document.querySelectorAll(".page svg g.hairpin").length);
+  await page.locator("button", { hasText: "edit view" }).click();
+  await page.waitForFunction(() => document.querySelector('.tile[data-index="0"] svg g.note'), null, { timeout: 60000 });
+  // the same cell again takes it off — both halves
+  await opened();
+  await page.locator('[data-dyn-pick] [data-dyn="<>"]').click();
+  await depth(4);
+  const off = await settled("none", base.tiles);
+  await page.locator("button", { hasText: "page view" }).click();
+  await page.waitForFunction(() => document.querySelector(".page svg g.note"), null, { timeout: 60000 });
+  const pageAfter = await page.evaluate(() => document.querySelectorAll(".page svg g.hairpin").length);
+  await page.locator("button", { hasText: "edit view" }).click();
+  await page.waitForFunction(() => document.querySelector('.tile[data-index="0"] svg g.note'), null, { timeout: 60000 });
+  check(`the same cell again takes the swell off whole (${JSON.stringify(off)}); the page view drew its two hairpins and now draws neither (${inPage} → ${pageAfter})`, off.file === "none" && off.has === null && off.tiles === base.tiles && inPage === pageAfter + 2);
+  for (let i = 0; i < 4; i++) await page.keyboard.press("Control+z");
+  await page.waitForFunction((d) => window.__SESSION__.stack.undoDepth === d, depth0, { timeout: 15000 });
+  check("the one-note hairpin round unwinds", (await settled("none", base.tiles)).file === "none");
+}
+
+// --- 7h17. shift+K: fingers in a row; q: a direction's dashed line (the last rows of the campaign's table, 2026-11-27) ---
+{
+  const depth0 = await page.evaluate(() => window.__SESSION__.stack.undoDepth);
+  const click = async (id, shift = false) => {
+    for (let t = 0; t < 5; t++) {
+      const ok = await page.locator(`g[id="${id}"] use`).first().click({ force: true, ...(shift ? { modifiers: ["Shift"] } : {}) })
+        .then(() => page.waitForFunction((x) => document.querySelector("main").dataset.caret === x, id, { timeout: 1500 }))
+        .catch(() => null);
+      if (ok) return;
+    }
+    throw new Error(`7h17: the caret never landed on ${id}`);
+  };
+  const depth = (n) => page.waitForFunction((d) => window.__SESSION__.stack.undoDepth === d, depth0 + n, { timeout: 10000 });
+  const N = "cc-m1n2";
+  const fings = () => page.evaluate((id) => ({ file: window.__SESSION__.fingAt(id).join(" "), drawn: [...document.querySelectorAll('.tile[data-index="0"] svg g.fing')].map((g) => g.textContent.replace(/\s+/g, "")).sort().join(" ") }), N);
+  const had = await fings();
+  await click(N);
+  await page.keyboard.press("Alt+1"); await depth(1);
+  await page.keyboard.press("Alt+Shift+3"); await depth(2);
+  await page.keyboard.press("Shift+K"); await depth(3);
+  await page.keyboard.press("Alt+Shift+1"); await depth(4);
+  let row = await fings();
+  for (let t = 0; t < 40 && !row.drawn.includes("131"); t++) { await page.waitForTimeout(250); row = await fings(); }
+  check(`a finger, a second stacked, shift+K, one more: one fingering that reads 131, in the file and drawn as a row (${JSON.stringify(had)} → ${JSON.stringify(row)})`, row.file === "131" && row.drawn.split(" ").includes("131"));
+  await page.keyboard.press("Shift+K"); await depth(5);
+  check(`shift+K again: three fingerings, stacked (${(await fings()).file})`, (await fings()).file === "1 3 1");
+  for (let i = 0; i < 5; i++) await page.keyboard.press("Control+z");
+  await depth(0);
+  check(`the finger row round unwinds (${(await fings()).file || "none"})`, (await fings()).file === had.file);
+
+  // a direction on the first note, then the run to a note of the next measure and q
+  await click("cc-m1n1");
+  await page.selectOption("select[data-lanes]", "battuta.words.direction");
+  await page.waitForFunction(() => document.querySelector("[data-harm-input]"), null, { timeout: 5000 });
+  for (const k of ["c", "r", "e", "s", "c", "."]) await page.keyboard.press(k);
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => !document.querySelector("[data-harm-input]"), null, { timeout: 5000 });
+  await depth(1);
+  const line = () => page.evaluate(() => {
+    const d = window.__SESSION__.score.measures[0].children.find((c) => typeof c !== "string" && c.tag === "dir" && c.attrs.startid === "#cc-m1n1");
+    const tile = (i) => [...document.querySelectorAll(`.tile[data-index="${i}"] svg g.dir`)].map((g) => `${g.textContent.replace(/\s+/g, "") || "-"}:${g.querySelectorAll("rect").length ? "dashes" : "none"}`).join(" ");
+    return { file: d ? `${d.children.join("")} ${d.attrs.extender === "true" ? "→" + d.attrs.endid.slice(1) : "no line"}` : "none", tiles: `${tile(0) || "-"} | ${tile(1) || "-"}` };
+  });
+  const lineIs = async (file, tiles) => { for (let t = 0; t < 60; t++) { const r = await line(); if (r.file === file && r.tiles === tiles) return r; await page.waitForTimeout(250); } return line(); };
+  const words = await lineIs("cresc. no line", "cresc.:none | -");
+  await click("cc-m1n1"); await click("cc-m2n1", true);
+  await page.keyboard.press("q"); await depth(2);
+  const dashed = await lineIs("cresc. →cc-m2n1", "cresc.:dashes | -:dashes");
+  check(`q with a run from the direction's note into the next measure: a dashed line — the words and dashes in the first tile, the dashes alone in the second (${JSON.stringify(words)} → ${JSON.stringify(dashed)})`,
+    words.file === "cresc. no line" && dashed.file === "cresc. →cc-m2n1" && dashed.tiles === "cresc.:dashes | -:dashes");
+  await page.locator("button", { hasText: "page view" }).click();
+  await page.waitForFunction(() => document.querySelector(".page svg g.dir"), null, { timeout: 60000 });
+  const inPage = await page.evaluate(() => [...document.querySelectorAll(".page svg g.dir")].filter((g) => /cresc/.test(g.textContent)).map((g) => g.querySelectorAll("rect").length).join(","));
+  await page.locator("button", { hasText: "edit view" }).click();
+  await page.waitForFunction(() => document.querySelector('.tile[data-index="0"] svg g.note'), null, { timeout: 60000 });
+  await click("cc-m1n1"); await click("cc-m2n1", true);
+  await page.keyboard.press("q"); await depth(3);
+  const gone = await lineIs("cresc. no line", "cresc.:none | -");
+  check(`the page view draws the words once, with their dashes (${inPage} dashes); the same selection and q again takes the line away and leaves the words (${JSON.stringify(gone)})`, Number(inPage) >= 1 && gone.file === "cresc. no line" && gone.tiles === "cresc.:none | -");
+  for (let i = 0; i < 3; i++) await page.keyboard.press("Control+z");
+  await depth(0);
+  check("the dashed line round unwinds", (await lineIs("none", "- | -")).file === "none");
+}
+
+// --- 7h6. a clef inside a measure: the clef select puts it where the caret is (the user, 2026-11-27) ---
+{
+  const depth0 = await page.evaluate(() => window.__SESSION__.stack.undoDepth);
+  const clefSel = 'select[title*="clef"]';
+  const at = async (id) => {
+    for (let t = 0; t < 5; t++) {
+      const ok = await page.locator(`g[id="${id}"] use`).first().click({ force: true })
+        .then(() => page.waitForFunction((x) => document.querySelector("main").dataset.caret === x, id, { timeout: 1500 }))
+        .catch(() => null);
+      if (ok) return;
+    }
+    throw new Error(`7h6: the caret never landed on ${id}`);
+  };
+  /** m1's first voice as the file has it — its events and clefs in order — and the clefs the tile draws INSIDE the staff's layer. */
+  const read = () => page.evaluate(() => {
+    const xml = window.__SESSION__.saveDocument();
+    const layer = /<measure\b[^>]*>[\s\S]*?<layer\b[^>]*>([\s\S]*?)<\/layer>/.exec(xml)[1];
+    const file = (layer.match(/<(note|chord|rest|clef)\b[^>]*>/g) ?? []).map((t) => (t.startsWith("<clef") ? `[${/shape="(\w)"/.exec(t)[1]}${/line="(\d)"/.exec(t)[1]}]` : t.slice(1, 5).trim())).join(" ");
+    const tile = document.querySelector('.tile[data-index="0"] svg');
+    return { file, drawn: tile ? tile.querySelectorAll("g.layer g.clef").length : -1 };
+  });
+  const settled = async (file, drawn) => {
+    for (let t = 0; t < 60; t++) {
+      const r = await read();
+      if (r.file === file && r.drawn === drawn) return r;
+      await page.waitForTimeout(250);
+    }
+    return read();
+  };
+  const start = await read();
+  await at("cc-m1n2");
+  const before = await page.evaluate((s) => document.querySelector(s).value, clefSel);
+  await page.selectOption(clefSel, "F4");
+  await page.waitForFunction((d) => window.__SESSION__.stack.undoDepth === d + 1, depth0, { timeout: 10000 });
+  const set = await settled(start.file.replace("note note", "note [F4] note"), start.drawn + 1);
+  check(`with the caret on the measure's second note, the clef select writes the clef BEFORE that note, inside the measure — and the tile draws it there (${JSON.stringify(set)}, was ${JSON.stringify(start)})`, set.file.startsWith("note [F4] note") && set.drawn === start.drawn + 1);
+  check(`the select then shows the new clef on that note (${await page.evaluate((s) => document.querySelector(s).value, clefSel)})`, (await page.evaluate((s) => document.querySelector(s).value, clefSel)) === "F4");
+  await at("cc-m1n1");
+  await page.waitForFunction(([s, v]) => document.querySelector(s).value === v, [clefSel, before], { timeout: 5000 }).catch(() => null);
+  check(`…and the old one on the note before it (${await page.evaluate((s) => document.querySelector(s).value, clefSel)})`, (await page.evaluate((s) => document.querySelector(s).value, clefSel)) === before);
+  // the measure after starts in the new clef
+  const next = await page.evaluate(() => { const s = window.__SESSION__; const c = s.contexts[1]?.get(1)?.clef; return c ? `${c.shape}${c.line}` : null; });
+  check(`the next measure reads it (${next})`, next === "F4");
+  // the clef that was in force, chosen again on that note, takes the change away
+  await at("cc-m1n2");
+  await page.selectOption(clefSel, before);
+  await page.waitForFunction((d) => window.__SESSION__.stack.undoDepth === d + 2, depth0, { timeout: 10000 });
+  const gone = await settled(start.file, start.drawn);
+  check(`the old clef chosen again on that note takes the change away, from the file and the tile (${JSON.stringify(gone)})`, gone.file === start.file && gone.drawn === start.drawn);
+  for (let i = 0; i < 2; i++) await page.keyboard.press("Control+z");
+  await page.waitForFunction((d) => window.__SESSION__.stack.undoDepth === d, depth0, { timeout: 15000 });
+  check("the clef round unwinds", (await read()).file === start.file);
+}
 
 // --- 7i. harmony lanes: chord symbols + roman numerals ---
 const harmDepth0 = await page.evaluate(() => window.__SESSION__.stack.undoDepth);
@@ -844,6 +1940,68 @@ for (let i = 0; i < harmDepthEnd - harmDepth0; i++) await page.keyboard.press("C
 await page.waitForFunction((d) => window.__SESSION__.stack.undoDepth === d, harmDepth0, { timeout: 15000 });
 check("harmony round unwinds cleanly", await page.evaluate(() =>
   ![1, 2].some((i) => window.__SESSION__.score.measures[i].children.some((c) => typeof c !== "string" && c.tag === "harm"))));
+
+// --- 7i2. the words lanes: a direction below, a tempo word above (the user, 2026-11-27; api 1.3.13) ---
+{
+  const depth0 = await page.evaluate(() => window.__SESSION__.stack.undoDepth);
+  const NOTE = "cc-m2n1";
+  const at = async (id) => {
+    for (let t = 0; t < 5; t++) {
+      const ok = await page.locator(`g[id="${id}"] use`).first().click({ force: true })
+        .then(() => page.waitForFunction((x) => document.querySelector("main").dataset.caret === x, id, { timeout: 1500 }))
+        .catch(() => null);
+      if (ok) return;
+    }
+    throw new Error(`7i2: the caret never landed on ${id}`);
+  };
+  const words = () => page.evaluate(() => {
+    const m = window.__SESSION__.score.measures[1];
+    return m.children.filter((c) => typeof c !== "string" && (c.tag === "dir" || c.tag === "tempo")).map((c) => `${c.tag}:${c.children.join("")}:${c.attrs.place}@${window.__SESSION__.index.byId.get(c.attrs.startid.slice(1))?.tag ?? "nothing"}`).join(" | ");
+  });
+  const options = await page.evaluate(() => [...document.querySelectorAll("select[data-lanes] option")].map((o) => o.value));
+  check(`the lane box lists the two words lanes (${options.filter((o) => o.startsWith("battuta.words")).join(", ")})`, options.includes("battuta.words.direction") && options.includes("battuta.words.tempo"));
+  await at(NOTE);
+  await page.selectOption("select[data-lanes]", "battuta.words.direction");
+  await page.waitForFunction(() => document.querySelector('[data-harm-input][data-lane="battuta.words.direction"], [data-harm-input]'), null, { timeout: 5000 });
+  for (const k of ["s", "e", "m", "p", "r", "e", " ", "l", "e", "g", "a", "t", "o"]) await page.keyboard.press(k === " " ? "Space" : k);
+  await page.waitForFunction(() => document.querySelector("[data-harm-input]").textContent.includes("sempre legato"), null, { timeout: 5000 });
+  check("a space is part of the text: two words in the box", true);
+  await page.keyboard.press("Escape"); // commits and leaves
+  await page.waitForFunction(() => !document.querySelector("[data-harm-input]"), null, { timeout: 5000 });
+  check(`esc writes the direction below the staff, on the note (${await words()})`, (await words()) === "dir:sempre legato:below@note");
+  await page.waitForFunction(() => document.querySelector('.tile[data-index="1"] g[class~="dir"]'), null, { timeout: 15000 });
+  check("…and the tile draws it", true);
+  await at(NOTE);
+  await page.selectOption("select[data-lanes]", "battuta.words.tempo");
+  await page.waitForFunction(() => document.querySelector("[data-harm-input]"), null, { timeout: 5000 });
+  for (const k of ["L", "e", "n", "t", "o"]) await page.keyboard.press(k);
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => !document.querySelector("[data-harm-input]"), null, { timeout: 5000 });
+  check(`the tempo lane writes a tempo word above (${await words()})`, (await words()) === "dir:sempre legato:below@note | tempo:Lento:above@note");
+  await page.waitForFunction(() => document.querySelector('.tile[data-index="1"] g[class~="tempo"]'), null, { timeout: 15000 });
+  check("…drawn too", true);
+  // the box opens on what is there; changed, it is the same element; k flips the direction
+  await at(NOTE);
+  await page.selectOption("select[data-lanes]", "battuta.words.direction");
+  await page.waitForFunction(() => document.querySelector("[data-harm-input]")?.textContent.includes("sempre legato"), null, { timeout: 5000 });
+  check("opened again, the box shows the direction that is there", true);
+  for (let i = 0; i < " legato".length; i++) await page.keyboard.press("Backspace");
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => !document.querySelector("[data-harm-input]"), null, { timeout: 5000 });
+  check(`changed in place (${await words()})`, (await words()) === "dir:sempre:below@note | tempo:Lento:above@note");
+  await at(NOTE);
+  await page.keyboard.press("k");
+  await page.waitForTimeout(200);
+  check(`k puts the direction above (${await words()})`, (await words()).startsWith("dir:sempre:above@note"));
+  // words are of the moment: the note deleted, they stand on the rest
+  await page.keyboard.press("Delete");
+  await page.waitForTimeout(300);
+  check(`the note deleted, both stand on the rest that took its place (${await words()})`, (await words()) === "dir:sempre:above@rest | tempo:Lento:above@rest");
+  const depth1 = await page.evaluate(() => window.__SESSION__.stack.undoDepth);
+  for (let i = 0; i < depth1 - depth0; i++) await page.keyboard.press("Control+z");
+  await page.waitForFunction((d) => window.__SESSION__.stack.undoDepth === d, depth0, { timeout: 15000 });
+  check("the words round unwinds", (await words()) === "");
+}
 
 // --- 7j. ctrl+o / ctrl+s (browser fallbacks; the shell uses native dialogs) ---
 {
@@ -919,15 +2077,17 @@ check("harmony round unwinds cleanly", await page.evaluate(() =>
     const rows = [...document.querySelectorAll("[data-shortcut-row]")];
     return rows.length > 20 && !document.querySelector('[data-shortcut-bind="durations"]');
   }));
-  // rebind tie -> y
+  // rebind tie -> / (a key nothing has: it was y until y became the breath mark's, then q until q became the
+  // dashed line's, both on 2026-11-27 — every letter has a row now — the
+  // editor takes a key that is already bound without a word, and the EARLIER rule then answers it)
   await page.locator('[data-shortcut-bind="tie"]').click();
   await page.waitForFunction(() => document.querySelector('[data-shortcut-bind="tie"]').textContent.includes("press"), null, { timeout: 5000 });
-  await page.keyboard.press("y");
-  await page.waitForFunction(() => document.querySelector('[data-shortcut-bind="tie"]').textContent.trim() === "y", null, { timeout: 5000 });
+  await page.keyboard.press("/");
+  await page.waitForFunction(() => document.querySelector('[data-shortcut-bind="tie"]').textContent.trim() === "/", null, { timeout: 5000 });
   check("capturing a key rebinds the action", true);
   await page.keyboard.press("Escape"); // close the editor
   await page.waitForFunction(() => !document.querySelector("[data-shortcuts]"), null, { timeout: 5000 });
-  // the rebind ROUTES: y ties, t no longer does
+  // the rebind ROUTES: / ties, t no longer does
   await page.locator('g[id="cc-m1n1"] use').first().click({ force: true });
   await page.waitForFunction(() => document.querySelector("main").dataset.caret === "cc-m1n1", null, { timeout: 5000 });
   // routing proof: tying m1's first note refuses on pitch — the REFUSAL
@@ -936,16 +2096,42 @@ check("harmony round unwinds cleanly", await page.evaluate(() =>
   await page.keyboard.press("t");
   await page.waitForTimeout(400);
   check("the old key is unbound", await page.evaluate((n) => document.querySelector("[data-notice]").textContent === n, noticeBefore));
-  await page.keyboard.press("y");
+  await page.keyboard.press("/");
   await page.waitForFunction(() => document.querySelector("[data-notice]").textContent.includes("tie refused"), null, { timeout: 5000 });
   check("the new key reaches the tie action", true);
+  // a key that is already another action's: the editor ASKS (the user, 2026-11-27), and changes nothing until answered
+  await page.locator("[data-menu-toggle]").click();
+  await page.locator("[data-shortcuts-toggle]").click();
+  await page.waitForFunction(() => document.querySelector("[data-shortcuts]"), null, { timeout: 5000 });
+  const bound = (id) => page.evaluate((id) => document.querySelector(`[data-shortcut-bind="${id}"]`)?.textContent.trim(), id);
+  await page.locator('[data-shortcut-bind="tie"]').click();
+  await page.keyboard.press("k"); // the flip key
+  await page.waitForFunction(() => document.querySelector("[data-shortcut-ask]"), null, { timeout: 5000 });
+  const asked = await page.evaluate(() => document.querySelector("[data-shortcut-ask]").textContent);
+  check(`a key another action has is asked about, naming that action, and nothing has changed yet (tie ${await bound("tie")}, flip ${await bound("flipPlace")})`, /flip to the other side/.test(asked) && (await bound("tie")) === "/" && (await bound("flipPlace")) === "k");
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => !document.querySelector("[data-shortcut-ask]"), null, { timeout: 5000 });
+  check("esc leaves both as they were, and the editor open", (await bound("tie")) === "/" && (await bound("flipPlace")) === "k" && (await page.evaluate(() => !!document.querySelector("[data-shortcuts]"))));
+  await page.locator('[data-shortcut-bind="tie"]').click();
+  await page.keyboard.press("k");
+  await page.waitForFunction(() => document.querySelector("[data-shortcut-ask]"), null, { timeout: 5000 });
+  await page.locator("[data-shortcut-take]").click();
+  await page.waitForFunction(() => !document.querySelector("[data-shortcut-ask]"), null, { timeout: 5000 });
+  check(`yes: the tie has the key and the flip has none (tie ${await bound("tie")}, flip ${await bound("flipPlace")})`, (await bound("tie")) === "k" && (await bound("flipPlace")) === "— no key");
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => !document.querySelector("[data-shortcuts]"), null, { timeout: 5000 });
+  await page.locator('g[id="cc-m1n1"] use').first().click({ force: true });
+  await page.waitForFunction(() => document.querySelector("main").dataset.caret === "cc-m1n1", null, { timeout: 5000 });
+  await page.keyboard.press("k");
+  await page.waitForFunction(() => document.querySelector("[data-notice]").textContent.includes("tie refused"), null, { timeout: 5000 }).catch(() => null);
+  check("and k now reaches the tie, and only the tie", await page.evaluate(() => document.querySelector("[data-notice]").textContent.includes("tie refused") && window.__HOST__.actions.lastKeyAction === "tie"));
   // reset restores defaults
   await page.locator("[data-menu-toggle]").click();
   await page.locator("[data-shortcuts-toggle]").click();
   await page.waitForFunction(() => document.querySelector("[data-shortcuts]"), null, { timeout: 5000 });
   await page.locator("[data-shortcuts-reset]").click();
   await page.waitForFunction(() => document.querySelector('[data-shortcut-bind="tie"]')?.textContent.trim() === "t", null, { timeout: 5000 });
-  check("reset all restores the defaults", true);
+  check("reset all restores the defaults — the flip's key too", (await page.evaluate(() => document.querySelector('[data-shortcut-bind="flipPlace"]')?.textContent.trim())) === "k");
   await page.keyboard.press("Escape");
   await page.waitForFunction(() => !document.querySelector("[data-shortcuts]"), null, { timeout: 5000 });
 }
@@ -1279,6 +2465,32 @@ check("harmony round unwinds cleanly", await page.evaluate(() =>
       .catch(() => false);
   }
   check("cross-staff slur: endpoints on staff 1 and staff 2, staff=\"1 2\"", slurOk);
+  // (c2) the same click and shift+click make the block shift+G groups: the Album report (2026-11-26)
+  // had it that shift-clicking across staves "selects nothing; only the drag works" — tried here, outside
+  // input mode (in input mode shift+G is a chord note)
+  {
+    const symbolOf = () => page.evaluate(() => /<staffGrp\b[^>]*\bsymbol="([^"]*)"/.exec(window.__SESSION__.saveDocument())?.[1] ?? "none");
+    const was = await symbolOf();
+    const depth = await page.evaluate(() => window.__SESSION__.stack.undoDepth);
+    let grouped = false;
+    for (let t = 0; t < 4 && !grouped; t++) {
+      await clickEvent("cc-m1n1");
+      await page.locator(`g[id="${s2note}"] use`).first().click({ modifiers: ["Shift"], force: true });
+      const paired = await page
+        .waitForFunction((id) => [...document.querySelectorAll("style")].some((x) => x.textContent.includes(id) && x.textContent.includes("#d22")), s2note, { timeout: 1500 })
+        .then(() => true)
+        .catch(() => false);
+      if (!paired) continue;
+      await page.keyboard.press("Shift+G");
+      grouped = await page.waitForFunction((d) => window.__SESSION__.stack.undoDepth === d + 1, depth, { timeout: 2000 }).then(() => true).catch(() => false);
+    }
+    const now = await symbolOf();
+    check(`shift-click across two staves, then shift+G: the staff group cycles (${was} → ${now})`, grouped && now !== was);
+    if (grouped) {
+      await page.keyboard.press("Control+z");
+      await page.waitForFunction((d) => window.__SESSION__.stack.undoDepth === d, depth, { timeout: 5000 });
+    }
+  }
   // non-vacuous render check: the NEW slur's own id must appear in tile 0
   // (the fixture already carries an unrelated slur there)
   const xslurId = await page.evaluate(() => {
@@ -1354,6 +2566,123 @@ check("harmony round unwinds cleanly", await page.evaluate(() =>
   await page.waitForFunction(() => !window.__SESSION__.score.measures[0].children.some((c) => typeof c !== "string" && c.tag === "dynam"), null, { timeout: 5000 });
   check("a fifth press clears it", true);
 
+  // discard the scratch tab, back to the fixture
+  await page.locator(".tab.active .tab-close").click();
+  await page.locator(".tabs .tab").first().click();
+  await page.waitForFunction(() => document.querySelectorAll(".tile .ms").length >= 10, null, { timeout: 30000 });
+}
+
+// --- 7z. in a scratch tab: a small note after a note, one chord note by an octave, the tempo's note value, a subtitle (2026-11-27) ---
+{
+  await page.locator(".tab-new").click();
+  await page.waitForFunction(() => window.__SESSION__.score.measures.length === 4 && window.__SESSION__.stack.undoDepth === 0, null, { timeout: 10000 });
+  const events = () => page.evaluate(() => window.__SESSION__.index.eventsAt(0, 1, 1));
+  const at = async (id, shift = false) => {
+    for (let t = 0; t < 5; t++) {
+      const ok = await page.locator(`g[id="${id}"]`).first().click({ force: true, ...(shift ? { modifiers: ["Shift"] } : {}) })
+        .then(() => page.waitForFunction((x) => document.querySelector("main").dataset.caret === x, id, { timeout: 1500 }))
+        .catch(() => null);
+      if (ok) return;
+    }
+    throw new Error(`7z: the caret never landed on ${id}`);
+  };
+  const depth = (n) => page.waitForFunction((d) => window.__SESSION__.stack.undoDepth === d, n, { timeout: 10000 });
+  const written = () => page.evaluate(() => {
+    const walk = (el, out) => { for (const c of el.children ?? []) { if (typeof c === "string") continue; if (c.tag === "note" || c.tag === "chord" || c.tag === "rest") out.push(c.tag === "chord" ? `<${c.children.filter((n) => typeof n !== "string" && n.tag === "note").map((n) => n.attrs.pname + n.attrs.oct).join(" ")}>${c.attrs.dur}` : `${c.tag === "rest" ? "r" : c.attrs.pname + c.attrs.oct}${c.attrs.dur}${c.attrs.dots ? "." : ""}${c.attrs.grace ? (c.attrs["stem.mod"] ? "(small/)" : "(small)") : ""}`); else walk(c, out); } return out; };
+    const staff = window.__SESSION__.score.measures[0].children.find((c) => typeof c !== "string" && c.tag === "staff");
+    return walk(staff, []).join(" ");
+  });
+  // a half, a quarter and two eighths: c d e f
+  await at((await events())[0]);
+  await page.keyboard.press("i");
+  for (const k of ["6", "c", "5", "d", "4", "e", "f"]) await page.keyboard.press(k);
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => window.__SESSION__.index.eventsAt(0, 1, 1).length === 4, null, { timeout: 10000 });
+  const entered = await written();
+  const d0 = await page.evaluate(() => window.__SESSION__.stack.undoDepth);
+  const ev = await events();
+  await page.waitForFunction((id) => document.querySelector(`.tile g[id="${id}"]`), ev[3], { timeout: 30000 });
+  await at(ev[2]); await at(ev[3], true);
+  await page.keyboard.press("Shift+M"); await depth(d0 + 1);
+  const small = await written();
+  check(`shift+M on the measure's last two notes: the last is a small note after the one before it, which has its time (${entered} → ${small})`, /e\d4 f\d8\(small\)$/.test(small) && /e\d8 f\d8$/.test(entered));
+  await at(ev[2]); await at(ev[3], true);
+  await page.keyboard.press("Shift+M"); await depth(d0 + 2);
+  await at(ev[2]); await at(ev[3], true);
+  await page.keyboard.press("Shift+M"); await depth(d0 + 3);
+  check(`again: slashed; again: a note with its time back (${await written()})`, (await written()) === entered);
+  // the campaign's case: TWO small notes — the last pair, then the pair before it (the main note stands outside
+  // the beam the two eighths are in)
+  await at(ev[2]); await at(ev[3], true);
+  await page.keyboard.press("Shift+M"); await depth(d0 + 4);
+  await at(ev[1]); await at(ev[2], true);
+  await page.keyboard.press("Shift+M"); await depth(d0 + 5);
+  const two = await written();
+  const drawnSmall = await page.waitForFunction(([x, y]) => document.querySelector(`.tile g[id="${x}"]`) && document.querySelector(`.tile g[id="${y}"]`), [ev[2], ev[3]], { timeout: 30000 }).then(() => true).catch(() => false);
+  check(`two small notes after a note, built from the last pair backwards: the note before them has all their time, and both are drawn (${two}; drawn ${drawnSmall})`, /d\d2 e\d4\(small\) f\d8\(small\)$/.test(two) && drawnSmall);
+  await page.keyboard.press("Control+z"); await page.keyboard.press("Control+z");
+  await depth(d0 + 3);
+
+  // a chord on the half note: c, shift+E, shift+G — then shift+J, → to the second note, ↑
+  await at(ev[0]);
+  await page.keyboard.press("i");
+  for (const k of ["6", "c", "Shift+E", "Shift+G"]) await page.keyboard.press(k);
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => window.__SESSION__.index.byId.get(window.__SESSION__.index.eventsAt(0, 1, 1)[0])?.tag === "chord", null, { timeout: 10000 });
+  const chordId = (await events())[0];
+  const d1 = await page.evaluate(() => window.__SESSION__.stack.undoDepth);
+  const before = await written();
+  await page.waitForFunction((id) => document.querySelector(`.tile g[id="${id}"]`), chordId, { timeout: 30000 });
+  await at(chordId);
+  await page.keyboard.press("Shift+J");
+  await page.waitForFunction(() => document.querySelector("[data-oct-pick]"), null, { timeout: 5000 });
+  await page.keyboard.press("ArrowRight");
+  const lit = await page.evaluate(() => [...document.querySelectorAll("[data-oct-pick] [data-oct-note]")].findIndex((n) => n.hasAttribute("data-lit")));
+  await page.keyboard.press("ArrowUp"); await depth(d1 + 1);
+  const moved = await written();
+  // by TOUCH (a tablet has no keys, and the on-screen panel's buttons do nothing while a picker is open): tap
+  // the third note, tap "↓ 8va", tap "done"
+  await page.locator("[data-oct-pick] [data-oct-note]").nth(2).click();
+  await page.locator("[data-oct-pick] [data-oct-down]").click(); await depth(d1 + 2);
+  const tapped = await written();
+  await page.locator("[data-oct-pick] [data-oct-close]").click();
+  await page.waitForFunction(() => !document.querySelector("[data-oct-pick]"), null, { timeout: 5000 });
+  await page.keyboard.press("Control+z"); await depth(d1 + 1);
+  const oct = (s, i) => Number(/<([^>]+)>/.exec(s)[1].split(" ")[i].slice(1));
+  check(`the same picker by taps alone: the third note chosen, "↓ 8va" moves it down, "done" closes (${tapped.split(" ").slice(0, 3).join(" ")})`, oct(tapped, 2) === oct(moved, 2) - 1 && oct(tapped, 1) === oct(moved, 1));
+  // the per-note accidental picker by a tap too: ♯ on the chord, then a tap on its first note
+  await at(chordId);
+  await page.keyboard.press("s");
+  await page.waitForFunction(() => document.querySelector("[data-accid-pick] [data-accid-note]"), null, { timeout: 5000 });
+  await page.locator("[data-accid-pick] [data-accid-note]").first().click(); await depth(d1 + 2);
+  const sharped = await page.evaluate((id) => window.__SESSION__.chordNotes(id).map((n) => `${n.pname}${n.accid ?? ""}`).join(" "), chordId);
+  check(`♯ on a chord asks which note, and a TAP on the note answers (${sharped})`, /^cs /.test(sharped) && (await page.evaluate(() => !document.querySelector("[data-accid-pick]"))));
+  await page.keyboard.press("Control+z"); await depth(d1 + 1);
+  check(`shift+J on a chord: →, then ↑ moves its SECOND note up an octave and no other (${before.split(" ").slice(0, 3).join(" ")} → ${moved.split(" ").slice(0, 3).join(" ")}; lit ${lit})`,
+    lit === 1 && oct(moved, 1) === oct(before, 1) + 1 && oct(moved, 0) === oct(before, 0) && oct(moved, 2) === oct(before, 2));
+
+  // the tempo's note value: a half note = 66
+  await page.locator("[data-tempo-button]").click();
+  await page.locator("[data-tempo-input]").fill("2=66");
+  await page.keyboard.press("Enter");
+  await depth(d1 + 2);
+  const tempo = await page.evaluate(() => ({ button: document.querySelector("[data-tempo-button]").textContent, quarters: window.__SESSION__.tempo(), mm: window.__SESSION__.score.scoreDef.attrs.mm, unit: window.__SESSION__.score.scoreDef.attrs["mm.unit"], notice: document.querySelector("[data-notice]").textContent }));
+  check(`the tempo box takes "2=66": the print's number and unit in the file, 132 quarters to play (${JSON.stringify(tempo)})`, tempo.button === "2=66" && tempo.quarters === 132 && tempo.mm === "66" && tempo.unit === "2" && /half note = 66 \(plays at ♩=132\)/.test(tempo.notice));
+  // a subtitle beside the title
+  await page.locator("[data-title-button]").click();
+  await page.locator("[data-title-input]").fill("Probe");
+  await page.locator("[data-subtitle-input]").fill("Opus 68");
+  await page.keyboard.press("Enter");
+  await depth(d1 + 3);
+  await page.locator("button", { hasText: "page view" }).click();
+  await page.waitForFunction(() => document.querySelector(".page svg g.note"), null, { timeout: 60000 });
+  const inPage = await page.evaluate(() => {
+    const t = document.querySelector(".page svg g.tempo");
+    return { tempo: t?.textContent.replace(/\s+/g, " ").trim() ?? null, glyph: !!t?.querySelector("[font-family]"), head: document.querySelector(".page svg")?.textContent.includes("Opus 68") ?? false, title: document.querySelector(".page svg")?.textContent.includes("Probe") ?? false };
+  });
+  check(`the page view prints the tempo with a note from the music font and "= 66", and the subtitle under the title (${JSON.stringify(inPage)})`, /= 66$/.test(inPage.tempo ?? "") && inPage.glyph && inPage.head && inPage.title);
+  await page.locator("button", { hasText: "edit view" }).click();
+  await page.waitForFunction(() => document.querySelector(".tile svg g.note"), null, { timeout: 60000 });
   // discard the scratch tab, back to the fixture
   await page.locator(".tab.active .tab-close").click();
   await page.locator(".tabs .tab").first().click();

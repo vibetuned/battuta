@@ -87,9 +87,14 @@ show up.
 | <kbd>alt</kbd> + <kbd>shift</kbd> + <kbd>↑</kbd> / <kbd>↓</kbd> | Transpose by an octave |
 
 Step moves work on whatever the selection covers — a run, or every event in a
-block — and carry the octave across the B/C boundary properly. Addressing a chord
+block; with nothing selected, the event under the caret, or **in input mode the
+note you just entered** (the caret has already moved on to the next one) — and
+carry the octave across the B/C boundary properly. Addressing a chord
 transposes all of its notes. Explicit accidentals are dropped by a step move (the
-key signature decides what the new note means) and restored by undo.
+key signature decides what the new note means) and restored by undo. An octave
+move keeps every note's pitch: an F that was sharp — by its own sign, by the key,
+or by a sharp earlier in its measure — is F♯ in the new octave, with the sign
+written when the page there would not say so.
 
 <Figure name="transpose" caption="A phrase, and the same phrase one step higher." />
 

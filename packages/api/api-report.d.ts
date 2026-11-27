@@ -1,4 +1,4 @@
-// @battuta/api 1.3.12 — public surface snapshot. Bump the version, then `npm run api:update -w @battuta/api`.
+// @battuta/api 1.3.13 — public surface snapshot. Bump the version, then `npm run api:update -w @battuta/api`.
 
 // ---- ../dist/.tsbuildinfo
 {"version":"5.9.3"}
@@ -292,8 +292,8 @@ export declare class DisposableStore implements Disposable {
  * a surface change and needs a version bump); a plugin still imports only
  * `@battuta/api`, and the boundary test keeps it that way.
  */
-import type { CaretPosition, BlockSelection, PitchEvent, SylValue, HarmKind, NotationFacts } from "@battuta/core";
-export type { CaretPosition, BlockSelection, Pitch, PitchEvent, SylValue, HarmKind, NotationFacts, NoteMark, ClefContext, MeterContext, StaffContext } from "@battuta/core";
+import type { CaretPosition, BlockSelection, PitchEvent, SylValue, HarmKind, WordsKind, NotationFacts } from "@battuta/core";
+export type { CaretPosition, BlockSelection, Pitch, PitchEvent, SylValue, HarmKind, WordsKind, NotationFacts, NoteMark, ClefContext, MeterContext, StaffContext } from "@battuta/core";
 import type { Timemap } from "./render.js";
 export type ViewMode = "tiles" | "pages";
 /** Caret and selections, in model coordinates. */
@@ -367,6 +367,8 @@ export interface DocumentQueries {
      * Needs no document: a grammar question.
      */
     harmValid(kind: HarmKind, text: string): boolean;
+    /** The words of this kind at an event, or "" — a direction or a tempo word (1.3.13). */
+    wordsAt(eventId: string, kind: WordsKind): string;
     /**
      * Verovio's timemap for the document, of the expanded form — a render
      * service, read-only (see render.ts). Null with no document open;
@@ -492,14 +494,14 @@ export interface FormatsService {
  * public type here requires a version bump: `api-report.d.ts` is the
  * committed snapshot of this surface and the surface test enforces it.
  */
-export declare const API_VERSION = "1.3.12";
+export declare const API_VERSION = "1.3.13";
 export type { ActivationEvent, HostCapability, SlotName, KeyboardLayout, CommandContribution, KeybindingContribution, SlotItemContribution, PluginContributions, PluginManifest } from "./manifest.js";
 export { ACTIVATION_EVENT_PREFIXES, HOST_CAPABILITIES, SLOT_NAMES, validateManifest } from "./manifest.js";
 export type { Disposable } from "./disposable.js";
 export { toDisposable, DisposableStore } from "./disposable.js";
 export type { Version } from "./semver.js";
 export { parseVersion, satisfiesEngine } from "./semver.js";
-export type { CaretPosition, BlockSelection, Pitch, PitchEvent, SylValue, HarmKind, NotationFacts, NoteMark, ClefContext, MeterContext, StaffContext, ViewMode, EditorState, DocumentInfo, DocumentQueries } from "./document.js";
+export type { CaretPosition, BlockSelection, Pitch, PitchEvent, SylValue, HarmKind, WordsKind, NotationFacts, NoteMark, ClefContext, MeterContext, StaffContext, ViewMode, EditorState, DocumentInfo, DocumentQueries } from "./document.js";
 export type { Timemap, TimemapEvent, TimemapNote } from "./render.js";
 export type { AudioService } from "./audio.js";
 export type { HighlightCue, ViewService } from "./view.js";
@@ -508,7 +510,7 @@ export type { ExportContribution, ExportFile, ExportPayload, ImportContribution,
 export type { DirEntry, WatchEvent, WatchEventKind, WorkspaceService } from "./workspace.js";
 export type { StylusSample, StylusScorePoint, StylusEvent, StylusService, StylusSymbolContext, StylusRecognizeRequest, StylusRecognition, StylusReply, StylusTraining, StylusReplies } from "./stylus.js";
 export type { KeyPress, KeysService } from "./keys.js";
-export type { SetPitchesMessage, SetSylMessage, SetHarmMessage, EnterNoteMessage, AddChordNoteMessage, Mark, MarkMessage, EraseMessage, AppendMeasureMessage, CommandMessage, CommandMessageType } from "./messages.js";
+export type { SetPitchesMessage, SetSylMessage, SetHarmMessage, SetWordsMessage, EnterNoteMessage, AddChordNoteMessage, Mark, MarkMessage, EraseMessage, AppendMeasureMessage, CommandMessage, CommandMessageType } from "./messages.js";
 export { COMMAND_MESSAGE_TYPES } from "./messages.js";
 export type { MidiPort, MidiNoteEvent, MidiVirtualInput, MidiOutputs, MidiService } from "./midi.js";
 export type { KeymapEntry, ActionsService } from "./actions.js";
@@ -798,7 +800,7 @@ export declare function validateManifest(input: unknown): string[];
  * reflection cycle, setSyl for lyrics, setHarm for harmony); a plugin
  * that thinks it needs a NEW command is asking for a core change first.
  */
-import type { HarmKind, PitchEvent, SylValue } from "./document.js";
+import type { HarmKind, PitchEvent, SylValue, WordsKind } from "./document.js";
 /** Write pitch content onto events (notes in child order for chords). Byte-identical revert. */
 export interface SetPitchesMessage {
     type: "core.setPitches";
@@ -828,6 +830,19 @@ export interface SetHarmMessage {
     type: "core.setHarm";
     eventId: string;
     kind: HarmKind;
+    text: string;
+}
+/**
+ * Set (or, with empty text, clear) the words of one kind at an event —
+ * a direction below its staff ("dolce", "cresc.") or a tempo word above
+ * it ("Lento") (1.3.13, the words lanes). Free text; one that is there
+ * keeps its side and changes its text. One undo step; byte-identical
+ * revert; labels itself.
+ */
+export interface SetWordsMessage {
+    type: "core.setWords";
+    eventId: string;
+    kind: WordsKind;
     text: string;
 }
 /**
@@ -956,7 +971,7 @@ export interface EraseMessage {
 export interface AppendMeasureMessage {
     type: "core.appendMeasure";
 }
-export type CommandMessage = SetPitchesMessage | SetSylMessage | SetHarmMessage | EnterNoteMessage | AddChordNoteMessage | MarkMessage | EraseMessage | AppendMeasureMessage;
+export type CommandMessage = SetPitchesMessage | SetSylMessage | SetHarmMessage | EnterNoteMessage | AddChordNoteMessage | MarkMessage | EraseMessage | AppendMeasureMessage | SetWordsMessage;
 export type CommandMessageType = CommandMessage["type"];
 export declare const COMMAND_MESSAGE_TYPES: readonly CommandMessageType[];
 
@@ -1541,3 +1556,5 @@ export interface SylValue {
     /** "d" = hyphen continues to the next syllable. */
     con?: string;
 }
+// WordsKind — from packages/core/dist/words.d.ts
+export type WordsKind = "direction" | "tempo";

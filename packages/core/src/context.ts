@@ -60,6 +60,12 @@ function readClefFrom(el: CoreElement, attrPrefix: string): Partial<ClefContext>
   return clef;
 }
 
+/** A <clef> element's clef (its own @shape, @line, @dis, @dis.place) — null when it names none. */
+export function inlineClef(el: CoreElement): ClefContext | null {
+  const clef = readClefFrom(el, "");
+  return clef ? ({ ...DEFAULT_CLEF, ...clef } as ClefContext) : null;
+}
+
 /** Read clef from a def element: clef.* attributes or a <clef> child. */
 function readClef(def: CoreElement): Partial<ClefContext> | null {
   const fromAttrs = readClefFrom(def, "clef.");

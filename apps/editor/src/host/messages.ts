@@ -10,7 +10,7 @@
  * and an API version bump.
  */
 import type { CommandMessage, Mark } from "@battuta/api";
-import { AddChordNoteCommand, InsertMeasuresCommand, ChainTieCommand, ChangeContextCommand, ChangeDurationCommand, ChordNoteAccidentalCommand, DeleteToRestsCommand, findAll, frac, measuresOf, meterCapacity, OrnamentCycleCommand, RemoveControlCommand, ReplaceEntryCommand, resolveContexts, SetHarmCommand, SetPitchesCommand, SetSylCommand, ToggleAccidentalCommand, ToggleArticCommand, ToggleDynamCommand, ToggleFingCommand, ToggleMarkCommand, TogglePedalCommand, ToggleSlurCommand, ToggleTieCommand, UnbeamThen, type ClefSpec, type Command, type CommandContext, type DirtyRegion, type EntrySpec } from "@battuta/core";
+import { AddChordNoteCommand, SetWordsCommand, InsertMeasuresCommand, ChainTieCommand, ChangeContextCommand, ChangeDurationCommand, ChordNoteAccidentalCommand, DeleteToRestsCommand, findAll, frac, measuresOf, meterCapacity, OrnamentCycleCommand, RemoveControlCommand, ReplaceEntryCommand, resolveContexts, SetHarmCommand, SetPitchesCommand, SetSylCommand, ToggleAccidentalCommand, ToggleArticCommand, SetDynamCommand, ToggleFingCommand, ToggleMarkCommand, TogglePedalCommand, ToggleSlurCommand, ToggleTieCommand, UnbeamThen, type ClefSpec, type Command, type CommandContext, type DirtyRegion, type EntrySpec } from "@battuta/core";
 
 const DURATIONS = ["1", "2", "4", "8", "16", "32", "64"];
 
@@ -162,7 +162,9 @@ class MarkCommand implements Command {
       case "fermata":
         return new ToggleMarkCommand(id, "fermata");
       case "dynamic":
-        return new ToggleDynamCommand(id, m.value);
+        // one dynamic on a note, the last to come (the user, 2026-11-27): another replaces the one it has,
+        // the same again takes it off — until then the pen's toggle wrote a second one beside it
+        return new SetDynamCommand(id, m.value);
       case "fingering":
         return new ToggleFingCommand(id, m.finger, false);
       case "pedal":
@@ -345,6 +347,11 @@ export function toCommand(message: CommandMessage): Command {
       if (message.kind !== "chord" && message.kind !== "rna") throw new Error(`core.setHarm: kind must be chord or rna (got ${JSON.stringify(message.kind)})`);
       if (typeof message.text !== "string") throw new Error("core.setHarm: text must be a string");
       return new SetHarmCommand(String(message.eventId), message.text, message.kind);
+    }
+    case "core.setWords": {
+      if (message.kind !== "direction" && message.kind !== "tempo") throw new Error(`core.setWords: kind must be direction or tempo (got ${JSON.stringify(message.kind)})`);
+      if (typeof message.text !== "string") throw new Error("core.setWords: text must be a string");
+      return new SetWordsCommand(String(message.eventId), message.text, message.kind);
     }
     case "core.enterNote": {
       checkPitch(message);

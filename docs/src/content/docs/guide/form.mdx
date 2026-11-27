@@ -48,9 +48,10 @@ the last number removes the bracket. A block that would cross an existing ending
 is refused.
 
 Closing barlines are renormalised across the whole bracket group automatically:
-every bracket that has a later sibling ends with a repeat barline, the last one
-ends with a double barline — unless it closes the score, whose final barline is
-left as it is.
+every bracket that has a later sibling ends with a repeat barline. The last
+bracket's barline is left as it is — put a double or a final one there with the
+[barline key](../structure/#barlines) where the print has one (up to 1.3.0 a
+double barline was written for you).
 
 In edit view each measure draws its own segment of the bracket; page view shows
 the true spanning bracket.

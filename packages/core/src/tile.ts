@@ -19,6 +19,24 @@ function stripCosmetics(el: CoreElement): void {
 }
 
 /**
+ * A hidden rest in EDIT view. In the document it is `<space>`, and Verovio
+ * draws an empty group for one: nothing to see, nothing to click, no box for
+ * the caret. The tile's slice — a copy made for the engraver — hands it a
+ * rest in the space's place, under the same id, marked `type="space"`; the
+ * render options carry the type into the SVG and the editor draws it faint.
+ * The document, the saved file and page view keep the space. (A whole-measure
+ * space is left as it is: it belongs to a two-measure repeat.)
+ */
+function ghostSpaces(el: CoreElement): void {
+  for (const c of childElements(el)) {
+    if (c.tag === "space" && c.attrs["dur"] !== undefined) {
+      c.tag = "rest";
+      c.attrs["type"] = "space";
+    } else ghostSpaces(c);
+  }
+}
+
+/**
  * Tile header: which orientation elements the tile draws besides the clef.
  * Hidden elements keep their VALUES in force (a hidden key signature still
  * spells pitches) — only the display is suppressed, so a bare tile reads
@@ -93,7 +111,9 @@ export interface TileSlice {
 }
 
 /** Control events that span time and can be stubbed with tstamp/tstamp2. */
-const SPAN_TAGS = new Set(["slur", "tie", "phrase", "hairpin"]);
+const SPAN_TAGS = new Set(["slur", "tie", "phrase", "hairpin", "dir"]);
+/** A span whose element also carries WORDS (a direction with its dashed line): the continuation in a later tile is the line alone. */
+const WORDED_SPANS = new Set(["dir"]);
 
 function collectSliceIds(el: CoreElement, out: Set<string>): void {
   const id = el.attrs["xml:id"];
@@ -180,7 +200,9 @@ function segmentControlEvents(measures: CoreElement[], beatsPerMeasure: number, 
       const startIn = start === undefined || ids.has(start);
       const endIn = end === undefined || ids.has(end);
       if (startIn && endIn) return true;
-      if (!SPAN_TAGS.has(child.tag)) return startIn; // point events: keep only if anchored
+      // point events: keep only if anchored — and so are words, unless they have a line to a later note; even
+      // then the element is kept only where it STARTS (its line arrives in a later tile as a stub without them)
+      if (!SPAN_TAGS.has(child.tag) || (WORDED_SPANS.has(child.tag) && (end === undefined || !startIn))) return startIn;
       if (!startIn && !endIn) return false;
       ensureStaff(child, startIn ? start : end);
       if (!startIn) {
@@ -204,6 +226,7 @@ function segmentControlEvents(measures: CoreElement[], beatsPerMeasure: number, 
     delete stub.attrs["startid"];
     delete stub.attrs["xml:id"]; // avoid duplicating the original event's id
     stub.attrs["tstamp"] = "0";
+    if (WORDED_SPANS.has(stub.tag)) stub.children = []; // "cresc." is printed once, where it starts: here only its dashes arrive
     ensureStaff(stub, candidate.endRef);
     measures[k]!.children.push(stub);
   }
@@ -298,6 +321,7 @@ export function synthesizeTile(score: CoreScore, contexts: MeasureContext[], fro
   const scoreDefXml = serialize(synthesizeScoreDef(score, ctx, header));
   const originals = score.measures.slice(from, from + count);
   const measures = originals.map(deepClone);
+  for (const m of measures) ghostSpaces(m);
   const firstStaff = ctx.values().next().value;
   const incoming = getSpanEndIndex(score).filter((s) => s.measureIndex < from);
   segmentControlEvents(measures, Number(firstStaff?.meter.count ?? "4") || 4, incoming);

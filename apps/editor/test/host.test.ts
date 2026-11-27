@@ -17,7 +17,7 @@
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { API_VERSION, definePlugin, type CommandMessage, type Mark, type PluginContext, type PluginEntry, type PluginManifest, type DocumentInfo } from "@battuta/api";
-import { SetHarmCommand, SetPitchesCommand, SetSylCommand, buildEventIndex, buildScore, findAll, resolveContexts, type CoreElement } from "@battuta/core";
+import { SetHarmCommand, SetWordsCommand, SetPitchesCommand, SetSylCommand, buildEventIndex, buildScore, findAll, resolveContexts, type CoreElement } from "@battuta/core";
 import { createHost, memorySettings, toCommand, writtenBy, HostAudioService, type SessionAdapter } from "../src/host";
 import { memoryStorage } from "../src/host/services";
 import { dimsDeclared } from "../src/host/slots";
@@ -76,6 +76,7 @@ function echoPlugin(): { entry: PluginEntry; state: { log: string[]; loads: numb
 const fakeAdapter = (execute = vi.fn()): SessionAdapter & { execute: ReturnType<typeof vi.fn> } => ({
   lyricAt: (id) => (id === "n1" ? { text: "hel", wordpos: "i", con: "d" } : null),
   harmAt: (id, kind) => (id === "n1" && kind === "chord" ? "Cmaj7" : ""),
+  wordsAt: (id, kind) => (id === "n1" && kind === "tempo" ? "Lento" : ""),
   timemap: async () => ({ events: [{ tstamp: 0, on: ["n1"] }, { tstamp: 500, off: ["n1"] }], notes: { n1: { pitch: 60, duration: 500 } }, idMap: {} }),
   notation: () => ({ ties: { n1: "n2" }, marks: { n1: ["slur"] } }),
   eventIdAt: () => null,
@@ -279,6 +280,15 @@ describe("commands as data", () => {
     expect(cmd.label).toBe('lyric "hel"');
     expect(toCommand({ type: "core.setSyl", eventId: "n1", value: { text: "" } }).label).toBe("lyric removed");
     expect(() => toCommand({ type: "core.setSyl", eventId: "n1", value: { wordpos: "i" } } as never)).toThrow(/value.text must be a string/);
+  });
+
+  it("maps core.setWords (1.3.13) to SetWordsCommand and refuses an unknown kind or a non-string text at the door", () => {
+    const cmd = toCommand({ type: "core.setWords", eventId: "n1", kind: "direction", text: "dolce" });
+    expect(cmd).toBeInstanceOf(SetWordsCommand);
+    expect(cmd.label).toBe('direction "dolce"');
+    expect(toCommand({ type: "core.setWords", eventId: "n1", kind: "tempo", text: "" }).label).toBe('tempo ""');
+    expect(() => toCommand({ type: "core.setWords", eventId: "n1", kind: "lyric", text: "x" } as never)).toThrow(/kind must be direction or tempo/);
+    expect(() => toCommand({ type: "core.setWords", eventId: "n1", kind: "tempo", text: 60 } as never)).toThrow(/text must be a string/);
   });
 
   it("maps core.setHarm to SetHarmCommand and refuses an unknown kind or a non-string text at the door", () => {
@@ -1004,6 +1014,7 @@ describe("lanes on the context", () => {
     expect(host.query.lyricAt("n2")).toBeNull();
     expect(host.query.harmAt("n1", "chord")).toBe("Cmaj7");
     expect(host.query.harmAt("n1", "rna")).toBe("");
+    expect([host.query.wordsAt("n1", "tempo"), host.query.wordsAt("n1", "direction")]).toEqual(["Lento", ""]);
   });
 
   it("a declared lane is listed before the plugin loads; picking it fires onLane:<id>, the plugin registers, the lane opens; register() demands a declaration", async () => {

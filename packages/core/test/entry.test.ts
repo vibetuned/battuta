@@ -3,6 +3,8 @@ import {
   buildEventIndex, serialize, frac, fEq, decomposeDuration, validateMeasureDurations, findAll,
   ReplaceEntryCommand, AddChordNoteCommand, ToggleTieCommand, ChainTieCommand, ToggleSlurCommand, ToggleArticCommand, ToggleDynamCommand,
   MergeEventsCommand, SplitEventCommand, CycleDynamCommand, CycleHairpinCommand, ChangeDurationCommand, ToggleFingCommand, ToggleMarkCommand, OrnamentCycleCommand, RemoveControlCommand, ToggleGraceCommand, TogglePedalCommand, BeatRepeatCommand, MeasureRepeatCycleCommand, TupletCommand,
+  DeleteToRestsCommand,
+  ChangeFingCommand,
   type CommandContext,
 } from "../src/index.js";
 import { scoreFrom, mei } from "./helpers.js";
@@ -238,6 +240,63 @@ describe("ToggleTieCommand", () => {
   it("refuses a chord that shares no pitch with its neighbour", () => {
     const { score } = scoreFrom(mei(chords));
     expect(() => new ToggleTieCommand("z").apply(ctxFor(score))).toThrow(/same pitch/);
+  });
+});
+
+// The Album campaign (2026-11-26): a note entered by MIDI after a barline
+// gets the accidental it needs there; tied afterwards to the same note of
+// the measure before, it kept the sign — 24 times in 12 pieces — and an
+// engraver does not print it: the tied note is the first one, held. The
+// user's decision that day: the tie takes the sign off.
+describe("a tie takes the accidental off the note it holds", () => {
+  const tied = (second: string, first = `<note pname="f" oct="4" dur="1" xml:id="a" accid="s"/>`) => {
+    const { score } = scoreFrom(mei(`
+      <measure n="1" xml:id="m1"><staff n="1"><layer n="1">${first}</layer></staff><staff n="2"><layer n="1"><mRest xml:id="x1"/></layer></staff></measure>
+      <measure n="2" xml:id="m2"><staff n="1"><layer n="1">${second}</layer></staff><staff n="2"><layer n="1"><mRest xml:id="x2"/></layer></staff></measure>`));
+    const note = (id: string) => findAll(score.scoreEl, "note").find((n) => n.attrs["xml:id"] === id)!;
+    return { score, note };
+  };
+
+  it("across the barline: the F♯ held loses its ♯; the tie undone, the document is as it was", () => {
+    const { score, note } = tied(`<note pname="f" oct="4" dur="2" xml:id="b" accid="s"/><note pname="f" oct="4" dur="2" xml:id="c"/>`);
+    const before = serialize(score.scoreEl);
+    const cmd = new ToggleTieCommand("a");
+    cmd.apply(ctxFor(score));
+    expect([note("a").attrs["tie"], note("b").attrs["tie"], note("b").attrs["accid"]]).toEqual(["i", "t", undefined]);
+    expect(note("a").attrs["accid"]).toBe("s"); // the note that starts it keeps its own
+    cmd.revert(ctxFor(score));
+    expect(serialize(score.scoreEl)).toBe(before);
+  });
+
+  it("a sign that says something else stays: F♯ to an F written ♮ is not the same note", () => {
+    const { score, note } = tied(`<note pname="f" oct="4" dur="1" xml:id="b" accid="n"/>`);
+    new ToggleTieCommand("a").apply(ctxFor(score));
+    expect(note("b").attrs["accid"]).toBe("n");
+  });
+
+  it("the first note's pitch may come from the key or an earlier sign (its gestural accidental)", () => {
+    // under one flat the B of measure 1 is flat by the key; the B of measure 2 was written flat
+    const { score } = scoreFrom(mei(`
+      <measure n="1" xml:id="m1"><staff n="1"><layer n="1"><note pname="b" oct="4" dur="1" xml:id="a" accid.ges="f"/></layer></staff><staff n="2"><layer n="1"><mRest xml:id="x1"/></layer></staff></measure>
+      <measure n="2" xml:id="m2"><staff n="1"><layer n="1"><note pname="b" oct="4" dur="1" xml:id="b" accid="f"/></layer></staff><staff n="2"><layer n="1"><mRest xml:id="x2"/></layer></staff></measure>`, `meter.count="4" meter.unit="4" keysig="1f"`));
+    new ToggleTieCommand("a").apply(ctxFor(score));
+    expect(findAll(score.scoreEl, "note").find((n) => n.attrs["xml:id"] === "b")!.attrs["accid"]).toBeUndefined();
+  });
+
+  it("in an <accid> child too, and back", () => {
+    const { score, note } = tied(`<note pname="f" oct="4" dur="1" xml:id="b"><accid xml:id="bx" accid="s"/></note>`);
+    const before = serialize(score.scoreEl);
+    const cmd = new ToggleTieCommand("a");
+    cmd.apply(ctxFor(score));
+    expect(findAll(note("b"), "accid")[0]!.attrs["accid"]).toBeUndefined();
+    cmd.revert(ctxFor(score));
+    expect(serialize(score.scoreEl)).toBe(before);
+  });
+
+  it("a run tied with one key (ChainTie): every held note loses its sign", () => {
+    const { score, note } = tied(`<note pname="f" oct="4" dur="2" xml:id="b" accid="s"/><note pname="f" oct="4" dur="2" xml:id="c"/>`);
+    new ChainTieCommand(["a", "b", "c"]).apply(ctxFor(score));
+    expect([note("b").attrs["tie"], note("b").attrs["accid"], note("c").attrs["tie"]]).toEqual(["m", undefined, "t"]);
   });
 });
 
@@ -483,6 +542,36 @@ describe("artic + dynam", () => {
     expect(dynam.children[0]).toBe("f");
     new ToggleDynamCommand("q1", "f").apply(ctxFor(score));
     expect(findAll(score.measures[0]!, "dynam")).toHaveLength(0);
+  });
+});
+
+// The guide's selection page: a run is what an articulation applies to. The keys
+// took one note (2026-11-27: with staccato and accent now answering outside
+// input mode, eight notes selected and one marked was plain to see).
+describe("ToggleArticCommand on a run: one mark for all of it", () => {
+  const run = `<measure n="1" xml:id="m1"><staff n="1"><layer n="1"><note pname="c" oct="4" dur="4" xml:id="a"/><note artic="stacc" pname="d" oct="4" dur="4" xml:id="b"/><rest dur="4" xml:id="r"/><chord dur="4" xml:id="c"><note pname="e" oct="4"/><note pname="g" oct="4"/></chord></layer></staff><staff n="2"><layer n="1"><mRest/></layer></staff></measure>`;
+  const artics = (score: ReturnType<typeof scoreFrom>["score"]) => ["a", "b", "c"].map((id) => [...findAll(score.measures[0]!, "note"), ...findAll(score.measures[0]!, "chord")].find((e) => e.attrs["xml:id"] === id)!.attrs["artic"] ?? "-");
+
+  it("some have it, some do not: all get it — the ones that had it are not toggled off; rests are passed over", () => {
+    const { score } = scoreFrom(mei(run));
+    const before = serialize(score.scoreEl);
+    const cmd = new ToggleArticCommand(["a", "b", "r", "c"], "stacc");
+    cmd.apply(ctxFor(score));
+    expect(artics(score)).toEqual(["stacc", "stacc", "stacc"]);
+    cmd.revert(ctxFor(score));
+    expect(serialize(score.scoreEl)).toBe(before);
+  });
+
+  it("all have it: it comes off all; another mark on a note stays", () => {
+    const { score } = scoreFrom(mei(run.replace('<note pname="c" oct="4" dur="4" xml:id="a"/>', '<note artic="ten stacc" pname="c" oct="4" dur="4" xml:id="a"/>').replace('<chord dur="4" xml:id="c">', '<chord artic="stacc" dur="4" xml:id="c">')));
+    new ToggleArticCommand(["a", "b", "r", "c"], "stacc").apply(ctxFor(score));
+    expect(artics(score)).toEqual(["ten", "-", "-"]);
+  });
+
+  it("one note toggles, as it always did", () => {
+    const { score } = scoreFrom(mei(run));
+    new ToggleArticCommand(["b"], "stacc").apply(ctxFor(score));
+    expect(artics(score)).toEqual(["-", "-", "-"]);
   });
 });
 
@@ -767,7 +856,7 @@ describe("single markings (fermata, coda, ornament cycle)", () => {
     expect(rm()[0]!.attrs["func"]).toBe("dalSegno");
   });
 
-  it("the ornament key circles tremolo → trill → mordent → turn → off on a note", () => {
+  it("the ornament key circles tremolo → trill → mordent → turn → delayed turn → off on a note", () => {
     const { score } = scoreFrom(mei(body));
     const before = serialize(score.scoreEl);
     const state = () => ornamentState(score);
@@ -780,6 +869,9 @@ describe("single markings (fermata, coda, ornament cycle)", () => {
     expect(state()).toBe("mordent");
     new OrnamentCycleCommand("k1").apply(ctxFor(score));
     expect(state()).toBe("turn");
+    // the delayed turn, the cycle's last step since 2026-11-27 (the user: "the cycle"): a turn still, marked delayed
+    new OrnamentCycleCommand("k1").apply(ctxFor(score));
+    expect([state(), findAll(score.measures[0]!, "turn")[0]?.attrs["delayed"]]).toEqual(["turn", "true"]);
     new OrnamentCycleCommand("k1").apply(ctxFor(score));
     expect(state()).toBe("none");
     expect(serialize(score.scoreEl)).toBe(before); // full circle = untouched
@@ -1044,3 +1136,264 @@ describe("TupletCommand", () => {
     expect(serialize(score.scoreEl)).toBe(before);
   });
 });
+
+// The Album campaign (2026-11-26), bug 5: a tuplet was made only FROM three
+// or six events typed at full value — which, on the last beat, do not fit
+// the measure: 23 triplets in 4 pieces were saved as rests. The tuplet key
+// on ONE event makes the triplet where it stands (PLANNING.md, phase 14,
+// slice 3: the design).
+describe("TupletCommand on one event: a triplet that fills the event's own time", () => {
+  const measure = (layer: string) => scoreFrom(mei(`
+    <measure n="1" xml:id="m1">
+      <staff n="1"><layer n="1">${layer}</layer></staff>
+      <staff n="2"><layer n="1"><mRest xml:id="mr"/></layer></staff>
+    </measure>`)).score;
+  const layerOf = (score: ReturnType<typeof measure>) => serialize(findAll(score.measures[0]!, "layer")[0]!).replace(/\n\s*/g, "");
+  const valid = (score: ReturnType<typeof measure>) => expect(validateMeasureDurations(score.measures[0]!, { count: "4", unit: "4" }, 1)).toHaveLength(0);
+
+  it("the quarter rest that ends the measure becomes three eighth rests in the time of two; undone, the bytes come back", () => {
+    const score = measure(`<note pname="c" oct="4" dur="2" dots="1" xml:id="h"/><rest dur="4" xml:id="r"/>`);
+    const before = serialize(score.scoreEl);
+    const cmd = new TupletCommand(["r"]);
+    cmd.apply(ctxFor(score));
+    const tuplet = findAll(score.measures[0]!, "tuplet")[0]!;
+    expect([tuplet.attrs["num"], tuplet.attrs["numbase"]]).toEqual(["3", "2"]);
+    const members = findAll(tuplet, "rest");
+    expect(members.map((m) => m.attrs["dur"])).toEqual(["8", "8", "8"]);
+    expect(members[0]!.attrs["xml:id"]).toBe("r"); // the event itself is the first member: the caret stays on it
+    valid(score);
+    expect(buildEventIndex(score).eventsAt(0, 1, 1)).toHaveLength(4); // the half, and three members to type on
+    cmd.revert(ctxFor(score));
+    expect(serialize(score.scoreEl)).toBe(before);
+    cmd.apply(ctxFor(score)); // redone: the same ids
+    expect(findAll(findAll(score.measures[0]!, "tuplet")[0]!, "rest").map((m) => m.attrs["xml:id"])).toEqual(members.map((m) => m.attrs["xml:id"]));
+  });
+
+  it("a note keeps what it is — id, pitch, marks — at half its value, with two rests after it", () => {
+    const score = measure(`<note artic="stacc" pname="g" oct="4" dur="2" xml:id="n"/><rest dur="2" xml:id="r"/>`);
+    new TupletCommand(["n"]).apply(ctxFor(score));
+    expect(layerOf(score)).toMatch(/<tuplet [^>]*num="3" numbase="2"[^>]*><note artic="stacc" pname="g" oct="4" dur="4" xml:id="n"\/><rest [^>]*dur="4"\/><rest [^>]*dur="4"\/><\/tuplet><rest dur="2" xml:id="r"\/>/);
+    valid(score);
+  });
+
+  it("a chord too", () => {
+    const score = measure(`<chord dur="4" xml:id="c"><note pname="c" oct="4" xml:id="c1"/><note pname="e" oct="4" xml:id="c2"/></chord><rest dur="2" dots="1" xml:id="r"/>`);
+    new TupletCommand(["c"]).apply(ctxFor(score));
+    const tuplet = findAll(score.measures[0]!, "tuplet")[0]!;
+    expect(findAll(tuplet, "chord")[0]!.attrs["dur"]).toBe("8");
+    expect(findAll(tuplet, "rest").map((m) => m.attrs["dur"])).toEqual(["8", "8"]);
+    valid(score);
+  });
+
+  it("refuses, with the reason, and changes nothing: a dotted value, a measure rest, a grace note, the shortest value", () => {
+    const cases: [string, string, RegExp][] = [
+      [`<rest dur="4" dots="1" xml:id="x"/><rest dur="8"/><rest dur="2"/>`, "x", /dotted/],
+      [`<mRest xml:id="x"/>`, "x", /measure rest/],
+      [`<note pname="c" oct="4" dur="8" grace="unacc" xml:id="x"/><note pname="d" oct="4" dur="1" xml:id="y"/>`, "x", /grace/],
+      [`<rest dur="128" xml:id="x"/><rest dur="2"/>`, "x", /no shorter value/],
+    ];
+    for (const [layer, id, why] of cases) {
+      const score = measure(layer);
+      const before = serialize(score.scoreEl);
+      expect(() => new TupletCommand([id]).apply(ctxFor(score))).toThrow(why);
+      expect(serialize(score.scoreEl)).toBe(before);
+    }
+  });
+
+  it("a tuplet that holds only rests folds back into the time it fills — at the end of a measure too, where nothing could take it away", () => {
+    const score = measure(`<note pname="c" oct="4" dur="2" dots="1" xml:id="h"/><tuplet num="3" numbase="2" xml:id="tp"><rest dur="8" xml:id="a"/><rest dur="8" xml:id="b"/><rest dur="8" xml:id="c"/></tuplet>`);
+    const before = serialize(score.scoreEl);
+    const cmd = new TupletCommand(["b"]);
+    cmd.apply(ctxFor(score));
+    expect(findAll(score.measures[0]!, "tuplet")).toHaveLength(0);
+    expect(findAll(findAll(score.measures[0]!, "layer")[0]!, "rest").map((r) => r.attrs["dur"])).toEqual(["4"]);
+    valid(score);
+    cmd.revert(ctxFor(score));
+    expect(serialize(score.scoreEl)).toBe(before);
+  });
+
+  it("made and folded: a rest goes there and back", () => {
+    const score = measure(`<note pname="c" oct="4" dur="2" dots="1" xml:id="h"/><rest dur="4" xml:id="r"/>`);
+    new TupletCommand(["r"]).apply(ctxFor(score));
+    new TupletCommand(["r"]).apply(ctxFor(score));
+    expect(findAll(score.measures[0]!, "tuplet")).toHaveLength(0);
+    expect(findAll(findAll(score.measures[0]!, "layer")[0]!, "rest").map((r) => r.attrs["dur"])).toEqual(["4"]);
+  });
+
+  it("a tuplet with notes in it and no rest after still says why it cannot be unwrapped — and how", () => {
+    const score = measure(`<note pname="c" oct="4" dur="2" dots="1" xml:id="h"/><tuplet num="3" numbase="2" xml:id="tp"><note pname="e" oct="4" dur="8" xml:id="a"/><rest dur="8" xml:id="b"/><rest dur="8" xml:id="c"/></tuplet>`);
+    expect(() => new TupletCommand(["a"]).apply(ctxFor(score))).toThrow(/rests after it|empty/);
+  });
+});
+
+// The Album campaign (2026-11-26), bug 6 — and what probing it found: the
+// editor treated a grace note as if it took the time it is written with.
+// The duration keys and the dot lengthened it out of its main note, a typed
+// letter replaced it and its main note, Delete left a rest that took time,
+// a second key made a chord that took time, and a note folded before a
+// grace gave its time to the grace. One rule (PLANNING.md, phase 14, slice
+// 4): a grace note takes no time.
+describe("a grace note takes no time", () => {
+  const measure = (layer: string) => scoreFrom(mei(`
+    <measure n="1" xml:id="m1">
+      <staff n="1"><layer n="1">${layer}</layer></staff>
+      <staff n="2"><layer n="1"><mRest xml:id="mr"/></layer></staff>
+    </measure>`)).score;
+  type S = ReturnType<typeof measure>;
+  const el = (score: S, id: string) => [...findAll(score.measures[0]!, "note"), ...findAll(score.measures[0]!, "chord"), ...findAll(score.measures[0]!, "rest")].find((e) => e.attrs["xml:id"] === id);
+  const valid = (score: S) => expect(validateMeasureDurations(score.measures[0]!, { count: "4", unit: "4" }, 1)).toHaveLength(0);
+  /** A slashed sixteenth D before a quarter C, and the rest of a 4/4 measure. */
+  const GRACED = `<note xml:id="g" pname="d" oct="5" dur="16" grace="unacc" stem.mod="1slash"/><note xml:id="n" pname="c" oct="5" dur="4"/><note xml:id="x" pname="e" oct="5" dur="4"/><rest xml:id="r" dur="2"/>`;
+  /** Apply, look, revert to the byte. */
+  const run = (score: S, cmd: { apply(c: CommandContext): unknown; revert(c: CommandContext): unknown }, look: () => void) => {
+    const before = serialize(score.scoreEl);
+    cmd.apply(ctxFor(score));
+    look();
+    valid(score);
+    cmd.revert(ctxFor(score));
+    expect(serialize(score.scoreEl)).toBe(before);
+  };
+
+  it("the duration keys change how it is drawn, and nothing else: an eighth grace before the same quarter", () => {
+    const score = measure(GRACED);
+    run(score, new ChangeDurationCommand("g", "8", 0, CAP), () => {
+      expect([el(score, "g")!.attrs["dur"], el(score, "g")!.attrs["grace"]]).toEqual(["8", "unacc"]);
+      expect([el(score, "n")!.attrs["pname"], el(score, "n")!.attrs["dur"]]).toEqual(["c", "4"]); // the main note is there, whole
+    });
+  });
+
+  it("the dot too", () => {
+    const score = measure(GRACED);
+    run(score, new ChangeDurationCommand("g", "16", 1, CAP), () => {
+      expect(el(score, "g")!.attrs["dots"]).toBe("1");
+      expect(el(score, "n")!.attrs["dur"]).toBe("4");
+    });
+  });
+
+  it("a note entered on it gives it that pitch: it stays the same grace, and its main note stays", () => {
+    const score = measure(GRACED);
+    const cmd = new ReplaceEntryCommand("g", { kind: "note", pname: "f", oct: 5, accid: "s", dur: "4" }, CAP);
+    run(score, cmd, () => {
+      const g = el(score, "g")!;
+      expect([g.attrs["pname"], g.attrs["oct"], g.attrs["accid"], g.attrs["dur"], g.attrs["grace"], g.attrs["stem.mod"]]).toEqual(["f", "5", "s", "16", "unacc", "1slash"]);
+      expect(cmd.enteredId).toBe("g");
+      expect(el(score, "n")!.attrs["dur"]).toBe("4");
+    });
+  });
+
+  it("a rest entered on it is refused, and nothing changes", () => {
+    const score = measure(GRACED);
+    const before = serialize(score.scoreEl);
+    expect(() => new ReplaceEntryCommand("g", { kind: "rest", dur: "16" }, CAP).apply(ctxFor(score))).toThrow(/grace/);
+    expect(serialize(score.scoreEl)).toBe(before);
+  });
+
+  it("Delete takes it away and leaves nothing in its place — with another note deleted in the same step, too", () => {
+    const score = measure(GRACED);
+    run(score, new DeleteToRestsCommand(["g"]), () => {
+      expect(el(score, "g")).toBeUndefined();
+      expect(findAll(findAll(score.measures[0]!, "layer")[0]!, "rest")).toHaveLength(1); // the half rest that was there
+    });
+    run(score, new DeleteToRestsCommand(["g", "x"]), () => {
+      expect(el(score, "g")).toBeUndefined();
+      expect(el(score, "n")!.attrs["dur"]).toBe("4");
+    });
+  });
+
+  it("a second note added to it makes a grace CHORD: the chord is the grace", () => {
+    const score = measure(GRACED);
+    const cmd = new AddChordNoteCommand("g", "f", 5);
+    run(score, cmd, () => {
+      const chord = findAll(score.measures[0]!, "chord")[0]!;
+      expect([chord.attrs["grace"], chord.attrs["stem.mod"], chord.attrs["dur"]]).toEqual(["unacc", "1slash", "16"]);
+      expect(findAll(chord, "note").map((n) => n.attrs["grace"])).toEqual([undefined, undefined]);
+    });
+  });
+
+  describe("m (ToggleGrace)", () => {
+    it("a note before a CHORD: the chord takes its time and the note is its grace; slashed → plain → none, back to the bytes", () => {
+      const score = measure(`<note xml:id="a" pname="c" oct="5" dur="8"/><chord xml:id="c" dur="8"><note xml:id="c1" pname="g" oct="4"/><note xml:id="c2" pname="b" oct="4"/></chord><rest xml:id="r" dur="2" dots="1"/>`);
+      const original = serialize(score.scoreEl);
+      new ToggleGraceCommand("a", "c").apply(ctxFor(score));
+      expect([el(score, "a")!.attrs["grace"], el(score, "a")!.attrs["stem.mod"], el(score, "c")!.attrs["dur"]]).toEqual(["unacc", "1slash", "4"]);
+      valid(score);
+      new ToggleGraceCommand("a", "c").apply(ctxFor(score));
+      expect([el(score, "a")!.attrs["grace"], el(score, "a")!.attrs["stem.mod"]]).toEqual(["acc", undefined]);
+      new ToggleGraceCommand("a", "c").apply(ctxFor(score));
+      expect(serialize(score.scoreEl)).toBe(original);
+    });
+
+    it("a chord before a note, and a chord before a chord: a grace chord", () => {
+      for (const main of [`<note xml:id="m" pname="a" oct="4" dur="4" dots="1"/>`, `<chord xml:id="m" dur="4" dots="1"><note pname="a" oct="4"/><note pname="c" oct="5"/></chord>`]) {
+        const score = measure(`<chord xml:id="gc" dur="8"><note pname="e" oct="5"/><note pname="g" oct="5"/></chord>${main}<rest xml:id="r" dur="2"/>`);
+        run(score, new ToggleGraceCommand("gc", "m"), () => {
+          expect([el(score, "gc")!.attrs["grace"], el(score, "m")!.attrs["dur"], el(score, "m")!.attrs["dots"]]).toEqual(["unacc", "2", undefined]);
+        });
+      }
+    });
+
+    it("a note before a grace joins the group: its time goes to the note the group leans on, not to the grace", () => {
+      // a sixteenth, then the slashed grace, then the main note a dotted eighth: p's sixteenth makes it a quarter
+      const score = measure(`<note xml:id="p" pname="e" oct="5" dur="16"/><note xml:id="g" pname="d" oct="5" dur="16" grace="unacc" stem.mod="1slash"/><note xml:id="n" pname="c" oct="5" dur="8" dots="1"/><rest xml:id="r" dur="2" dots="1"/>`);
+      run(score, new ToggleGraceCommand("p", "g"), () => {
+        expect([el(score, "p")!.attrs["grace"], el(score, "g")!.attrs["dur"], el(score, "g")!.attrs["grace"]]).toEqual(["unacc", "16", "unacc"]);
+        expect([el(score, "n")!.attrs["dur"], el(score, "n")!.attrs["dots"]]).toEqual(["4", undefined]);
+      });
+    });
+
+    it("…and leaves it the same way: cycled to none, the main note hands its time back", () => {
+      const score = measure(`<note xml:id="p" pname="e" oct="5" dur="16"/><note xml:id="g" pname="d" oct="5" dur="16" grace="unacc" stem.mod="1slash"/><note xml:id="n" pname="c" oct="5" dur="8" dots="1"/><rest xml:id="r" dur="2" dots="1"/>`);
+      const original = serialize(score.scoreEl);
+      for (let i = 0; i < 3; i++) {
+        new ToggleGraceCommand("p", "g").apply(ctxFor(score));
+        valid(score);
+      }
+      expect(serialize(score.scoreEl)).toBe(original);
+    });
+
+    it("a merge with a grace on either side is refused: the grace and its main note of the same pitch are two notes", () => {
+      const score = measure(`<note xml:id="g" pname="c" oct="5" dur="16" grace="unacc" stem.mod="1slash"/><note xml:id="n" pname="c" oct="5" dur="4"/><note xml:id="x" pname="c" oct="5" dur="4"/><rest xml:id="r" dur="2"/>`);
+      const before = serialize(score.scoreEl);
+      expect(() => new MergeEventsCommand("g", CAP).apply(ctxFor(score))).toThrow(/grace/);
+      expect(serialize(score.scoreEl)).toBe(before);
+      new MergeEventsCommand("n", CAP).apply(ctxFor(score)); // two real notes of one pitch still merge
+      expect(el(score, "n")!.attrs["dur"]).toBe("2");
+      valid(score);
+    });
+
+    it("refuses a grace with nothing to lean on", () => {
+      const score = measure(`<rest xml:id="r" dur="2" dots="1"/><note xml:id="p" pname="e" oct="5" dur="8"/><note xml:id="g" pname="d" oct="5" dur="8" grace="unacc"/>`);
+      const before = serialize(score.scoreEl);
+      expect(() => new ToggleGraceCommand("p", "g").apply(ctxFor(score))).toThrow(/lean|main/);
+      expect(serialize(score.scoreEl)).toBe(before);
+    });
+  });
+});
+
+// The Album campaign (2026-11-26), bug 8: a finger change (4-5) was refused
+// on a note with more than one fingering — twelve times, and in all twelve
+// the print has the change on the LAST fingering of the stack.
+describe("ChangeFingCommand: one fingering of a stack rewritten in place", () => {
+  const stacked = () => scoreFrom(mei(`<measure n="1" xml:id="m1"><staff n="1"><layer n="1"><chord xml:id="c" dur="1"><note pname="d" oct="4"/><note pname="d" oct="5"/></chord></layer></staff><staff n="2"><layer n="1"><mRest/></layer></staff>
+    <fing xml:id="f1" staff="1" startid="#c" place="above">1</fing><fing xml:id="f2" staff="1" startid="#c" place="above">4</fing></measure>`)).score;
+  const texts = (score: ReturnType<typeof stacked>) => findAll(score.measures[0]!, "fing").map((f) => f.children.join(""));
+
+  it("the last 4 of the stack becomes 4-5: same element, same place; undone to the byte", () => {
+    const score = stacked();
+    const before = serialize(score.scoreEl);
+    const cmd = new ChangeFingCommand("c", "4", "4-5");
+    cmd.apply(ctxFor(score));
+    expect(texts(score)).toEqual(["1", "4-5"]);
+    expect(findAll(score.measures[0]!, "fing")[1]!.attrs["xml:id"]).toBe("f2");
+    cmd.revert(ctxFor(score));
+    expect(serialize(score.scoreEl)).toBe(before);
+  });
+
+  it("refuses a fingering the note does not have, and changes nothing", () => {
+    const score = stacked();
+    const before = serialize(score.scoreEl);
+    expect(() => new ChangeFingCommand("c", "3", "3-5").apply(ctxFor(score))).toThrow(/no fingering/);
+    expect(serialize(score.scoreEl)).toBe(before);
+  });
+});
+

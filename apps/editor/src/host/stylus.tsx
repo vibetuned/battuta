@@ -58,6 +58,8 @@ export function pitchAtStep(clef: ClefContext, step: number): Pitch | null {
 export interface ScoreLookups {
   staffNOf(staffId: string): number | undefined;
   contextOf(measureIndex: number, staffN: number): StaffContext | undefined;
+  /** The clef in force AT an event — a clef written before it inside its measure counts (phase 14); null when the id is no event. */
+  clefAt?(eventId: string): StaffContext["clef"] | null;
   /** A note's written pitch — a chord's note its own — or null for anything else (1.3.9, `nearestNote.pitch`). */
   pitchOf(eventId: string): Pitch | null;
 }
@@ -222,12 +224,15 @@ export function resolvePoint(x: number, y: number, lookups: ScoreLookups): Stylu
   const staff = staffGeometry(best.lines);
   const nearest = nearestOf(headsOf(best.g), x, y, NOTE_RANGE * staff.space);
   const mark = nearestOf(marksOf(tile), x, y, NOTE_RANGE * staff.space);
+  const eventId = nearestEvent(best.g, x);
+  // the pen writes over that event: the pitch is read under the clef in force THERE
+  const clef = (eventId !== null ? lookups.clefAt?.(eventId) : null) ?? context?.clef;
   return {
     measureIndex,
     staffN: best.n,
-    eventId: nearestEvent(best.g, x),
+    eventId,
     step,
-    pitch: context ? pitchAtStep(context.clef, step) : null,
+    pitch: clef ? pitchAtStep(clef, step) : null,
     tile: { x: x - origin.left, y: y - origin.top },
     staff,
     measure: { left: best.left, right: best.right },

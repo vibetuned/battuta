@@ -28,6 +28,13 @@ export interface Command {
   readonly label: string;
   apply(ctx: CommandContext): DirtyRegion[];
   revert(ctx: CommandContext): DirtyRegion[];
+  /**
+   * The notes (ids) the last apply moved by whole octaves and nothing else.
+   * A note moved so keeps the alteration it sounded with, where every other
+   * note a command changes reads the page it lands on — the pass over the
+   * accidentals asks for this (accidentals.ts; the user, 2026-11-26).
+   */
+  readonly octaveMoved?: ReadonlySet<string>;
 }
 
 /** Locate an element by id inside a measure, with its parent and position. */
@@ -123,13 +130,21 @@ export class TransposeStepCommand extends AttrCommand {
 
 export class TransposeOctaveCommand extends AttrCommand {
   readonly label: string;
+  /** The notes moved, for the pass over the accidentals: an F that sounded F♯ lands as F♯. */
+  readonly octaveMoved = new Set<string>();
   constructor(ids: string[], private readonly octaves: number) {
     super(ids);
     this.label = `transpose ${octaves > 0 ? "+" : ""}${octaves} octave`;
   }
+  override apply(ctx: CommandContext): DirtyRegion[] {
+    this.octaveMoved.clear();
+    return super.apply(ctx);
+  }
   protected mutate(note: CoreElement): void {
     if (note.attrs["oct"] !== undefined) {
       note.attrs["oct"] = String(Number(note.attrs["oct"]) + this.octaves);
+      const id = note.attrs["xml:id"];
+      if (id !== undefined) this.octaveMoved.add(id);
     }
   }
 }
@@ -208,7 +223,8 @@ interface ReplaceMemento {
   parentPath: number[]; // child indices from the measure to the parent
   at: number;
   original: CoreElement;
-  replacement: CoreElement;
+  /** The rest that took its place — null for a grace note, which is taken away and leaves nothing. */
+  replacement: CoreElement | null;
 }
 
 function pathTo(root: CoreElement, target: CoreElement): number[] | null {
@@ -238,7 +254,7 @@ export class DeleteToRestsCommand implements Command {
 
   /** The rests that took the events' places, once applied, in the ids' order. */
   get replacedBy(): string[] {
-    return this.mementos.map((m) => m.replacement.attrs["xml:id"]!);
+    return this.mementos.flatMap((m) => (m.replacement ? [m.replacement.attrs["xml:id"]!] : []));
   }
 
   apply(ctx: CommandContext): DirtyRegion[] {
@@ -251,6 +267,16 @@ export class DeleteToRestsCommand implements Command {
       if (!measure) continue;
       const hit = locateById(measure, id);
       if (!hit) continue;
+      if (hit.el.attrs["grace"]) {
+        // A grace note takes no time, so there is none to leave as a rest: it
+        // is taken away (until 2026-11-27 it became a rest of its written
+        // value, and the measure was too long by that much).
+        const parentPath = pathTo(measure, hit.parent);
+        if (!parentPath) continue;
+        hit.parent.children.splice(hit.at, 1);
+        this.mementos.push({ measureIndex: ref.measureIndex, staffN: ref.staffN, parentPath, at: hit.at, original: hit.el, replacement: null });
+        continue;
+      }
       const rest: CoreElement = { tag: "rest", attrs: { "xml:id": this.minted.next() }, children: [] };
       for (const attr of ["dur", "dots", "dur.ppq", "tstamp"]) {
         const v = hit.el.attrs[attr];
@@ -270,7 +296,8 @@ export class DeleteToRestsCommand implements Command {
       const measure = ctx.score.measures[m.measureIndex];
       if (!measure) continue;
       const parent = resolvePath(measure, m.parentPath);
-      parent.children[m.at] = m.original;
+      if (m.replacement) parent.children[m.at] = m.original;
+      else parent.children.splice(m.at, 0, m.original);
     }
     return this.mementos.map((m) => ({ measureIndex: m.measureIndex, staffN: m.staffN }));
   }
@@ -335,13 +362,19 @@ export class CommandStack {
  */
 export class SetTitleCommand implements Command {
   readonly label: string;
-  private memento: { title: CoreElement; before: (CoreElement | string)[]; created: { parent: CoreElement; el: CoreElement } | null } | null = null;
+  private memento: { title: CoreElement; before: (CoreElement | string)[]; created: { parent: CoreElement; el: CoreElement } | null; stmt: { el: CoreElement; before: (CoreElement | string)[] } } | null = null;
 
   constructor(
     private readonly root: CoreElement,
     private readonly text: string,
+    /**
+     * The subtitle (2026-11-27; the Album campaign: five pieces print one under their title): a second
+     * `<title type="subordinate">` in the title statement, which the page view's header prints under the title.
+     * Undefined leaves whatever the file has; "" takes it away.
+     */
+    private readonly subtitle?: string,
   ) {
-    this.label = `title "${text}"`;
+    this.label = `title "${text}"${subtitle ? ` — "${subtitle}"` : ""}`;
   }
 
   apply(_ctx: CommandContext): DirtyRegion[] {
@@ -360,8 +393,19 @@ export class SetTitleCommand implements Command {
     const fileDesc = ensure(head, "fileDesc", 0);
     const titleStmt = ensure(fileDesc, "titleStmt", 0);
     const title = ensure(titleStmt, "title", 0);
-    this.memento = { title, before: [...title.children], created };
+    this.memento = { title, before: [...title.children], created, stmt: { el: titleStmt, before: [...titleStmt.children] } };
     title.children = this.text === "" ? [] : [this.text];
+    if (this.subtitle !== undefined) {
+      const sub = childElements(titleStmt).find((c) => c.tag === "title" && c !== title && c.attrs["type"] === "subordinate");
+      if (this.subtitle === "") {
+        if (sub) titleStmt.children.splice(titleStmt.children.indexOf(sub), 1);
+      } else if (sub) {
+        // a new element in its place: the one that stood there is what undo puts back
+        titleStmt.children[titleStmt.children.indexOf(sub)] = { ...sub, attrs: { ...sub.attrs }, children: [this.subtitle] };
+      } else {
+        titleStmt.children.splice(titleStmt.children.indexOf(title) + 1, 0, { tag: "title", attrs: { type: "subordinate" }, children: [this.subtitle] });
+      }
+    }
     return [];
   }
 
@@ -374,33 +418,101 @@ export class SetTitleCommand implements Command {
       const at = parent.children.indexOf(el);
       if (at >= 0) parent.children.splice(at, 1);
     } else {
+      this.memento.stmt.el.children = [...this.memento.stmt.before];
       this.memento.title.children = this.memento.before;
     }
     return [];
   }
 }
 
+/** A metronome mark's note value, as MEI says it: `@mm.unit` (1, 2, 4, 8, 16) and whether it is dotted (`@mm.dots`). */
+export interface TempoUnit {
+  dur: "1" | "2" | "4" | "8" | "16";
+  dots: 0 | 1;
+}
+export interface TempoMark {
+  /** How many of the unit in a minute: the number the print gives. */
+  value: number;
+  unit: TempoUnit;
+}
+const isQuarter = (u: TempoUnit): boolean => u.dur === "4" && u.dots === 0;
+const tidy = (n: number): string => String(Math.round(n * 1000) / 1000);
+
+/** Quarter notes in a minute for a mark — what `@midi.bpm` says, and what every player reads. */
+export function quarterBpm(mark: TempoMark): number {
+  return mark.value * (4 / Number(mark.unit.dur)) * (mark.unit.dots ? 1.5 : 1);
+}
+
 /**
- * Set the score tempo — @midi.bpm on the initial <scoreDef>. Verovio's
- * timemap follows the attribute, so playback speed tracks the document
- * (the app's ×-multiplier stacks on top). Nothing is engraved for it, so
- * the dirty region is empty, like the title.
+ * A metronome mark as it is typed: a number alone is quarters in a minute
+ * ("120"); a note value before it, as MEI and every duration in a file
+ * name one — 1 2 4 8 16, a dot for a dotted one — says the print's unit:
+ * "2=66" a half note, "4.=54" a dotted quarter, "8=96" an eighth. Null
+ * when the text is neither.
+ */
+export function parseTempoMark(text: string): TempoMark | null {
+  const m = /^\s*(?:(16|1|2|4|8)(\.)?\s*=\s*)?(\d+(?:\.\d+)?)\s*$/.exec(text);
+  if (!m) return null;
+  const value = Number(m[3]);
+  if (!Number.isFinite(value) || value <= 0) return null;
+  return { value, unit: { dur: (m[1] ?? "4") as TempoUnit["dur"], dots: m[2] ? 1 : 0 } };
+}
+
+/** The same mark as text, to type again: "66" for quarters, "2=66", "4.=54". */
+export function tempoMarkText(mark: TempoMark): string {
+  return isQuarter(mark.unit) ? tidy(mark.value) : `${mark.unit.dur}${mark.unit.dots ? "." : ""}=${tidy(mark.value)}`;
+}
+
+/** The score's metronome mark: `@mm` with its unit where the score names one, else `@midi.bpm` in quarters; null with neither. */
+export function tempoMarkOf(scoreDef: CoreElement): TempoMark | null {
+  const a = scoreDef.attrs;
+  const mm = Number(a["mm"]);
+  const dur = a["mm.unit"];
+  if (a["mm"] !== undefined && Number.isFinite(mm) && mm > 0 && (dur === "1" || dur === "2" || dur === "4" || dur === "8" || dur === "16")) {
+    return { value: mm, unit: { dur, dots: a["mm.dots"] === "1" ? 1 : 0 } };
+  }
+  const bpm = Number(a["midi.bpm"]);
+  return a["midi.bpm"] !== undefined && Number.isFinite(bpm) && bpm > 0 ? { value: bpm, unit: { dur: "4", dots: 0 } } : null;
+}
+
+/**
+ * The score's tempo. In quarters a minute it is `@midi.bpm` on the score
+ * definition, as it always was. With another unit (2026-11-27; the Album
+ * campaign: 19 pieces give their M.M. in halves, eighths or dotted
+ * quarters, and were entered doubled or halved) the print's own number
+ * and unit are written too — `@mm`, `@mm.unit`, `@mm.dots` — and
+ * `@midi.bpm` holds the same speed in quarters, so nothing that plays or
+ * reads the tempo changes: Verovio takes `@midi.bpm` where both stand,
+ * and counts a dotted unit wrongly from `@mm` alone (measured, 6.2).
+ * Verovio's timemap follows the attribute, so playback speed tracks the
+ * document (the app's ×-multiplier stacks on top). Nothing is engraved
+ * for it, so the dirty region is empty, like the title.
  */
 export class SetTempoCommand implements Command {
   readonly label: string;
   /** The scoreDef's attributes as they were, whole: revert restores their order. */
   private before: Record<string, string> | null = null;
 
-  constructor(private readonly bpm: number | null) {
+  constructor(
+    private readonly bpm: number | null,
+    private readonly unit: TempoUnit = { dur: "4", dots: 0 },
+  ) {
     if (bpm !== null && (!Number.isFinite(bpm) || bpm <= 0)) throw new Error(`tempo must be a positive number of beats per minute, got ${bpm}`);
-    this.label = bpm === null ? "tempo removed" : `tempo ${bpm} bpm`;
+    this.label = bpm === null ? "tempo removed" : `tempo ${tempoMarkText({ value: bpm, unit })}`;
   }
 
   apply(ctx: CommandContext): DirtyRegion[] {
     const attrs = ctx.score.scoreDef.attrs;
     this.before = { ...attrs };
+    for (const k of ["mm", "mm.unit", "mm.dots"]) delete attrs[k];
     if (this.bpm === null) delete attrs["midi.bpm"];
-    else attrs["midi.bpm"] = String(this.bpm);
+    else if (isQuarter(this.unit)) attrs["midi.bpm"] = String(this.bpm);
+    else {
+      attrs["midi.bpm"] = tidy(quarterBpm({ value: this.bpm, unit: this.unit }));
+      attrs["mm"] = String(this.bpm);
+      attrs["mm.unit"] = this.unit.dur;
+      if (this.unit.dots) attrs["mm.dots"] = "1";
+    }
     return [];
   }
 

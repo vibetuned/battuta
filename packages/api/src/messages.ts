@@ -12,7 +12,7 @@
  * reflection cycle, setSyl for lyrics, setHarm for harmony); a plugin
  * that thinks it needs a NEW command is asking for a core change first.
  */
-import type { HarmKind, PitchEvent, SylValue } from "./document.js";
+import type { HarmKind, PitchEvent, SylValue, WordsKind } from "./document.js";
 
 /** Write pitch content onto events (notes in child order for chords). Byte-identical revert. */
 export interface SetPitchesMessage {
@@ -45,6 +45,20 @@ export interface SetHarmMessage {
   type: "core.setHarm";
   eventId: string;
   kind: HarmKind;
+  text: string;
+}
+
+/**
+ * Set (or, with empty text, clear) the words of one kind at an event —
+ * a direction below its staff ("dolce", "cresc.") or a tempo word above
+ * it ("Lento") (1.3.13, the words lanes). Free text; one that is there
+ * keeps its side and changes its text. One undo step; byte-identical
+ * revert; labels itself.
+ */
+export interface SetWordsMessage {
+  type: "core.setWords";
+  eventId: string;
+  kind: WordsKind;
   text: string;
 }
 
@@ -148,8 +162,8 @@ export interface AppendMeasureMessage {
 }
 
 export type CommandMessage = SetPitchesMessage | SetSylMessage | SetHarmMessage | EnterNoteMessage | AddChordNoteMessage | MarkMessage | EraseMessage
-  | AppendMeasureMessage;
+  | AppendMeasureMessage | SetWordsMessage;
 
 export type CommandMessageType = CommandMessage["type"];
 
-export const COMMAND_MESSAGE_TYPES: readonly CommandMessageType[] = ["core.setPitches", "core.setSyl", "core.setHarm", "core.enterNote", "core.addChordNote", "core.mark", "core.erase", "core.appendMeasure"];
+export const COMMAND_MESSAGE_TYPES: readonly CommandMessageType[] = ["core.setPitches", "core.setSyl", "core.setHarm", "core.enterNote", "core.addChordNote", "core.mark", "core.erase", "core.appendMeasure", "core.setWords"];

@@ -26,9 +26,25 @@ next to the score's title and tempo.
 | **speed** | 0.5×–2×, multiplying the score's own tempo — applies live, and is remembered |
 | **progress bar** | Click anywhere to seek; the readout shows `elapsed / total` at the chosen speed |
 
+### The score's tempo
+
 The score's own tempo comes from the **♩=** button beside the title: it sets
 the MEI tempo (`@midi.bpm`), page view prints the marking, and playback runs at
 it (120 bpm when unset). The speed select multiplies on top.
+
+A number alone is quarter notes a minute. When the print gives its metronome mark
+in another note value, type that value first, as a duration is named — **1, 2, 4,
+8, 16**, with a dot for a dotted one:
+
+| You type | The print has | Plays at |
+| --- | --- | --- |
+| `120` | ♩ = 120 | ♩ = 120 |
+| `2=66` | half note = 66 | ♩ = 132 |
+| `4.=54` | dotted quarter = 54 | ♩ = 81 |
+| `8=96` | eighth = 96 | ♩ = 48 |
+
+The file keeps the print's number and unit (`@mm`, `@mm.unit`, `@mm.dots`) beside
+the speed in quarters, and page view prints the mark with the right note.
 
 ## Playing through MIDI devices
 

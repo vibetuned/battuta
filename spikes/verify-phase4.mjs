@@ -195,10 +195,23 @@ await page.waitForFunction((before) => {
 const afterDot = await dotState();
 check(`postfix dot dots the entered note (${afterDot.join(" ")})`, afterDot.some((x) => x.startsWith("g") && x.includes(".")));
 check("HUD inherits the dot for subsequent entries", (await page.evaluate(() => document.querySelector("main").dataset.entry)) === "4.");
-await page.keyboard.press("."); // postfix again: un-dot
+// The dot key goes none → one → two → none (2026-11-26, the Album campaign's
+// bug 11: the guide said a second press adds a second dot; it un-dotted).
+await page.keyboard.press("."); // postfix again: a second dot
+await page.waitForFunction(() => document.querySelector("main").dataset.entry === "4..", null, { timeout: 10000 });
+check("second postfix dot adds a second dot, in the score and in the HUD", await page.evaluate(() => {
+  const dots = [];
+  const walk = (el) => {
+    if (el.tag === "note" && el.attrs.pname === "g") dots.push(el.attrs.dots);
+    for (const c of el.children) if (typeof c !== "string") walk(c);
+  };
+  walk(window.__SESSION__.score.measures[1].children.find((c) => typeof c !== "string" && c.tag === "staff"));
+  return dots[0] === "2";
+}));
+await page.keyboard.press("."); // a third: un-dot
 await page.waitForFunction(() => document.querySelector("main").dataset.entry === "4", null, { timeout: 10000 });
 const unDot = await dotState();
-check(`second postfix dot un-dots it (${unDot.join(" ")})`, !unDot.some((x) => x.startsWith("g") && x.includes(".")));
+check(`third postfix dot un-dots it (${unDot.join(" ")})`, !unDot.some((x) => x.startsWith("g") && x.includes(".")));
 
 // --- 2b. AZERTY layout: physical digits and the dot work without Shift ---
 // The default layout follows the browser locale (fr → azerty), so pick it explicitly.
@@ -319,6 +332,42 @@ check(`playback sounds them as the key reads them (${keyedPitches.join(" ")})`, 
 const saved = await page.evaluate((ids) => { const xml = window.__SESSION__.saveDocument(); return ids.map((id) => xml.match(new RegExp(`<note [^>]*xml:id="${id}"[^>]*>`))?.[0] ?? ""); }, keyed.map((k) => k.id));
 check(`the saved file carries the sounding accidental: accid.ges="f" on the plain B, none on the B♮ (${saved.map((t) => t.replace(/ xml:id="[^"]*"/, "")).join(" ")})`, /accid\.ges="f"/.test(saved[0]) && !/accid=/.test(saved[0]) && /accid="n"/.test(saved[1]) && !/accid\.ges/.test(saved[1]));
 check("…and the score opened with the key's sharps written out as accid.ges (the fixture has none of its own)", await page.evaluate(() => /accid\.ges="s"/.test(window.__SESSION__.saveDocument())));
+// Respell right after a MIDI key, in INPUT mode (the Album campaign's bug 7): under one flat a played
+// G♯ arrives as A♭, and j gives the note just entered its other name; with keys still held on a
+// chord, j opens the picker and a LETTER picks a note of it — it does not enter a pitch.
+{
+  const depth0 = await page.evaluate(() => window.__SESSION__.stack.undoDepth);
+  const eventAt = (i) => page.evaluate((k) => {
+    const id = window.__SESSION__.index.eventsAt(1, 1, 1)[k];
+    const walk = (el) => (el.attrs?.["xml:id"] === id ? el : (el.children ?? []).reduce((a, c) => a || (typeof c !== "string" ? walk(c) : null), null));
+    const el = walk(window.__SESSION__.score.measures[1]);
+    const name = (n) => `${n.attrs.pname}${n.attrs.oct}${n.attrs.accid ?? ""}`;
+    return !el ? "" : el.tag === "chord" ? el.children.filter((c) => typeof c !== "string" && c.tag === "note").map(name).join(" ") : name(el);
+  }, i);
+  await page.evaluate(() => { window.__MIDI_NOTE__(68); window.__MIDI_NOTE__(68, false); });
+  await page.waitForFunction((d) => window.__SESSION__.stack.undoDepth === d + 1, depth0, { timeout: 5000 });
+  const played = await eventAt(2);
+  await page.keyboard.press("j");
+  await page.waitForFunction((d) => window.__SESSION__.stack.undoDepth === d + 2, depth0, { timeout: 5000 });
+  const respelled = await eventAt(2);
+  check(`under one flat a played G♯ arrives as A♭, and j respells the note just entered (${played} → ${respelled})`, played === "a4f" && respelled === "g4s");
+  // three keys HELD: E♭ F C. (Not the G♯ again: with a G♯ now written in this measure the same key
+  // arrives as a plain G that reads it — the speller uses a sign that is already there.)
+  await page.evaluate(() => { window.__MIDI_NOTE__(63); window.__MIDI_NOTE__(65); window.__MIDI_NOTE__(72); });
+  await page.waitForFunction((d) => window.__SESSION__.stack.undoDepth === d + 5, depth0, { timeout: 5000 });
+  const chordPlayed = await eventAt(3);
+  const eventsBefore = await page.evaluate(() => window.__SESSION__.index.eventsAt(1, 1, 1).length);
+  await page.keyboard.press("j");
+  await page.waitForFunction(() => document.querySelector("[data-accid-pick]"), null, { timeout: 5000 });
+  check("j on the chord just played opens the picker", (await page.evaluate(() => document.querySelector("[data-accid-pick]").textContent)).includes("respell"));
+  await page.keyboard.press("e"); // the E♭ of the chord, by its letter
+  await page.waitForFunction((d) => window.__SESSION__.stack.undoDepth === d + 6, depth0, { timeout: 5000 });
+  const chordRespelled = await eventAt(3);
+  check(`…and the letter picks that note — it does not enter a pitch (${chordPlayed} → ${chordRespelled})`, chordPlayed === "e4f f4 c5" && chordRespelled === "d4s f4 c5" && (await page.evaluate(() => window.__SESSION__.index.eventsAt(1, 1, 1).length)) === eventsBefore);
+  await page.evaluate(() => { window.__MIDI_NOTE__(63, false); window.__MIDI_NOTE__(65, false); window.__MIDI_NOTE__(72, false); });
+  for (let i = 0; i < 6; i++) await page.keyboard.press("Control+z");
+  await page.waitForFunction((d) => window.__SESSION__.stack.undoDepth === d, depth0, { timeout: 10000 });
+}
 for (let i = 0; i < 3; i++) await page.keyboard.press("Control+z");
 await page.waitForFunction((d) => window.__SESSION__.stack.undoDepth === d, keyDepth0, { timeout: 10000 });
 check("key-signature MIDI round unwinds cleanly", true);
@@ -708,7 +757,24 @@ const pickDepth0 = await page.evaluate(() => window.__SESSION__.stack.undoDepth)
 await page.keyboard.press("s");
 await page.waitForFunction(() => document.querySelector("[data-accid-pick]"), null, { timeout: 5000 });
 const pickText = await page.evaluate(() => document.querySelector("[data-accid-pick]").textContent);
-check(`s on a chord opens the per-note picker (${pickText.trim()})`, pickText.includes("1:c") && pickText.includes("2:e") && pickText.includes("3:g"));
+// (the picker is a row of buttons since 2026-11-27 — a tablet has no keys to answer it with: "c4 e4 g4", not "1:c4 2:e4 3:g4")
+check(`s on a chord opens the per-note picker (${pickText.trim()})`, /which note\?/.test(pickText) && /c[♯♭♮]?\d\s*e[♯♭♮]?\d\s*g[♯♭♮]?\d/.test(pickText));
+// The Album campaign (2026-11-26): c, shift+E, shift+G gave the G UNDER the C — the letter went to the
+// octave nearest the pitch before the caret. A letter typed onto a chord goes above its top note.
+const chordShape = () => page.evaluate(() => {
+  const walk = (el) => {
+    if (el.tag === "chord") return el;
+    for (const c of el.children ?? []) { if (typeof c !== "string") { const r = walk(c); if (r) return r; } }
+    return null;
+  };
+  const chord = walk(window.__SESSION__.score.measures[0]);
+  const PN = ["c", "d", "e", "f", "g", "a", "b"];
+  return chord ? chord.children.filter((c) => typeof c !== "string" && c.tag === "note").map((n) => ({ name: `${n.attrs.pname}${n.attrs.oct}`, abs: Number(n.attrs.oct) * 7 + PN.indexOf(n.attrs.pname), accid: n.attrs.accid ?? "" })) : [];
+});
+{
+  const built = await chordShape();
+  check(`c, shift+E, shift+G builds the chord UPWARD from its bass (${built.map((n) => n.name).join(" ")})`, built.length === 3 && built[1].abs === built[0].abs + 2 && built[2].abs === built[0].abs + 4);
+}
 await page.keyboard.press("e"); // pick the middle note by letter
 const chordAccids = () => page.evaluate(() => {
   const walk = (el) => {
@@ -740,6 +806,46 @@ await page.keyboard.press("f"); // outside input mode flat is "f" (v = entry ali
 await page.waitForFunction(() => document.querySelector("[data-accid-pick]"), null, { timeout: 5000 });
 await page.keyboard.press("1");
 check(`digit pick outside input mode flats the low note (${(await chordAccids()).join(",")})`, (await chordAccids()).join(",") === "f,s,-");
+// --- 8b. respell (j): one note under its other name; on a chord the same picker asks which ---
+{
+  const before = await chordShape(); // c♭ e♯ g, after the picks above
+  await page.keyboard.press("j");
+  await page.waitForFunction(() => document.querySelector("[data-accid-pick]"), null, { timeout: 5000 });
+  const text = await page.evaluate(() => document.querySelector("[data-accid-pick]").textContent);
+  check(`j on a chord asks which note (${text.trim()})`, text.includes("respell") && /which note\?\s*c[♯♭♮]?\d/.test(text));
+  const d = await page.evaluate(() => window.__SESSION__.stack.undoDepth);
+  await page.keyboard.press("1");
+  await page.waitForFunction((x) => window.__SESSION__.stack.undoDepth === x + 1, d, { timeout: 5000 });
+  const after = await chordShape();
+  // C♭ is B, a letter down and an octave line below; the other two notes are as they were
+  check(`…and that note alone takes its other name, across the octave line (${before.map((n) => n.name + n.accid).join(" ")} → ${after.map((n) => n.name + n.accid).join(" ")})`,
+    after[0].name === `b${Number(before[0].name.slice(1)) - 1}` && after[0].accid === "" && after[1].name === before[1].name && after[2].name === before[2].name);
+  check("…and says what it did", (await page.evaluate(() => document.querySelector("[data-notice]").textContent)).includes("respelled"));
+  // --- 8c. staccato outside input mode: the note under the caret, as the guide's one rule for marks says ---
+  const chordArtic = () => page.evaluate((id) => {
+    const walk = (el) => (el.attrs?.["xml:id"] === id ? el : (el.children ?? []).reduce((a, c) => a || (typeof c !== "string" ? walk(c) : null), null));
+    return walk(window.__SESSION__.score.measures[0])?.attrs.artic ?? "";
+  }, pickChordId);
+  await page.keyboard.press(",");
+  await page.waitForFunction((x) => window.__SESSION__.stack.undoDepth === x + 2, d, { timeout: 5000 });
+  check(`a staccato outside input mode goes on the caret's chord (${await chordArtic()})`, (await chordArtic()).includes("stacc"));
+  // --- 8d. in input mode, alt+shift+↑ moves the note just entered, not the event the caret went on to ---
+  await page.keyboard.press("i");
+  await page.keyboard.press("d");
+  await page.waitForFunction((x) => window.__SESSION__.stack.undoDepth === x + 3, d, { timeout: 5000 });
+  const enteredOct = () => page.evaluate(() => {
+    const id = window.__SESSION__.index.eventsAt(0, 1, 1)[0];
+    const walk = (el) => (el.attrs?.["xml:id"] === id ? el : (el.children ?? []).reduce((a, c) => a || (typeof c !== "string" ? walk(c) : null), null));
+    const n = walk(window.__SESSION__.score.measures[0]);
+    return n ? `${n.tag}:${n.attrs.pname}${n.attrs.oct}` : "";
+  });
+  const was = await enteredOct();
+  await page.keyboard.press("Alt+Shift+ArrowUp");
+  await page.waitForFunction((x) => window.__SESSION__.stack.undoDepth === x + 4, d, { timeout: 5000 });
+  const now = await enteredOct();
+  check(`alt+shift+↑ right after an entry moves the note just entered (${was} → ${now})`, was.startsWith("note:d") && now === `note:d${Number(was.slice(-1)) + 1}`);
+  await page.keyboard.press("Escape");
+}
 const pickDepthEnd = await page.evaluate(() => window.__SESSION__.stack.undoDepth);
 for (let i = 0; i < pickDepthEnd; i++) await page.keyboard.press("Control+z");
 await page.waitForFunction(() => window.__SESSION__.stack.undoDepth === 0, null, { timeout: 10000 });

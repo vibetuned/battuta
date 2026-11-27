@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
-import { synthesizeTile, synthesizeRowHeader, contextHash, caretLeft, caretRight, caretVertical, eventRange, normalizeBlock, fragmentToText, type CaretPosition, type TileHeader, type BlockSelection, type ClipboardFragment } from "@battuta/core";
+import { synthesizeTile, synthesizeRowHeader, contextHash, caretLeft, caretRight, caretVertical, eventRange, normalizeBlock, fragmentToText, type CaretPosition, type TileHeader, type BlockSelection, type ClipboardFragment, parseTempoMark, tempoMarkText, quarterBpm } from "@battuta/core";
 import { RenderPool, type TileResult } from "./render/renderPool";
 import { keyMatches, type Keymap, type Layout } from "./keymap";
 import { host, useStore, Slot, Panels, SIDE_PANEL_WIDTH, SAFE_TOP, SAFE_BOTTOM, SAFE_LEFT, SAFE_RIGHT, useNarrowScreen, shellPlatform, LaneInput, laneFace, TileOverlays, EndTileOverlays, TileBands, rowBandHeights, confirmDialog, tauriInvoke, onTablet, blockOfEvents, rule, gate, modal, isMod, writtenBy, type ActionStep, type KeyEvent, type Outcome, type OverlayStore, testHooks } from "./host";
@@ -8,6 +8,7 @@ import { ShortcutEditor } from "./ShortcutEditor";
 const About = lazy(() => import("./About").then((m) => ({ default: m.About })));
 import { loadSettings, saveSettings, detectLayout } from "./settings";
 import { DocumentSession } from "./session";
+import { loadRare, onRare, rareReady } from "./rare";
 // Musical Unicode (𝅝 𝅗𝅥 𝅘𝅥𝅯 𝄆 𝄇 𝄐 𝄪 …) has NO macOS system font — the UI
 // glyphs rendered as tofu there. Bundled Noto Music (35KB, OFL) fills
 // exactly those blocks via @font-face unicode-range below.
@@ -137,6 +138,21 @@ ${Array.from({ length: 4 }, (_, i) => `      <measure n="${i + 1}"><staff n="1">
 
 
 /** Clefs offered by the status-bar context select. */
+/** The dynamics grid (alt+p), two rows: loudness from pp to fff — the pen's range — and the attacks: what the
+ * cycle keys write (sf sfz rinf rfz), what the pen reads (fz), and what the Album's print asked for (fp, sfp). */
+const DYNAMICS = ["pp", "p", "mp", "mf", "f", "ff", "fff", "fp", "sfp", "sf", "sfz", "fz", "rinf", "rfz"];
+const DYNAMICS_PER_ROW = 7;
+/** A button of a chord picker: large enough for a finger (the pickers are answered by touch on a tablet). */
+const PICK_BTN: React.CSSProperties = { minWidth: 40, minHeight: 34, padding: "2px 8px", border: "none", borderRadius: 4, background: "#34495e", color: "#fff", font: "inherit", cursor: "pointer" };
+/** A tempo mark's note value in words, for the notice (the box takes it as MEI names it: 2, 4., 8). */
+const TEMPO_UNIT_NAME: Record<string, string> = { "1": "whole note", "2": "half note", "4": "quarter note", "8": "eighth note", "16": "sixteenth note" };
+/**
+ * The grid's last row (the user, 2026-11-27): a hairpin under the ONE note the grid is open on — a crescendo, a
+ * decrescendo, a swell. `p` on a run writes a hairpin between two notes; under one note there is no second.
+ */
+const HAIRPINS_ALONE: Record<string, "cres" | "dim" | "swell"> = { "<": "cres", ">": "dim", "<>": "swell" };
+const GRID = [...DYNAMICS, ...Object.keys(HAIRPINS_ALONE)];
+
 const CLEFS: Record<string, { shape: string; line: number; dis?: number; disPlace?: "above" | "below" }> = {
   G2: { shape: "G", line: 2 },
   F4: { shape: "F", line: 4 },
@@ -153,7 +169,7 @@ const DUR_KEYS: Record<string, string> = { "1": "7", "2": "6", "4": "5", "8": "4
 /** App-menu entry (the dropdown under the battuta name). */
 const MENU_ITEM: React.CSSProperties = { textAlign: "left", background: "none", border: "none", padding: "7px 10px", fontSize: 13, cursor: "pointer", borderRadius: 4, fontFamily: "inherit", color: "#223", whiteSpace: "nowrap" };
 const durIndicator = (dur: string, dots: number): string => {
-  const dot = dots ? "." : "";
+  const dot = ".".repeat(dots); // one or two
   const key = DUR_KEYS[dur];
   return `${dur === "breve" ? "2/1" : `1/${dur}`}${dot} ${DUR_GLYPHS[dur] ?? dur}${dot}${key ? ` (${key})` : ""}`;
 };
@@ -167,7 +183,56 @@ export const DEFAULT_ZOOM = 1;
  * matches the document re-renders; clean tiles are cache hits. After each
  * sync batch settles, onSettled fires (drives the edit-latency HUD).
  */
-function TileGrid({ session, version, pool, zoom, overlays, onRendered, onSettled, onLayout }: { session: DocumentSession; version: number; pool: RenderPool; zoom: number; overlays: OverlayStore; onRendered: (r: TileResult) => void; onSettled: () => void; onLayout: () => void }) {
+/**
+ * The ossia of one staff of a measure, drawn small at the top of the tile of the measure it is an alternative for
+ * (the user, 2026-11-27: "draw like in little in the top of the measure is replacing and replaced when clicked").
+ * It is not part of the tile: the tile is the main text, which is all Verovio is ever given of the measure; this is
+ * a second, small render of that one staff with the alternative in its place. A click swaps the two.
+ */
+function OssiaThumb({ session, version, pool, zoom, measureIndex, staffN, slot, onSwap }: { session: DocumentSession; version: number; pool: RenderPool; zoom: number; measureIndex: number; staffN: number; slot: number; onSwap: (measureIndex: number, staffN: number) => void }) {
+  // its drawing is made by a command of the part of core that loads after startup (rare.ts): wait for it
+  const [ready, setReady] = useState(rareReady());
+  useEffect(() => {
+    void loadRare();
+    const stop = onRare(() => setReady(true));
+    if (rareReady()) setReady(true); // it arrived between the first render and this effect
+    return stop;
+  }, []);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- `version` is what changes when the document does
+  const tile = useMemo(() => (ready ? session.ossiaTile(measureIndex, staffN) : null), [session, version, measureIndex, staffN, ready]);
+  const [shot, setShot] = useState<{ key: string; svg: string; w: number; h: number } | null>(null);
+  const key = tile?.key;
+  useEffect(() => {
+    if (!tile) return;
+    let alive = true;
+    void pool.render(tile.key, tile.xml).then((r) => {
+      if (!alive || r.error) return;
+      const { w, h } = parseViewBox(r.svg);
+      setShot({ key: tile.key, svg: r.svg, w, h });
+    });
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the key is the tile
+  }, [key, pool]);
+  if (!tile || !shot || shot.key !== tile.key) return null;
+  const scale = 0.5 * zoom;
+  return (
+    <div
+      className="ossia"
+      data-ossia={`${measureIndex}/${staffN}`}
+      title={`ossia (staff ${staffN}) — click to swap it with the measure's text`}
+      onClick={(e) => {
+        e.stopPropagation();
+        onSwap(measureIndex, staffN);
+      }}
+      style={{ left: 4 + slot * (shot.w * scale + 6), width: shot.w * scale, height: shot.h * scale }}
+      dangerouslySetInnerHTML={{ __html: shot.svg }}
+    />
+  );
+}
+
+function TileGrid({ session, version, pool, zoom, overlays, onRendered, onSettled, onLayout, onOssia }: { session: DocumentSession; version: number; pool: RenderPool; zoom: number; overlays: OverlayStore; onRendered: (r: TileResult) => void; onSettled: () => void; onLayout: () => void; onOssia: (measureIndex: number, staffN: number) => void }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [tiles, setTiles] = useState<ReadonlyMap<number, TileState>>(new Map());
   const [headers, setHeaders] = useState<ReadonlyMap<string, TileState>>(new Map());
@@ -450,6 +515,9 @@ function TileGrid({ session, version, pool, zoom, overlays, onRendered, onSettle
                         {tile.cached ? " · cache" : ` · ${tile.ms.toFixed(1)} ms`}
                       </span>
                       {aligned(tile, rowTop, rowBoxH, index)}
+                      {session.ossiaStaves(index).map((n, slot) => (
+                        <OssiaThumb key={n} session={session} version={version} pool={pool} zoom={zoom} measureIndex={index} staffN={n} slot={slot} onSwap={onOssia} />
+                      ))}
                     </>
                   ) : (
                     <div className="placeholder" style={{ width: estimateW * zoom, height: rowBoxH }}>
@@ -566,6 +634,7 @@ export default function App() {
   const [menuOpen, setMenuOpen] = useState(false);
   /** Title editor buffer — null while closed (the header shows the button). */
   const [titleOpen, setTitleOpen] = useState<string | null>(null);
+  const [subtitleOpen, setSubtitleOpen] = useState("");
   /** Tempo editor buffer — same open/closed convention as the title. */
   const [tempoOpen, setTempoOpen] = useState<string | null>(null);
   /** The open text lane (harmony, lyrics) is the host's (host/lanes.tsx); the App renders its face and its floating editor. */
@@ -613,7 +682,11 @@ export default function App() {
   }, []);
 
   /** Chord accidental picker: which note of the chord gets the accidental. */
-  const [accidPick, setAccidPick] = useState<{ accid: "s" | "f" | "n" | "x"; chordId: string; notes: { id: string; pname: string; oct: string; accid?: string }[]; x: number; y: number } | null>(null);
+  const [accidPick, setAccidPick] = useState<{ accid: "s" | "f" | "n" | "x" | "respell"; chordId: string; notes: { id: string; pname: string; oct: string; accid?: string }[]; x: number; y: number } | null>(null);
+  // The dynamics grid (alt+p): which event it writes on, where it floats, the lit cell, and what has been typed.
+  const [dynPick, setDynPick] = useState<{ targetId: string; x: number; y: number; at: number; typed: string } | null>(null);
+  /** shift+J on a chord: which of its notes the arrows move by an octave (`at`, in the chord's own order). */
+  const [octPick, setOctPick] = useState<{ chordId: string; at: number; x: number; y: number } | null>(null);
   const [caret, setCaret] = useState<CaretPosition | null>(null);
   // Selection state renders highlights; the REFS are what key handlers
   // read — the window listener re-attaches only after effects re-run, so
@@ -666,7 +739,7 @@ export default function App() {
   const session = active?.session ?? null;
   // The stylus (1.3.0): the lookups it reads the page with — staff ids and contexts of the active score.
   useEffect(() => {
-    host.bindStylus(session ? { staffNOf: (id) => session.staffRefById.get(id)?.staffN, contextOf: (mi, n) => session.contexts[mi]?.get(n), pitchOf: (id) => session.pitchOf(id) } : null);
+    host.bindStylus(session ? { staffNOf: (id) => session.staffRefById.get(id)?.staffN, contextOf: (mi, n) => session.contexts[mi]?.get(n), clefAt: (id) => session.clefAt(id), pitchOf: (id) => session.pitchOf(id) } : null);
     return () => host.bindStylus(null);
   }, [session]);
 
@@ -1097,6 +1170,126 @@ export default function App() {
     [],
   );
 
+  // The commands few sessions run are a chunk of their own (rare.ts): asked for as soon as the editor has mounted,
+  // so they are there long before a hand reaches one of their keys. A key pressed before they arrive is refused
+  // with a notice that says so.
+  useEffect(() => {
+    void loadRare();
+  }, []);
+
+  /** The ossia of a staff's measure and its main text change places: the click on the small one, and the voices select's entry. */
+  const swapOssia = useCallback(
+    (measureIndex: number, staffN: number) => {
+      if (!session) return;
+      try {
+        session.swapOssia(measureIndex, staffN);
+        afterCommand(session);
+        const first = session.index.layersPerStaff.get(`${measureIndex}/${staffN}`)?.[0] ?? 1;
+        const next = { measureIndex, staffN, layerN: first, eventIndex: 0 };
+        caretRef.current = next;
+        setCaret(next);
+        setSelection([]);
+        anchor.current = null;
+        lastEntered.current = null;
+        setNotice(`m${measureIndex + 1}: the ossia is now the measure's text, and what it replaced is the small one above — click it, or the voices box, to swap back`);
+      } catch (err) {
+        setNotice(`ossia: ${err instanceof Error ? err.message : err}`);
+      }
+    },
+    [session, afterCommand],
+  );
+
+  /**
+   * The chord pickers, by TOUCH as well as by key (the user, 2026-11-27: "we don't have a real keyboard in the
+   * tablet"). While a picker is open the on-screen panel's buttons do nothing — a modal stops every action run
+   * by id (host/actions.ts) — so a picker that only listened to keys could not be answered on a tablet at all:
+   * which note takes the accidental or the new name, and which note moves by an octave.
+   */
+  const applyAccidPick = useCallback(
+    (noteId: string | null) => {
+      const pick = accidPick;
+      setAccidPick(null);
+      if (!pick || !session || noteId === null) return;
+      const what = pick.accid === "respell" ? "respell" : "accidental";
+      try {
+        const said = pick.accid === "respell" ? session.respell(pick.chordId, noteId) : (session.chordNoteAccidental(pick.chordId, noteId, pick.accid), null);
+        afterCommand(session);
+        setNotice(said ? `respelled ${said}` : null);
+      } catch (err) {
+        setNotice(`${what} refused: ${err instanceof Error ? err.message : err}`);
+      }
+    },
+    [accidPick, session, afterCommand],
+  );
+  const moveOctPick = useCallback(
+    (octaves: 1 | -1) => {
+      if (!octPick || !session) return;
+      const notes = session.chordNotes(octPick.chordId);
+      const note = notes[Math.min(octPick.at, notes.length - 1)];
+      if (!note) return;
+      try {
+        session.chordNoteOctave(octPick.chordId, note.id, octaves);
+        afterCommand(session);
+        const now = session.chordNotes(octPick.chordId).find((n) => n.id === note.id);
+        setNotice(`${note.pname.toUpperCase()}${note.oct} → ${now ? `${now.pname.toUpperCase()}${now.oct}` : "?"}: that note of the chord alone`);
+      } catch (err) {
+        setNotice(`octave refused: ${err instanceof Error ? err.message : err}`);
+      }
+    },
+    [octPick, session, afterCommand],
+  );
+  useEffect(() => {
+    if (!accidPick) return;
+    const away = (e: MouseEvent) => {
+      if (!(e.target instanceof Element && e.target.closest("[data-accid-pick]"))) setAccidPick(null);
+    };
+    window.addEventListener("mousedown", away, true);
+    return () => window.removeEventListener("mousedown", away, true);
+  }, [accidPick]);
+
+  /** The dynamics grid's write: the event's one dynamic becomes `value`, or goes when it is that already. */
+  const writeDynamic = useCallback(
+    (targetId: string, value: string) => {
+      setDynPick(null);
+      if (!session) return;
+      try {
+        const form = HAIRPINS_ALONE[value];
+        if (form) {
+          const what = form === "swell" ? "swell" : form === "cres" ? "crescendo" : "decrescendo";
+          const made = session.hairpinAlone(targetId, form);
+          afterCommand(session);
+          setNotice(made === "removed" ? `the ${what} under this note is taken off` : `a ${what} under this note alone, to where it ends`);
+          return;
+        }
+        const made = session.setDynam(targetId, value);
+        afterCommand(session);
+        setNotice(made === "removed" ? `dynamic ${value} taken off` : `dynamic ${value}`);
+      } catch (err) {
+        setNotice(`dynamic refused: ${err instanceof Error ? err.message : err}`);
+      }
+    },
+    [session, afterCommand],
+  );
+  // The grid leaves when the score is clicked, or the document changes under it.
+  useEffect(() => {
+    if (!dynPick) return;
+    const away = (e: MouseEvent) => {
+      if (!(e.target instanceof Element && e.target.closest("[data-dyn-pick]"))) setDynPick(null);
+    };
+    window.addEventListener("mousedown", away, true);
+    return () => window.removeEventListener("mousedown", away, true);
+  }, [dynPick]);
+  useEffect(() => setDynPick(null), [activeId]);
+  useEffect(() => setOctPick(null), [activeId]);
+  useEffect(() => {
+    if (!octPick) return;
+    const away = (e: MouseEvent) => {
+      if (!(e.target instanceof Element && e.target.closest("[data-oct-pick]"))) setOctPick(null);
+    };
+    window.addEventListener("mousedown", away, true);
+    return () => window.removeEventListener("mousedown", away, true);
+  }, [octPick]);
+
   // --- the notation highlight: the App's view adapter ---
   // The notation on screen is the host's; a player (the playback plugin
   // since 7b) lights it through `ctx.view`, and this is what answers.
@@ -1185,10 +1378,20 @@ export default function App() {
       try {
         if (kind === "key") session.changeContext(caret.measureIndex, { keysig: value });
         else if (kind === "meter") {
-          const [count, unit] = value.split("/");
-          session.changeContext(caret.measureIndex, { meter: { count: count!, unit: unit! } });
+          // C and ¢ are 4/4 and 2/2 with the symbol beside them
+          const [count, unit] = (value === "C" ? "4/4" : value === "¢" ? "2/2" : value).split("/");
+          session.changeContext(caret.measureIndex, { meter: { count: count!, unit: unit!, ...(value === "C" ? { sym: "common" as const } : value === "¢" ? { sym: "cut" as const } : {}) } });
         } else {
           if (!CLEFS[value]) return;
+          // The clef goes where the caret is (the user, 2026-11-27): on the first event of its voice's
+          // measure it is the measure's, as it always was; on a later one it is written before that
+          // event, inside the measure (until then a clef could only change at a barline).
+          if (caretId && caret.eventIndex > 0) {
+            const made = session.clefFrom(caretId, CLEFS[value]!);
+            afterCommand(session);
+            setNotice(made === "removed" ? `the clef change before this note is removed (m${caret.measureIndex + 1}, staff ${caret.staffN})` : `clef ${made === "changed" ? "changed" : "set"} from this note on (m${caret.measureIndex + 1}, staff ${caret.staffN}) — for the whole measure, put the caret on its first note`);
+            return;
+          }
           session.changeContext(caret.measureIndex, { clef: CLEFS[value]!, staffN: caret.staffN });
         }
         afterCommand(session);
@@ -1197,7 +1400,7 @@ export default function App() {
         setNotice(`${kind} change refused: ${err instanceof Error ? err.message : err}`);
       }
     },
-    [session, caret, afterCommand],
+    [session, caret, caretId, afterCommand],
   );
 
   const structural = useCallback(
@@ -1243,7 +1446,7 @@ export default function App() {
   /** Chord accidentals are per-note (an all-notes sharp is rarely meant):
    * for a chord target, open a picker near the glyph instead of applying. */
   const openAccidPicker = useCallback(
-    (chordId: string, accid: "s" | "f" | "n" | "x"): boolean => {
+    (chordId: string, accid: "s" | "f" | "n" | "x" | "respell"): boolean => {
       if (!session || session.index.byId.get(chordId)?.tag !== "chord") return false;
       const notes = session.chordNotes(chordId);
       if (notes.length === 0) return false;
@@ -1726,6 +1929,7 @@ export default function App() {
       blockOf: (ids) => blockOfEvents(session.index, ids),
       lyricAt: (id) => session.sylAt(id),
       harmAt: (id, kind) => session.harmAt(id, kind),
+      wordsAt: (id, kind) => session.wordsAt(id, kind),
       eventIdAt: (caret) => session.index.eventIdAt(caret) ?? null,
       measureIds: () => session.score.measures.map((m) => m.attrs["xml:id"] ?? null),
       timemap: async () => {
@@ -1788,6 +1992,65 @@ export default function App() {
     const bselOf = () => blockRef.current ?? blockFromSelection();
     /** The event a mark applies to: the just-entered note in input mode, else the caret's. */
     const targetOf = () => (entryMode && lastEntered.current && session.index.byId.has(lastEntered.current) ? lastEntered.current : caretId);
+    /**
+     * The two ends of a span over a run — a slur, a hairpin, a pedal: its first and its last NOTE. Rests
+     * at the edges of the selection are passed over, as the guide says of every span (until 2026-11-27
+     * only a dragged block was trimmed, and a shift-run that ended on a pause was refused: the Album
+     * campaign's bug 14). Null when the run does not reach from one note to another.
+     */
+    const spanEnds = (run: string[]): [string, string] | null => {
+      const pitched = run.filter((id) => { const tag = session.index.byId.get(id)?.tag; return tag === "note" || tag === "chord"; });
+      return pitched.length >= 2 ? [pitched[0]!, pitched[pitched.length - 1]!] : null;
+    };
+    /** The selection is a pair of ends in two different voices (another layer, or another staff). */
+    const voicePair = (): boolean => {
+      if (selection.length !== 2) return false;
+      const a = session.index.byId.get(selection[0]!);
+      const b = session.index.byId.get(selection[1]!);
+      return !!a && !!b && (a.staffN !== b.staffN || a.layerN !== b.layerN);
+    };
+    /**
+     * A hairpin's or a pedal's ends for a selected run: the run's own ends when such a span already
+     * stands on them — it may start or end on a REST, where the note it was written on was deleted and
+     * the span stayed (a mark of the moment), and the key has to reach it there — else the notes' ends.
+     */
+    const standingEnds = (tag: "hairpin" | "pedal", run: string[]): [string, string] | null => {
+      const raw: [string, string] | null = run.length >= 2 ? [run[0]!, run[run.length - 1]!] : null;
+      return raw && session.spanStands(tag, raw[0], raw[1]) ? raw : spanEnds(run);
+    };
+    /** The ends of the hairpin that stands on a selected run, whichever end was picked first — null when none does. */
+    const hairpinOn = (run: string[]): [string, string] | null => {
+      const ends = run.length >= 2 ? standingEnds("hairpin", run) : null;
+      if (!ends) return null;
+      return session.spanStands("hairpin", ends[0], ends[1]) ? ends : session.spanStands("hairpin", ends[1], ends[0]) ? [ends[1], ends[0]] : null;
+    };
+    /** alt+s, alt+t: the target note's open slur or tie, one step on. */
+    const openArc = (kind: "slur" | "tie"): Outcome => {
+      const key = kind === "slur" ? "alt+s" : "alt+t";
+      try {
+        const made = session.openArc(targetOf()!, kind);
+        afterCommand(session);
+        setNotice(
+          made === "out" ? `an open ${kind}, from this note to the barline — ${key} again: arriving at this note from the barline`
+          : made === "in" ? `an open ${kind}, arriving at this note from the barline — ${key} again: none`
+          : `no open ${kind} on this note`,
+        );
+      } catch (err) {
+        refused(`open ${kind}`, err);
+      }
+      return "handled";
+    };
+    const noSpan = (what: string): Outcome => {
+      setNotice(`${what}: the selection has to reach from one note to another — this one holds a single note`);
+      return "handled";
+    };
+    /** What an articulation key marks: a selected run of two or more, else the marks' one target. */
+    const articTargets = (): string[] => {
+      const run = runOf();
+      if (run.length >= 2) return run;
+      const one = targetOf();
+      return one ? [one] : [];
+    };
     /** Non-null below the caret gate; the rules above it never read it. */
     const c = caret as CaretPosition;
     const refused = (what: string, err: unknown) => setNotice(`${what} refused: ${err instanceof Error ? err.message : err}`);
@@ -1889,16 +2152,23 @@ export default function App() {
       const target = targetOf();
       if (!target) return "declined";
       const texts = session.fingAt(target);
-      const single = texts.length === 1 ? /^([1-5])(?:-([1-5]))?$/.exec(texts[0]!) : null;
+      // On a note with several fingerings the change goes on the LAST of the stack — where the print
+      // has it in every one of the twelve cases the Album campaign was refused (its bug 8).
+      const last = texts[texts.length - 1];
+      const single = last !== undefined ? /^([1-5])(?:-([1-5]))?$/.exec(last) : null;
       if (!single) {
-        setNotice(`finger change refused: ${texts.length ? `"${texts.join(",")}" is not a single plain fingering` : "set a starting finger first (alt+1..5)"}`);
+        setNotice(`finger change refused: ${texts.length ? `"${last}" is not a finger a change starts from` : "set a starting finger first (alt+1..5)"}`);
         return "handled";
       }
       const [, from, to] = single;
       try {
-        if (to === finger) session.toggleFing(target, from!, false); // same key: substitution off
-        else if (from === finger && !to) setNotice("finger change refused: same finger as the start");
-        else session.toggleFing(target, `${from}-${finger}`, false);
+        if (from === finger && !to) {
+          setNotice("finger change refused: same finger as the start");
+          return "handled";
+        }
+        const next = to === finger ? from! : `${from}-${finger}`; // the same key again: the change comes off
+        if (texts.length === 1) session.toggleFing(target, next, false);
+        else session.changeFing(target, last!, next);
         afterCommand(session);
       } catch (err) {
         refused("finger change", err);
@@ -1921,7 +2191,10 @@ export default function App() {
     };
     /** alt+↑/↓ = step, alt+shift+↑/↓ = octave, on the edit targets. dir: musical, up = higher. */
     const transpose = (dir: 1 | -1, octave: boolean): Outcome => {
-      const ids = editTargets();
+      // In input mode, with nothing selected, the note just entered — the target every mark key has
+      // there (until 2026-11-27 these keys moved the caret's event, which after an entry is the NEXT one).
+      const entered = entryMode && !selectionRef.current.length && !blockRef.current && lastEntered.current && session.index.byId.has(lastEntered.current) ? lastEntered.current : null;
+      const ids = entered ? [entered] : editTargets();
       if (!ids.length) return "handled";
       octave ? session.transposeOctave(ids, dir) : session.transposeStep(ids, dir);
       afterCommand(session);
@@ -2043,16 +2316,40 @@ export default function App() {
       modal(() => !!accidPick, (e) => {
         e.preventDefault();
         const pick = /^[1-9]$/.test(e.key) ? accidPick!.notes[Number(e.key) - 1] : /^[a-g]$/i.test(e.key) ? accidPick!.notes.find((n) => n.pname === e.key.toLowerCase()) : undefined;
-        const { chordId, accid } = accidPick!;
-        setAccidPick(null);
-        if (pick) {
-          try {
-            session.chordNoteAccidental(chordId, pick.id, accid);
-            afterCommand(session);
-            setNotice(null);
-          } catch (err) {
-            refused("accidental", err);
-          }
+        applyAccidPick(pick?.id ?? null);
+      }),
+      // One chord note by an octave (shift+J on a chord): the picker owns the keyboard — ←/→, a note's letter or
+      // its number choose the note, ↑/↓ move it (each press one undo step), enter or esc leave.
+      modal(() => !!octPick, (e) => {
+        e.preventDefault();
+        const pick = octPick!;
+        const notes = session.chordNotes(pick.chordId);
+        if (e.key === "Escape" || e.key === "Enter" || notes.length === 0) return setOctPick(null);
+        if (e.key === "ArrowLeft" || e.key === "ArrowRight") return setOctPick({ ...pick, at: Math.max(0, Math.min(notes.length - 1, pick.at + (e.key === "ArrowRight" ? 1 : -1))) });
+        const named = /^[1-9]$/.test(e.key) ? Number(e.key) - 1 : /^[a-g]$/i.test(e.key) ? notes.findIndex((n) => n.pname === e.key.toLowerCase()) : -1;
+        if (named >= 0 && named < notes.length) return setOctPick({ ...pick, at: named });
+        if (e.key === "ArrowUp" || e.key === "ArrowDown") moveOctPick(e.key === "ArrowUp" ? 1 : -1);
+      }),
+      // The dynamics grid owns the keyboard while it is open: the arrows move the lit cell, enter or
+      // space writes it, the dynamic's own letters jump to it (f f → ff), esc leaves.
+      modal(() => !!dynPick, (e) => {
+        e.preventDefault();
+        const pick = dynPick!;
+        const cols = DYNAMICS_PER_ROW;
+        if (e.key === "Escape") return setDynPick(null);
+        if (e.key === "Enter" || e.key === " ") return writeDynamic(pick.targetId, GRID[pick.at]!);
+        const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : e.key === "ArrowDown" ? cols : e.key === "ArrowUp" ? -cols : 0;
+        if (step) {
+          const to = pick.at + step;
+          if (to >= 0 && to < GRID.length && (Math.abs(step) !== 1 || Math.floor(to / cols) === Math.floor(pick.at / cols))) setDynPick({ ...pick, at: to, typed: "" });
+          return;
+        }
+        if (/^[a-z<>]$/i.test(e.key) && !e.altKey) {
+          // what has been typed so far plus this letter — or this letter alone, when that names nothing
+          // (the hairpins are typed as they look: < and > — and < > for the swell)
+          const k = e.key.toLowerCase();
+          const typed = [pick.typed + k, k].find((t) => GRID.some((d) => d.startsWith(t)));
+          if (typed) setDynPick({ ...pick, typed, at: GRID.includes(typed) ? GRID.indexOf(typed) : GRID.findIndex((d) => d.startsWith(typed)) });
         }
       }),
       // A text lane (harmony, lyrics) owns the keyboard while it is open —
@@ -2066,8 +2363,10 @@ export default function App() {
         // DOUBLE SHARP — shift+s, mirroring plain s (tester ask).
         const run = runOf();
         if (run.length >= 2) {
+          const ends = spanEnds(run);
+          if (!ends) return noSpan("slur");
           try {
-            session.toggleSlur(run[0]!, run[run.length - 1]!);
+            session.toggleSlur(ends[0], ends[1]);
             afterCommand(session);
             setNotice("slur toggled");
           } catch (err) {
@@ -2090,29 +2389,203 @@ export default function App() {
       // Single markings (tester round). Same target rule as the dot.
       // marcato: the accent key SHIFTED · staccatissimo: the staccato key
       // shifted · tenuto: "=" · simile slash: the ù/' key replaces one beat.
+      // The five articulations take a RUN when one is selected — the guide's selection page: runs are
+      // what an articulation applies to — as one mark for all of it; else the marks' one target.
       ...(
         [
-          ["marcato", (t: string) => session.toggleArtic([t], "marc"), "marcato"],
-          ["staccatissimo", (t: string) => session.toggleArtic([t], "stacciss"), "staccatissimo"],
-          ["tenuto", (t: string) => session.toggleArtic([t], "ten"), "tenuto"],
+          ["marcato", "marc"],
+          ["staccatissimo", "stacciss"],
+          ["tenuto", "ten"],
+        ] as [string, string][]
+      ).map(([id, artic]) => rule(id, (e) => hit(id, e) && !isMod(e) && !e.altKey, () => markTry(() => session.toggleArtic(articTargets(), artic), id), { when: () => articTargets().length > 0 })),
+      ...(
+        [
           ["fermata", (t: string) => session.toggleMark(t, "fermata"), "fermata"],
           ["coda", (t: string) => session.toggleMark(t, "coda"), "coda"],
           ["simile", (t: string) => session.simile(t), "simile"],
         ] as [string, (t: string) => void, string][]
       ).map(([id, fn, what]) => rule(id, (e) => hit(id, e) && !isMod(e) && !e.altKey, () => markTry(() => fn(targetOf()!), what), { when: () => !!targetOf() })),
+      // k: the marks of the target that take a side of the staff change sides — its fingerings, else its
+      // fermata, else its dynamic. y: breath mark → caesura → none, after the target.
+      rule("flipPlace", (e) => hit("flipPlace", e) && !isMod(e) && !e.altKey, () => {
+        try {
+          const said = session.flipPlace(targetOf()!);
+          afterCommand(session);
+          setNotice(said);
+        } catch (err) {
+          refused("flip", err);
+        }
+        return "handled";
+      }, { when: () => !!targetOf() }),
+      rule("breath", (e) => hit("breath", e) && !isMod(e) && !e.altKey, () => {
+        try {
+          const made = session.cycleBreath(targetOf()!);
+          afterCommand(session);
+          setNotice(made === "breath" ? "breath mark after the note" : made === "caesura" ? "caesura after the note" : "breath mark removed");
+        } catch (err) {
+          refused("breath mark", err);
+        }
+        return "handled";
+      }, { when: () => !!targetOf() }),
       // measure repeats: shift on the same key cycles content → % → %% → empty at the caret's voice
       rule("measureRepeat", (e) => hit("measureRepeat", e) && !isMod(e) && !e.altKey, () => markTry(() => session.measureRepeat(c), "measure repeat")),
       // attack intensity (I — plain i toggles note input): a dynam cycling sf → sfz → rinf → rfz → off
       rule("intensity", (e) => hit("intensity", e) && !isMod(e) && !e.altKey, () => markTry(() => session.cycleDynam(targetOf()!, ["sf", "sfz", "rinf", "rfz"]), "intensity"), { when: () => !!targetOf() }),
       // one key circles the five ornaments: arpeggio (chords) → tremolo → trill → mordent → turn → off
+      // Two events of DIFFERENT voices selected — a click, a shift-click on another voice or staff — is a pair of
+      // ends. On it the ornament key writes ONE arpeggio through both (a chord split between two voices, a sign
+      // through both hands), and the tie key a tie from one voice to the other (the Held list, lifted 2026-11-27).
+      rule("ornament", (e) => hit("ornament", e) && !isMod(e) && !e.altKey, () => {
+        try {
+          const made = session.toggleArpegAcross(selection);
+          afterCommand(session);
+          setNotice(made === "set" ? "one arpeggio through both — the same again takes it away" : "arpeggio removed");
+        } catch (err) {
+          refused("arpeggio", err);
+        }
+        return "handled";
+      }, { when: () => voicePair() }),
       rule("ornament", (e) => hit("ornament", e) && !isMod(e) && !e.altKey, () => markTry(() => session.cycleOrnament(targetOf()!), "ornament"), { when: () => !!targetOf() }),
+      rule("tie", (e) => hit("tie", e) && !isMod(e), () => {
+        try {
+          const made = session.toggleVoiceTie(selection[0]!, selection[1]!);
+          afterCommand(session);
+          setNotice(made === "tied" ? "tied from one voice to the other — the same again unties" : "untied");
+        } catch (err) {
+          refused("tie", err);
+        }
+        return "handled";
+      }, { when: () => voicePair() }),
+      // shift+L on a selection: a line from its first note to its last (a <gliss>, which Verovio draws) — solid, then
+      // dotted, then wavy, then none. The two may be in different voices or staves.
+      rule("line", (e) => hit("line", e) && !isMod(e), () => {
+        const ends = spanEnds(runOf());
+        if (!ends) {
+          setNotice("line: select the two notes it runs between — a click, then a shift-click, in any voices");
+          return "handled";
+        }
+        try {
+          const made = session.cycleLine(ends[0], ends[1]);
+          afterCommand(session);
+          setNotice(made ? `line: ${made} (solid → dotted → wavy → none)` : "line removed");
+        } catch (err) {
+          refused("line", err);
+        }
+        return "handled";
+      }),
+      // shift+W: the accidental of the target's ornament. shift+H: a fermata over the barline, on the measure's last
+      // note. z: the bracket beside a chord (one finger, one hand). The Held list, lifted 2026-11-27.
+      rule("ornamentAccid", (e) => hit("ornamentAccid", e) && !isMod(e) && !e.altKey, () => {
+        try {
+          const said = session.cycleOrnamentAccid(targetOf()!);
+          afterCommand(session);
+          setNotice(said);
+        } catch (err) {
+          refused("ornament accidental", err);
+        }
+        return "handled";
+      }, { when: () => !!targetOf() }),
+      rule("barlineFermata", (e) => hit("barlineFermata", e) && !isMod(e) && !e.altKey, () => {
+        try {
+          const made = session.barlineFermata(targetOf()!);
+          afterCommand(session);
+          setNotice(made === "set" ? "fermata over the barline" : "the fermata over the barline is removed");
+        } catch (err) {
+          refused("fermata", err);
+        }
+        return "handled";
+      }, { when: () => !!targetOf() }),
+      rule("bracket", (e) => hit("bracket", e) && !isMod(e) && !e.altKey, () => {
+        try {
+          const said = session.cycleBracket(targetOf()!);
+          afterCommand(session);
+          setNotice(said);
+        } catch (err) {
+          refused("bracket", err);
+        }
+        return "handled";
+      }, { when: () => !!targetOf() }),
+      // q with a run selected: the direction on its FIRST event gets a dashed line to its last ("cresc. - - -");
+      // the same selection again takes the line away, another end moves it. The words come first (the lane).
+      rule("extender", (e) => hit("extender", e) && !isMod(e) && !e.altKey, () => {
+        const run = runOf();
+        if (run.length < 2) {
+          setNotice("dashed line after a direction: select from the note the words stand on to the note where the line ends");
+          return "handled";
+        }
+        try {
+          const made = session.dirExtender(run[0]!, run[run.length - 1]!);
+          afterCommand(session);
+          setNotice(made === "removed" ? "the direction's dashed line is removed (its words stay)" : made === "moved" ? "the direction's dashed line ends on this note now" : "a dashed line from the direction to this note — the same selection and q again removes it");
+        } catch (err) {
+          refused("dashed line", err);
+        }
+        return "handled";
+      }),
+      // shift+J on a chord: ONE of its notes by an octave (the octave keys move the whole chord). Opens the
+      // picker above; on a single note it says which keys move that.
+      rule("chordNoteOctave", (e) => hit("chordNoteOctave", e) && !isMod(e) && !e.altKey, () => {
+        const target = targetOf()!;
+        if (session.index.byId.get(target)?.tag !== "chord") {
+          setNotice("one note of a chord by an octave: this is not a chord — alt+shift+↑/↓ moves a single note");
+          return "handled";
+        }
+        const r = document.querySelector(`g[id="${CSS.escape(target)}"]`)?.getBoundingClientRect();
+        setOctPick({ chordId: target, at: 0, x: r ? r.left : window.innerWidth / 2, y: r ? r.bottom + 6 : window.innerHeight / 3 });
+        return "handled";
+      }, { when: () => !!targetOf() }),
+      // shift+K: the target's fingerings in a ROW — "131" over a mordent, one finger for each note of the
+      // ornament — or stacked again. In a row, the add key (alt+shift+1…5) writes at its end and may repeat.
+      rule("fingerRow", (e) => hit("fingerRow", e) && !isMod(e) && !e.altKey, () => {
+        try {
+          const made = session.fingerRow(targetOf()!);
+          afterCommand(session);
+          setNotice(made === "row" ? `fingers in a row: ${session.fingAt(targetOf()!).join("")} — alt+shift+1…5 adds at its end; shift+K again stacks them` : "fingers stacked again, one above the other");
+        } catch (err) {
+          refused("fingers in a row", err);
+        }
+        return "handled";
+      }, { when: () => !!targetOf() }),
+      // ")": the editor's sign on what is selected. A hairpin selected from end to end — the selection that
+      // makes one, or takes it off — is drawn DASHED, and solid again (the user, 2026-11-27: "we can use the
+      // classical lform=\"dashed\"": the print's parentheses round a hairpin are not drawn by the engraver).
+      // Else: parentheses on the target's written accidentals, or on its dynamic.
+      rule("parentheses", (e) => hit("parentheses", e) && !isMod(e) && !e.altKey, () => {
+        try {
+          const hairpin = hairpinOn(runOf());
+          if (hairpin) {
+            const made = session.editorialHairpin(hairpin[0], hairpin[1]);
+            afterCommand(session);
+            setNotice(made === "dashed" ? "the hairpin is dashed: the editor's, not the composer's — ) again draws it solid" : "the hairpin is solid again");
+          } else {
+            const said = session.toggleEnclose(targetOf()!);
+            afterCommand(session);
+            setNotice(said);
+          }
+        } catch (err) {
+          refused("parentheses", err);
+        }
+        return "handled";
+      }, { when: () => !!targetOf() || !!hairpinOn(runOf()) }),
+      // alt+s, alt+t: a slur or a tie OPEN at one end, on the target note (the user, 2026-11-27) — out to its
+      // measure's barline, then in from the barline, then none. What print sets where a repeat or an ending
+      // cuts the curve: the arc that leaves a first ending, the arc that arrives in a second.
+      rule("openSlur", (e) => hit("openSlur", e) && !isMod(e), () => openArc("slur"), { when: () => !!targetOf() }),
+      rule("openTie", (e) => hit("openTie", e) && !isMod(e), () => openArc("tie"), { when: () => !!targetOf() }),
       rule("tie", (e) => hit("tie", e) && !isMod(e), () => {
         const run = runOf();
         if (run.length >= 2) {
           // Multi-measure tie: the selected run becomes one tie chain
           // (i/m/t), one undo step; same selection again unties it.
+          // rests at the edges of the selection are passed over, as for every span
+          const pitched = (id: string) => { const tag = session.index.byId.get(id)?.tag; return tag === "note" || tag === "chord"; };
+          let from = 0;
+          let to = run.length - 1;
+          while (from <= to && !pitched(run[from]!)) from++;
+          while (to >= from && !pitched(run[to]!)) to--;
+          if (to - from < 1) return noSpan("tie");
           try {
-            session.tieChain(run);
+            session.tieChain(run.slice(from, to + 1));
             afterCommand(session);
             setNotice("tie chain toggled");
           } catch (err) {
@@ -2141,31 +2614,59 @@ export default function App() {
         }
         return "handled";
       }),
+      // shift+M on two neighbouring notes: the SECOND becomes a small note AFTER the first — the close of a
+      // trill, at a measure's end too, where the grace key (m) has no note to lean the first on. Plain →
+      // slashed → a note again; its time goes to the note before it and comes back.
+      rule("afterNote", (e) => hit("afterNote", e) && !isMod(e) && !e.altKey, () => {
+        const run = runOf();
+        if (run.length !== 2) {
+          setNotice("small note after a note: select the two — the note, and the one after it that is to be small (a click, then shift+→)");
+          return "handled";
+        }
+        try {
+          const made = session.afterGrace(run[0]!, run[1]!);
+          afterCommand(session);
+          setNotice(made === "plain" ? "a small note after the first — its time is the first note's now; shift+M again: slashed" : made === "slashed" ? "the small note is slashed — again: a note of its own length" : "a note again: it has its time back");
+        } catch (err) {
+          refused("small note after a note", err);
+        }
+        return "handled";
+      }),
       rule("merge", (e) => hit("merge", e) && !isMod(e), () => {
         // Two selected notes: same pitch still merges; DIFFERENT pitches
         // cycle the first into a grace note — acciaccatura → appoggiatura
-        // → none — folding its time into the second (tester ask).
+        // → none — folding its time into the second (tester ask). Either
+        // may be a chord (the Album campaign's bug 6: a grace before a
+        // chord, a grace chord — pairs this key refused): two chords of the
+        // same pitches merge as before, anything else is the grace cycle.
+        // A pair with a grace in it is cycled whatever the pitches — a grace
+        // moved onto its main note's pitch must not be merged into it, nor a
+        // note into the grace of the same pitch it is about to join.
         const run = runOf();
         if (run.length !== 2) return "fallthrough";
         const [aId, bId] = [run[0]!, run[1]!];
         const a = session.index.byId.get(aId);
         const b = session.index.byId.get(bId);
-        if (!(a?.tag === "note" && b?.tag === "note" && a.staffN === b.staffN && a.layerN === b.layerN)) return "fallthrough";
+        const pitched = (r: typeof a) => r?.tag === "note" || r?.tag === "chord";
+        if (!(a && b && pitched(a) && pitched(b) && a.staffN === b.staffN && a.layerN === b.layerN)) return "fallthrough";
         try {
-          const samePitch = (() => {
-            const pick = (rid: string) => {
-              const m = session.score.measures[session.index.byId.get(rid)!.measureIndex]!;
-              const walk = (e2: import("@battuta/core").CoreElement): import("@battuta/core").CoreElement | null => {
-                if (e2.attrs["xml:id"] === rid) return e2;
-                for (const ch of e2.children) if (typeof ch !== "string") { const r = walk(ch); if (r) return r; }
-                return null;
-              };
-              return walk(m);
+          const pick = (rid: string) => {
+            const m = session.score.measures[session.index.byId.get(rid)!.measureIndex]!;
+            const walk = (e2: import("@battuta/core").CoreElement): import("@battuta/core").CoreElement | null => {
+              if (e2.attrs["xml:id"] === rid) return e2;
+              for (const ch of e2.children) if (typeof ch !== "string") { const r = walk(ch); if (r) return r; }
+              return null;
             };
-            const na = pick(aId);
-            const nb = pick(bId);
-            return !!na && !!nb && na.attrs["pname"] === nb.attrs["pname"] && na.attrs["oct"] === nb.attrs["oct"];
-          })();
+            return walk(m);
+          };
+          /** The written pitches of a note or a chord, as one comparable string. */
+          const pitchesOf = (el: import("@battuta/core").CoreElement | null): string =>
+            !el ? "" : (el.tag === "chord" ? el.children.filter((c): c is import("@battuta/core").CoreElement => typeof c !== "string" && c.tag === "note") : [el])
+              .map((n) => `${n.attrs["pname"]}${n.attrs["oct"]}`).sort().join(" ");
+          const na = pick(aId);
+          const nb = pick(bId);
+          // (a grace on either side is never merged: two small notes of one pitch are a group of two)
+          const samePitch = !!na && !!nb && na.tag === nb.tag && pitchesOf(na) === pitchesOf(nb) && !na.attrs["grace"] && !nb.attrs["grace"];
           if (samePitch) session.mergeWithNext(aId);
           else session.toggleGrace(aId, bId);
           afterCommand(session);
@@ -2176,22 +2677,33 @@ export default function App() {
         return "handled";
       }),
       // shift+t: 3 selected notes -> triplet, 6 -> sextuplet; a selection
-      // inside a tuplet unwraps it (freed time <-> rests after).
+      // inside a tuplet unwraps it (freed time <-> rests after). ONE event —
+      // selected, or the caret's with nothing selected — becomes a triplet
+      // filling its own time, and the input's length its members': the next
+      // three keys fill it (the Album campaign's bug 5: a triplet could not
+      // be entered on a measure's last beat).
       rule("tuplet", (e) => hit("tuplet", e) && !isMod(e), () => {
         try {
-          session.toggleTuplet(selection);
+          // a selection or a dragged block's run first (the count decides); the caret's event only with neither
+          const run = runOf();
+          const made = session.toggleTuplet(run.length ? run : caretId ? [caretId] : []);
+          if (made.member && entryMode) {
+            setEntryDur(made.member);
+            setEntryDots(0);
+          }
           afterCommand(session);
           setNotice(null);
         } catch (err) {
           refused("tuplet", err);
         }
         return "handled";
-      }, { when: () => runOf().length >= 1 }),
+      }, { when: () => runOf().length >= 1 || !!caretId }),
       // Pedal line over the selection: down at the first note, up at the last; the same selection removes it.
       rule("pedal", (e) => hit("pedal", e) && !isMod(e), () => {
-        const run = runOf();
+        const ends = standingEnds("pedal", runOf());
+        if (!ends) return noSpan("pedal");
         try {
-          session.togglePedal(run[0]!, run[run.length - 1]!);
+          session.togglePedal(ends[0], ends[1]);
           afterCommand(session);
           setNotice("pedal toggled");
         } catch (err) {
@@ -2199,6 +2711,29 @@ export default function App() {
         }
         return "handled";
       }, { when: () => runOf().length >= 2 }),
+      // The pedal key on ONE note (the user, 2026-11-27): the sign on that note alone — Ped. → ✱Ped. → ✱ →
+      // none. A "Ped." with no printed release, the print's "Ped. Ped.", the change on one chord. (Until the
+      // Album campaign's bug 12 the key did nothing here and said nothing.)
+      rule("pedal", (e) => hit("pedal", e) && !isMod(e), () => {
+        const target = targetOf();
+        if (!target) {
+          setNotice("pedal: put the caret on a note for a Ped. on that note alone, or select from the note where it goes down to the note where it comes up");
+          return "handled";
+        }
+        try {
+          const made = session.pedalSign(target);
+          afterCommand(session);
+          setNotice(
+            made === "down" ? "Ped. on this note, no release — shift+P again: the pedal change ✱Ped."
+            : made === "bounce" ? "✱Ped.: the pedal change on this note — again: the release ✱ alone"
+            : made === "up" ? "✱: the release alone on this note — again: none"
+            : "no pedal sign on this note",
+          );
+        } catch (err) {
+          refused("pedal", err);
+        }
+        return "handled";
+      }),
       // shift+G on a block spanning staves: group symbol cycle none -> brace -> bracket.
       rule("staffGroup", (e) => e.shiftKey && !isMod(e) && !e.altKey && hit("staffGroup", e), () => {
         const bsel = bselOf()!;
@@ -2237,14 +2772,57 @@ export default function App() {
           if (bsel) {
             session.toggleRepeat(bsel.measureFrom, bsel.measureTo);
             afterCommand(session);
-            setNotice(`repeat toggled around m${bsel.measureFrom + 1}–m${bsel.measureTo + 1} (𝄆 𝄇)`);
+            const over = session.replacedBarline === "dbl" ? "double" : session.replacedBarline === "end" ? "final" : null;
+            setNotice(`repeat toggled around m${bsel.measureFrom + 1}–m${bsel.measureTo + 1} (𝄆 𝄇)${over ? ` — 𝄇 in place of the ${over} barline at m${bsel.measureTo + 1} (undo brings it back)` : ""}`);
           } else {
             const on = session.toggleEndRepeat(c.measureIndex);
             afterCommand(session);
-            setNotice(on ? `end repeat 𝄇 at m${c.measureIndex + 1} — playback loops from the last 𝄆 or the top` : `end repeat removed at m${c.measureIndex + 1}`);
+            const took = session.replacedBarline === "dbl" ? "double" : session.replacedBarline === "end" ? "final" : null;
+            setNotice(on ? `end repeat 𝄇 at m${c.measureIndex + 1}${took ? ` — in place of the ${took} barline (undo brings it back; alt+r again leaves a single one)` : " — playback loops from the last 𝄆 or the top"}` : `end repeat removed at m${c.measureIndex + 1}`);
           }
         } catch (err) {
           refused("repeat", err);
+        }
+        return "handled";
+      }),
+      // alt+l: the right barline of the caret's measure (the block's last, with a block): single →
+      // double → final → single. A repeat sign there is alt+r's.
+      // alt+l: ONE cycle through every barline the key writes (the user, 2026-11-27: "cycle between the options") —
+      // the measure's own, double then final, as it always was; then, with the caret past the measure's first note
+      // (and no block), a barline INSIDE the measure before that note, on every staff, double then final; then none.
+      rule("barline", (e) => hit("barline", e) && !isMod(e), () => {
+        const block = bselOf();
+        const at = block?.measureTo ?? c.measureIndex;
+        try {
+          const made = session.cycleBarlines(at, !block && caretId && c.eventIndex > 0 ? caretId : null);
+          afterCommand(session);
+          const form = made.form === "dbl" ? "double" : made.form === "end" ? "final" : "single";
+          setNotice(
+            made.where === "inside"
+              ? made.form
+                ? `a ${form} barline inside m${at + 1}, before this note, on every staff`
+                : `the barline inside m${at + 1} is removed`
+              : `m${at + 1} ends with a ${form} barline${made.inside ? ` (no barline inside the measure here: ${made.inside})` : ""}`,
+          );
+        } catch (err) {
+          refused("barline", err);
+        }
+        return "handled";
+      }),
+      // alt+c: the caret's measure cut to what is entered in it — a pickup
+      // (the rests all voices share at its start) or a short close (those
+      // at its end) — or, a short measure, filled out again.
+      rule("shortMeasure", (e) => hit("shortMeasure", e) && !isMod(e), () => {
+        try {
+          const made = session.toggleShortMeasure(c.measureIndex);
+          afterCommand(session);
+          setNotice(
+            made === "pickup" ? `m${c.measureIndex + 1} is a pickup: the rests before it are gone${c.measureIndex === 0 ? ", and it is measure 0" : ""} — alt+c fills it out again`
+            : made === "close" ? `m${c.measureIndex + 1} is a short measure: the rests after it are gone — alt+c fills it out again`
+            : `m${c.measureIndex + 1} is a full measure again`,
+          );
+        } catch (err) {
+          refused("short measure", err);
         }
         return "handled";
       }),
@@ -2252,9 +2830,10 @@ export default function App() {
       // -> crescendo -> decrescendo -> none (single-note "p" still cycles
       // p/f dynamics, below).
       rule("dynamics", (e) => hit("dynamics", e) && !isMod(e), () => {
-        const run = runOf();
+        const ends = standingEnds("hairpin", runOf());
+        if (!ends) return noSpan("hairpin");
         try {
-          session.cycleHairpin(run[0]!, run[run.length - 1]!);
+          session.cycleHairpin(ends[0], ends[1]);
           afterCommand(session);
           setNotice("hairpin: none → < → > → none");
         } catch (err) {
@@ -2262,6 +2841,22 @@ export default function App() {
         }
         return "handled";
       }, { when: () => runOf().length >= 2 }),
+      // alt+b on a selection that spans TWO STAVES — a click on a note, a shift-click on a note of the
+      // other staff — is the cross-staff gesture (the user, 2026-11-27): the first note's voice, from it
+      // as far as the other reaches in time, is drawn on the other staff and beamed across; nothing
+      // moves between voices. The same again brings them home. (Until then this gesture auto-beamed the
+      // measures; any selection on ONE staff, or the caret alone, still does — for every staff.)
+      rule("beam", (e) => hit("beam", e) && !isMod(e), () => {
+        try {
+          const r = session.crossStaff(selection[0]!, selection[1]!);
+          afterCommand(session);
+          const what = `${r.count} note${r.count === 1 ? "" : "s"}`;
+          setNotice(r.made === "across" ? `${what} drawn on staff ${r.staffN} and beamed across (still in this voice) — the same again brings ${r.count === 1 ? "it" : "them"} home` : `${what} back on ${r.count === 1 ? "its" : "their"} own staff`);
+        } catch (err) {
+          refused("cross-staff", err);
+        }
+        return "handled";
+      }, { when: () => selection.length === 2 && session.index.byId.get(selection[0]!) !== undefined && session.index.byId.get(selection[1]!) !== undefined && session.index.byId.get(selection[0]!)!.staffN !== session.index.byId.get(selection[1]!)!.staffN }),
       // alt+b: auto-beam the caret's measure (or every measure the
       // selection touches) — beam groups span at most half the measure.
       rule("beam", (e) => hit("beam", e) && !isMod(e), () => {
@@ -2314,7 +2909,8 @@ export default function App() {
         rule(`chord.${p}`, (e) => !isMod(e) && e.key === p.toUpperCase(), () => {
           const applyTo = targetOf()!;
           try {
-            const chordId = session.addChordNote(applyTo, p, nearestOctave(p, c));
+            // above the event's top note: a chord is typed from its bass upward (the pitch near the caret only when there is none to stand on)
+            const chordId = session.addChordNote(applyTo, p, session.octaveAbove(applyTo, p) ?? nearestOctave(p, c));
             if (chordId && lastEntered.current) lastEntered.current = chordId;
             afterCommand(session);
           } catch (err) {
@@ -2338,22 +2934,26 @@ export default function App() {
           return "handled";
         }, { when: () => entryMode && !!targetOf() }),
       ),
+      // The target is the marks' one — the note just entered in input mode, else the caret's — in
+      // either mode, as the guide says and as marcato, tenuto and the fermata always did (until
+      // 2026-11-27 these two and the dynamics cycle answered in input mode only).
       ...(["staccato", "accent"] as const).map((id) =>
-        rule(id, (e) => !isMod(e) && hit(id, e), () => {
-          session.toggleArtic([targetOf()!], id === "staccato" ? "stacc" : "acc");
-          afterCommand(session);
-          return "handled";
-        }, { when: () => entryMode && !!targetOf() }),
+        rule(id, (e) => !isMod(e) && hit(id, e), () => markTry(() => session.toggleArtic(articTargets(), id === "staccato" ? "stacc" : "acc"), id), { when: () => articTargets().length > 0 }),
       ),
       // Dynamics: plain "p" cycles none -> p -> f -> none (layout-proof; alt+f/p kept as a secondary).
-      rule("dynamics", (e) => hit("dynamics", e) && !isMod(e), () => {
-        session.cycleDynam(targetOf()!);
-        afterCommand(session);
+      rule("dynamics", (e) => hit("dynamics", e) && !isMod(e), () => markTry(() => session.cycleDynam(targetOf()!), "dynamics"), { when: () => !!targetOf() }),
+      // alt+p: the dynamics grid, on the marks' target, in either mode (the user, 2026-11-27). It was
+      // `dynamic.p` — a p, in input mode only, by a rule with no row in the keymap.
+      rule("dynamicsGrid", (e) => hit("dynamicsGrid", e) && !isMod(e), () => {
+        const targetId = targetOf()!;
+        const r = document.querySelector(`g[id="${CSS.escape(targetId)}"]`)?.getBoundingClientRect();
+        const has = session.dynamAt(targetId);
+        setDynPick({ targetId, x: r ? r.left : window.innerWidth / 2, y: r ? r.bottom + 8 : window.innerHeight / 3, at: Math.max(0, DYNAMICS.indexOf(has ?? "mf")), typed: "" });
         return "handled";
-      }, { when: () => entryMode && !!targetOf() }),
-      ...(["f", "p"] as const).map((d) =>
+      }, { when: () => !!targetOf() }),
+      ...(["f"] as const).map((d) =>
         rule(`dynamic.${d}`, (e) => !isMod(e) && e.altKey && e.key === d, () => {
-          session.toggleDynam(targetOf()!, d);
+          session.setDynam(targetOf()!, d); // one dynamic on a note, the last to come
           afterCommand(session);
           return "handled";
         }, { when: () => entryMode && !!targetOf() }),
@@ -2457,6 +3057,41 @@ export default function App() {
       ),
       // Accidentals with nothing just entered: on the edit targets.
       ...(["sharp", "flat", "natural"] as const).map((id) => rule(id, (e) => hit(id, e), () => accidOnTargets(id === "flat" ? "f" : id === "sharp" ? "s" : "n"), { preventDefault: false })),
+      // u: hide or show a rest — a <space> in the file, time that passes and is not drawn (a second voice
+      // that sings for part of a measure). The rest just entered in input mode, else the caret's; or every
+      // rest of a selected run, as one.
+      rule("hideRest", (e) => hit("hideRest", e) && !isMod(e), () => {
+        const run = runOf();
+        const one = targetOf();
+        const ids = run.length >= 2 ? run : one ? [one] : [];
+        try {
+          const made = session.toggleSpace(ids);
+          afterCommand(session);
+          setNotice(made === "hidden" ? "rest hidden — it still counts its time; edit view shows it faint, page view and the file do not draw it" : "rest shown");
+        } catch (err) {
+          refused("hide rest", err);
+        }
+        return "handled";
+      }, { when: () => runOf().length >= 2 || !!targetOf() }),
+      // j: ONE note under its other name, the same key — the note just entered in input mode, else the
+      // one selected or the caret's; on a chord the picker asks which note, as for an accidental.
+      rule("respell", (e) => hit("respell", e) && !isMod(e), () => {
+        const entered = entryMode ? targetOf() : null;
+        const ids = entered ? [entered] : editTargets();
+        if (ids.length !== 1) {
+          setNotice("respell: one note at a time");
+          return "handled";
+        }
+        if (openAccidPicker(ids[0]!, "respell")) return "handled";
+        try {
+          const said = session.respell(ids[0]!);
+          afterCommand(session);
+          setNotice(`respelled ${said}`);
+        } catch (err) {
+          refused("respell", err);
+        }
+        return "handled";
+      }),
       // Backspace erases BACKWARD like a text editor: the previous event
       // becomes a rest and the caret moves onto it. (With a selection it
       // deletes the selection, same as Delete.)
@@ -2507,7 +3142,7 @@ export default function App() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [session, caret, block, editTargets, afterCommand, entryMode, caretId, enterAtCaret, nearestOctave, structural, selection, accidPick, openAccidPicker, saveActive, openScore, zoomStep, keymap, shortcutsOpen, aboutOpen, runFromBlock, blockFromSelection, activeId]);
+  }, [session, caret, block, editTargets, afterCommand, entryMode, caretId, enterAtCaret, nearestOctave, structural, selection, accidPick, dynPick, octPick, applyAccidPick, moveOctPick, writeDynamic, openAccidPicker, saveActive, openScore, zoomStep, keymap, shortcutsOpen, aboutOpen, runFromBlock, blockFromSelection, activeId]);
 
   // --- MIDI entry: note-ons enter at the caret while input mode is active;
   // keys held together build a CHORD (like MuseScore). The devices belong
@@ -2550,7 +3185,7 @@ export default function App() {
         // Another key is still down: stack onto the held note as a chord.
         // Promotion assigns the chord a NEW id — retarget through it, or the
         // third pitch would fall back to a fresh entry at the caret.
-        const { pname, oct, accid } = s.spellMidi(midiNote, lastEntered.current);
+        const { pname, oct, accid } = s.spellMidi(midiNote, lastEntered.current, true);
         try {
           const chordId = s.addChordNote(lastEntered.current, pname, oct, accid);
           if (chordId) lastEntered.current = chordId;
@@ -2788,9 +3423,11 @@ export default function App() {
   // Current context at the caret (score opening when there is no caret) —
   // the status-bar selects display it and apply changes at the caret.
   const shownCtx = session ? (caret ? session.contexts[caret.measureIndex]?.get(caret.staffN) : undefined) ?? session.contexts[0]?.values().next().value : undefined;
-  const shownClef = shownCtx?.clef ? `${shownCtx.clef.shape}${shownCtx.clef.line}${shownCtx.clef.dis === 8 && shownCtx.clef.disPlace === "below" ? "v" : ""}` : "";
+  // the clef in force AT the caret: its measure's, or one written before the caret's event inside the measure
+  const clefHere = (session && caretId ? session.clefAt(caretId) : null) ?? shownCtx?.clef;
+  const shownClef = clefHere ? `${clefHere.shape}${clefHere.line}${clefHere.dis === 8 && clefHere.disPlace === "below" ? "v" : ""}` : "";
   const shownKeysig = shownCtx?.keysig ?? "";
-  const shownMeter = shownCtx?.meter?.count ? `${shownCtx.meter.count}/${shownCtx.meter.unit}` : shownCtx?.meter?.sym ?? "";
+  const shownMeter = shownCtx?.meter?.sym === "common" ? "C" : shownCtx?.meter?.sym === "cut" ? "¢" : shownCtx?.meter?.count ? `${shownCtx.meter.count}/${shownCtx.meter.unit}` : shownCtx?.meter?.sym ?? "";
 
   const contextChanges = session ? session.contexts.reduce((n, c, i) => (i > 0 && contextHash(c) !== contextHash(session.contexts[i - 1]!) ? n + 1 : n), 0) : 0;
 
@@ -2809,10 +3446,18 @@ export default function App() {
 
 
 
+  // The highlights are selectors by ID, in a stylesheet of their own — inside :where(), so they weigh
+  // nothing: they win over the voice colours by coming later, and the page view's "playing" colour wins
+  // over them, as it did. They were attribute
+  // selectors (`g[id="x"] *`) inside the editor's one stylesheet: every shift+→ then had the whole sheet
+  // parsed again and every element of the page tested against one selector per selected note, with
+  // nothing to reject them early — measured on the quartet (spikes/measure-long-run.mjs, 2026-11-27):
+  // a press cost 65 ms with nothing selected and 553 ms with 500 notes, 116 s of style work to select
+  // them. The Album campaign's renderer died on whole-piece selections (its bug 13).
   const selectionCss = selection.length
-    ? selection.map((id) => `g[id="${CSS.escape(id)}"] *`).join(", ") + ` { fill: #d22; stroke: #d22; }`
+    ? selection.map((id) => `:where(#${CSS.escape(id)}) *`).join(", ") + ` { fill: #d22; stroke: #d22; }`
     : "";
-  const caretCss = caretId ? `g[id="${CSS.escape(caretId)}"] * { fill: #06c; stroke: #06c; }` : "";
+  const caretCss = caretId ? `:where(#${CSS.escape(caretId)}) * { fill: #06c; stroke: #06c; }` : "";
   let blockCss = "";
   if (block && session) {
     const ids: string[] = [];
@@ -2823,7 +3468,7 @@ export default function App() {
       }
     }
     if (ids.length && ids.length <= 600) {
-      blockCss = ids.map((id) => `g[id="${CSS.escape(id)}"] *`).join(", ") + ` { fill: #170; stroke: #170; }`;
+      blockCss = ids.map((id) => `:where(#${CSS.escape(id)}) *`).join(", ") + ` { fill: #170; stroke: #170; }`;
     }
   }
 
@@ -2935,6 +3580,16 @@ export default function App() {
             setSelection([]);
             lastEntered.current = null;
             setNotice(`voice ${gone} removed from staff ${caret.staffN} from m${caret.measureIndex + 1} (ctrl+z restores it)`);
+          } else if (op === "ossia:add") {
+            session.makeOssia(caret.measureIndex, caret.staffN);
+            afterCommand(session);
+            setNotice(`m${caret.measureIndex + 1}, staff ${caret.staffN}: an ossia, as a copy of the measure's text — it is the small one above the measure; click it to swap it in and change it`);
+          } else if (op === "ossia:remove") {
+            session.removeOssia(caret.measureIndex, caret.staffN);
+            afterCommand(session);
+            setNotice(`m${caret.measureIndex + 1}, staff ${caret.staffN}: the ossia is removed (the small one; ctrl+z restores it)`);
+          } else if (op === "ossia:swap") {
+            swapOssia(caret.measureIndex, caret.staffN);
           } else if (op.startsWith("go:")) {
             const layerN = Number(op.slice(3));
             const events = session.index.eventsAt(caret.measureIndex, caret.staffN, layerN);
@@ -2957,6 +3612,12 @@ export default function App() {
       ))}
       <option value="add">{caret && caret.measureIndex > 0 ? `add a voice (from m${caret.measureIndex + 1})` : "add a voice"}</option>
       <option value="remove">{caret && caret.measureIndex > 0 ? `remove this voice (from m${caret.measureIndex + 1})` : "remove this voice"}</option>
+      {/* the ossia of the caret's measure on its staff (the user, 2026-11-27: "add ossia to the voices context select").
+          No label here is longer than "remove this voice (from m12)": the box's width is its longest option's, and on a
+          narrow screen the folded context bar has to fit (verify-onscreen-keyboard holds that). */}
+      {session && caret && !session.ossiaStaves(caret.measureIndex).includes(caret.staffN) && <option value="ossia:add">{`add an ossia (m${caret.measureIndex + 1})`}</option>}
+      {session && caret && session.ossiaStaves(caret.measureIndex).includes(caret.staffN) && <option value="ossia:swap">{`swap with the ossia (m${caret.measureIndex + 1})`}</option>}
+      {session && caret && session.ossiaStaves(caret.measureIndex).includes(caret.staffN) && <option value="ossia:remove">{`remove the ossia (m${caret.measureIndex + 1})`}</option>}
     </select>
     <select value={shownClef} data-cycle title="clef at caret (staff-local)" className="sbsel" disabled={!session} onChange={(e) => { if (!barNav.current) e.target.blur(); applyContext("clef", e.target.value); }}>
       {shownClef && !CLEFS[shownClef] && <option value={shownClef}>{shownClef}</option>}
@@ -2976,9 +3637,9 @@ export default function App() {
       ))}
     </select>
     <select value={shownMeter} data-cycle title="meter at caret (score-wide; refuses if content no longer fits)" className="sbsel" disabled={!session} onChange={(e) => { if (!barNav.current) e.target.blur(); applyContext("meter", e.target.value); }}>
-      {shownMeter && !["4/4", "3/4", "2/4", "2/2", "3/2", "6/4", "6/8", "9/8", "12/8", "5/4", "7/8", "5/8", "3/8"].includes(shownMeter) && <option value={shownMeter}>{shownMeter}</option>}
+      {shownMeter && !["4/4", "C", "3/4", "2/4", "2/2", "¢", "3/2", "6/4", "6/8", "9/8", "12/8", "5/4", "7/8", "5/8", "3/8"].includes(shownMeter) && <option value={shownMeter}>{shownMeter}</option>}
       {!shownMeter && <option value="">meter</option>}
-      {["4/4", "3/4", "2/4", "2/2", "3/2", "6/4", "6/8", "9/8", "12/8", "5/4", "7/8", "5/8", "3/8"].map((m) => (
+      {["4/4", "C", "3/4", "2/4", "2/2", "¢", "3/2", "6/4", "6/8", "9/8", "12/8", "5/4", "7/8", "5/8", "3/8"].map((m) => (
         <option key={m}>{m}</option>
       ))}
     </select>
@@ -3087,6 +3748,25 @@ export default function App() {
                 >
                   ⟲ regenerate ids
                 </button>
+                <button
+                  data-remove-stranded
+                  title="remove the marks that name a note which is not in the file — a slur, a fingering, a dynamic left behind by another program, or by battuta before it took them with the note"
+                  style={MENU_ITEM}
+                  onClick={() => {
+                    setMenuOpen(false);
+                    if (!session) return;
+                    try {
+                      const { removed, mended } = session.removeStrandedMarks();
+                      afterCommand(session);
+                      const kept = mended ? `${removed ? "; " : ""}${mended} kept on ${mended === 1 ? "its" : "their"} beat, the dead reference taken off` : "";
+                      setNotice(`${removed ? `${removed} mark${removed === 1 ? "" : "s"} that named no note removed` : ""}${kept} (ctrl+z restores)`);
+                    } catch (err) {
+                      setNotice(err instanceof Error ? err.message : String(err));
+                    }
+                  }}
+                >
+                  ⌫ remove marks that name no note
+                </button>
                 <Slot store={host.slots} name="menu" onCommand={runPluginCommand} plugins={host.registry} />
                 <button data-about-open style={MENU_ITEM} onClick={() => (setMenuOpen(false), setAboutOpen(true))}>
                   about battuta — credits and licences
@@ -3150,8 +3830,12 @@ export default function App() {
         {titleOpen === null ? (
           <button
             data-title-button
-            title="edit the score title (meiHead — page view prints it)"
-            onClick={() => session && setTitleOpen(session.title())}
+            title="edit the score title and its subtitle (meiHead — page view prints them)"
+            onClick={() => {
+              if (!session) return;
+              setSubtitleOpen(session.subtitle());
+              setTitleOpen(session.title());
+            }}
           >
             {(() => {
               const t = session?.title() ?? "";
@@ -3159,33 +3843,40 @@ export default function App() {
             })()}
           </button>
         ) : (
-          <input
-            data-title-input
-            autoFocus
-            value={titleOpen}
-            placeholder="score title"
-            style={{ fontSize: 13, width: 180 }}
-            onChange={(e) => setTitleOpen(e.target.value)}
+          // The title and, beside it, the subtitle (2026-11-27): Enter in either writes both, as one step; Tab goes
+          // from one to the other. The pair closes when the focus leaves BOTH.
+          <span
+            data-title-edit
+            style={{ display: "inline-flex", gap: 4 }}
+            onBlur={(e) => {
+              if (!(e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget))) setTitleOpen(null);
+            }}
             onKeyDown={(e) => {
               if (e.key === "Enter" && session) {
-                session.setTitle(titleOpen.trim());
+                const title = titleOpen.trim();
+                const sub = subtitleOpen.trim();
+                // the subtitle is written only when its box was changed: a file's own, which may hold more
+                // than the text shown here, is not rewritten by a retitle
+                session.setTitle(title, sub === session.subtitle().trim() ? undefined : sub);
                 afterCommand(session);
                 setTitleOpen(null);
-                setNotice(titleOpen.trim() ? `title: ${titleOpen.trim()}` : "title removed");
+                setNotice(title ? `title: ${title}${sub ? ` — subtitle: ${sub}` : ""}` : sub ? `title removed — subtitle: ${sub}` : "title removed");
               } else if (e.key === "Escape") setTitleOpen(null);
             }}
-            onBlur={() => setTitleOpen(null)}
-          />
+          >
+            <input data-title-input autoFocus value={titleOpen} placeholder="score title" style={{ fontSize: 13, width: 180 }} onChange={(e) => setTitleOpen(e.target.value)} />
+            <input data-subtitle-input value={subtitleOpen} placeholder="subtitle (printed under the title)" title="the subtitle: printed under the title in page view" style={{ fontSize: 13, width: 200 }} onChange={(e) => setSubtitleOpen(e.target.value)} />
+          </span>
         )}
         {tempoOpen === null ? (
           <button
             data-tempo-button
-            title="edit the score tempo (page view prints ♩ = bpm; playback follows it)"
-            onClick={() => session && setTempoOpen(String(session.tempo() ?? ""))}
+            title="edit the score tempo — quarters a minute (120), or the print's note value first: 2=66 a half, 4.=54 a dotted quarter, 8=96 an eighth (page view prints it; playback follows it)"
+            onClick={() => session && setTempoOpen(session.tempoMark() ? tempoMarkText(session.tempoMark()!) : "")}
           >
             {(() => {
-              const t = session?.tempo();
-              return t ? `♩=${t}` : "tempo";
+              const t = session?.tempoMark();
+              return t ? (t.unit.dur === "4" && !t.unit.dots ? `♩=${t.value}` : tempoMarkText(t)) : "tempo";
             })()}
           </button>
         ) : (
@@ -3193,9 +3884,8 @@ export default function App() {
             data-tempo-input
             autoFocus
             value={tempoOpen}
-            placeholder="bpm (e.g. 120)"
-            inputMode="numeric"
-            style={{ fontSize: 13, width: 90 }}
+            placeholder="120 · 2=66 · 4.=54"
+            style={{ fontSize: 13, width: 110 }}
             onChange={(e) => setTempoOpen(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === "Enter" && session) {
@@ -3207,15 +3897,18 @@ export default function App() {
                   setNotice("tempo removed (plays at the 120 bpm default)");
                   return;
                 }
-                const bpm = Number(raw);
-                if (!Number.isFinite(bpm) || bpm < 10 || bpm > 400) {
-                  setNotice("tempo must be a number between 10 and 400 bpm");
+                // a number is quarters a minute; "2=66", "4.=54", "8=96" give the print's own note value
+                const mark = parseTempoMark(raw);
+                const quarters = mark ? quarterBpm(mark) : NaN;
+                if (!mark || quarters < 10 || quarters > 400) {
+                  setNotice(mark ? `tempo must come to between 10 and 400 quarters a minute — ${raw} is ${Math.round(quarters * 10) / 10}` : "tempo must be a number between 10 and 400 bpm — or a note value first: 2=66 (a half), 4.=54 (a dotted quarter), 8=96 (an eighth)");
                   return;
                 }
-                session.setTempo(bpm);
+                session.setTempo(mark.value, mark.unit);
                 afterCommand(session);
                 setTempoOpen(null);
-                setNotice(`tempo: ♩=${bpm}`);
+                const plain = mark.unit.dur === "4" && !mark.unit.dots;
+                setNotice(plain ? `tempo: ♩=${mark.value}` : `tempo: ${mark.unit.dots ? "dotted " : ""}${TEMPO_UNIT_NAME[mark.unit.dur]} = ${mark.value} (plays at ♩=${Math.round(quarters * 10) / 10})`);
               } else if (e.key === "Escape") setTempoOpen(null);
             }}
             onBlur={() => setTempoOpen(null)}
@@ -3270,7 +3963,7 @@ export default function App() {
           }}
           onRebind={(id, b) => {
             host.keymap.rebind(id, b);
-            setNotice(`"${keymap[id]?.label ?? id}" rebound to ${b.keys.join(" ")}`);
+            setNotice(b.keys.length ? `"${keymap[id]?.label ?? id}" rebound to ${b.keys.join(" ")}` : `"${keymap[id]?.label ?? id}" has no key now`);
           }}
           onReset={() => {
             host.keymap.resetOverrides();
@@ -3293,11 +3986,54 @@ export default function App() {
           <About onClose={() => setAboutOpen(false)} />
         </Suspense>
       )}
+      {dynPick && (
+        <div data-dyn-pick style={{ position: "fixed", left: Math.max(8, Math.min(dynPick.x, window.innerWidth - DYNAMICS_PER_ROW * 44 - 24)), top: Math.min(dynPick.y, window.innerHeight - 160), background: "#233", color: "#fff", padding: 6, borderRadius: 6, zIndex: 40, boxShadow: "0 2px 10px rgba(0,0,0,.4)" }} onMouseDown={(e) => e.preventDefault()}>
+          <div style={{ display: "grid", gridTemplateColumns: `repeat(${DYNAMICS_PER_ROW}, 40px)`, gap: 4 }}>
+            {GRID.map((d, i) => {
+              const hairpin = HAIRPINS_ALONE[d];
+              const has = hairpin ? session?.hairpinAloneAt(dynPick.targetId) === hairpin : session?.dynamAt(dynPick.targetId) === d;
+              return (
+                <button
+                  key={d}
+                  data-dyn={d}
+                  data-lit={i === dynPick.at ? "" : undefined}
+                  data-has={has ? "" : undefined}
+                  title={hairpin ? `a ${hairpin === "swell" ? "swell" : hairpin === "cres" ? "crescendo" : "decrescendo"} under this note alone` : undefined}
+                  onClick={() => writeDynamic(dynPick.targetId, d)}
+                  style={{ height: 28, border: has ? "1px solid #fff" : "1px solid transparent", borderRadius: 4, cursor: "pointer", background: i === dynPick.at ? "#1d6fd6" : "#34495e", color: "#fff", font: hairpin ? "700 15px ui-monospace, Menlo, monospace" : "italic 700 16px Georgia, 'Times New Roman', serif", padding: 0 }}
+                >
+                  {d}
+                </button>
+              );
+            })}
+          </div>
+          <div style={{ fontSize: 11, color: "#9ab", marginTop: 5 }}>arrows · enter writes · type it (ff, sfz, &lt; &gt;…) · the one it has takes it off · esc<br />&lt; &gt; &lt;&gt;: a hairpin under this note alone</div>
+        </div>
+      )}
+      {octPick && session && (
+        <div data-oct-pick style={{ position: "fixed", left: Math.max(8, Math.min(octPick.x, window.innerWidth - 470)), top: Math.min(octPick.y, window.innerHeight - 70), background: "#233", color: "#fff", padding: "5px 8px", borderRadius: 4, fontSize: 13, zIndex: 40, boxShadow: "0 2px 8px rgba(0,0,0,.35)", display: "flex", alignItems: "center", gap: 4, flexWrap: "wrap" }} onMouseDown={(e) => e.preventDefault()}>
+          <span style={{ color: "#9ab", marginRight: 4 }}>one note by an octave</span>
+          {session.chordNotes(octPick.chordId).map((n, k) => (
+            <button key={n.id} data-oct-note={n.id} data-lit={k === octPick.at ? "" : undefined} title="this note" onClick={() => setOctPick({ ...octPick, at: k })} style={{ ...PICK_BTN, background: k === octPick.at ? "#1d6fd6" : "#34495e" }}>
+              {`${n.pname}${n.accid === "s" ? "♯" : n.accid === "f" ? "♭" : n.accid === "n" ? "♮" : ""}${n.oct}`}
+            </button>
+          ))}
+          <button data-oct-up title="that note up an octave" onClick={() => moveOctPick(1)} style={{ ...PICK_BTN, marginLeft: 8 }}>↑ 8va</button>
+          <button data-oct-down title="that note down an octave" onClick={() => moveOctPick(-1)} style={PICK_BTN}>↓ 8va</button>
+          <button data-oct-close title="done" onClick={() => setOctPick(null)} style={{ ...PICK_BTN, marginLeft: 8, background: "transparent" }}>done</button>
+        </div>
+      )}
       {accidPick && (
-        <div data-accid-pick style={{ position: "fixed", left: accidPick.x, top: accidPick.y, background: "#233", color: "#fff", padding: "4px 8px", borderRadius: 4, fontSize: 12, zIndex: 40, pointerEvents: "none", boxShadow: "0 2px 8px rgba(0,0,0,.35)" }}>
-          {accidPick.accid === "s" ? "♯" : accidPick.accid === "f" ? "♭" : accidPick.accid === "x" ? "𝄪" : "♮"} on{" "}
-          {accidPick.notes.map((n, k) => `${k + 1}:${n.pname}${n.accid === "s" ? "♯" : n.accid === "f" ? "♭" : n.accid === "n" ? "♮" : ""}${n.oct}`).join("  ")}
-          {"  ·  a–g / 1–9 pick, esc"}
+        <div data-accid-pick style={{ position: "fixed", left: Math.max(8, Math.min(accidPick.x, window.innerWidth - 360)), top: Math.min(accidPick.y, window.innerHeight - 70), background: "#233", color: "#fff", padding: "5px 8px", borderRadius: 4, fontSize: 13, zIndex: 40, boxShadow: "0 2px 8px rgba(0,0,0,.35)", display: "flex", alignItems: "center", gap: 4, flexWrap: "wrap" }} onMouseDown={(e) => e.preventDefault()}>
+          <span style={{ color: "#9ab", marginRight: 4 }}>
+            {accidPick.accid === "respell" ? "respell which note?" : `${accidPick.accid === "s" ? "♯" : accidPick.accid === "f" ? "♭" : accidPick.accid === "x" ? "𝄪" : "♮"} on which note?`}
+          </span>
+          {accidPick.notes.map((n, k) => (
+            <button key={n.id} data-accid-note={n.id} title={`${k + 1}, or the letter ${n.pname}`} onClick={() => applyAccidPick(n.id)} style={PICK_BTN}>
+              {`${n.pname}${n.accid === "s" ? "♯" : n.accid === "f" ? "♭" : n.accid === "n" ? "♮" : ""}${n.oct}`}
+            </button>
+          ))}
+          <button data-accid-cancel title="none" onClick={() => applyAccidPick(null)} style={{ ...PICK_BTN, marginLeft: 8, background: "transparent" }}>cancel</button>
         </div>
       )}
       {/* body's user-select: the chrome is controls, not text — on a tablet a
@@ -3332,6 +4068,10 @@ export default function App() {
         .tile svg, .rowhdr svg { width: 100%; height: 100%; display: block; }
         .tile g.mNum { display: none; } /* every tile is a "system start"; our .ms label already numbers it */
         .tile .ms { position: absolute; top: -4px; right: 2px; font-size: 10px; color: #bbb; z-index: 1; }
+        /* an ossia: the alternative text of a staff's measure, small at the top of its tile; a click swaps it in */
+        .tile .ossia { position: absolute; top: 2px; z-index: 2; cursor: pointer; background: rgba(255, 253, 244, 0.94); border: 1px solid #d8c98a; border-radius: 3px; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12); overflow: hidden; }
+        .tile .ossia:hover { border-color: #b8960c; }
+        .tile .ossia g.mNum { display: none; }
         .no-perf .tile .ms { display: none; }
         [data-statusbar] { color-scheme: dark; }
         [data-statusbar] select option { background: #1f2733; color: #cdd; }
@@ -3353,6 +4093,8 @@ export default function App() {
         :where(g.layer[data-n="2"]) * { fill: #8250df; stroke: #8250df; }
         :where(g.layer[data-n="3"]) * { fill: #bf8700; stroke: #bf8700; }
         :where(g.layer[data-n="4"]) * { fill: #bf3989; stroke: #bf3989; }
+        /* A hidden rest (a <space> in the document): edit view shows it faint, so it can be seen and clicked. */
+        g.rest[data-type="space"] { opacity: 0.3; }
         .caret { position: absolute; width: 2px; background: #06c; pointer-events: none; animation: blink 1.1s step-end infinite; }
         @keyframes blink { 50% { opacity: 0.15; } }
         .tabs .tab { border: 1px solid #ccc; background: #f6f6f6; padding: 2px 8px; cursor: pointer; }
@@ -3360,10 +4102,9 @@ export default function App() {
         .tabs .tab-close { margin-left: 7px; color: #999; padding: 0 2px; }
         .tabs .tab-close:hover { color: #c22; }
         .tabs .tab-new { font-weight: 700; color: #494; }
-        ${caretCss}
-        ${selectionCss}
-        ${blockCss}
       `}</style>
+      {/* the highlights, in a sheet of their own: only this is parsed again when the caret or a selection moves */}
+      <style data-highlights>{`${caretCss}\n${selectionCss}\n${blockCss}`}</style>
       <main
         onClick={onClick}
         onPointerDown={onPointerDown}
@@ -3374,9 +4115,9 @@ export default function App() {
         data-caret={caretId ?? ""}
         data-selection={selection.length}
         data-block={block ? `${block.measureFrom}-${block.measureTo}/${block.staffFrom}-${block.staffTo}` : ""}
-        data-entry={entryMode ? `${entryDur}${entryDots ? "." : ""}` : ""}
+        data-entry={entryMode ? `${entryDur}${".".repeat(entryDots)}` : ""}
       >
-        {session && pool && view === "tiles" && <TileGrid key={activeId ?? -1} session={session} version={version} pool={pool} zoom={zoom} overlays={host.overlays} onRendered={onRendered} onSettled={onSettled} onLayout={onLayout} />}
+        {session && pool && view === "tiles" && <TileGrid key={activeId ?? -1} session={session} version={version} pool={pool} zoom={zoom} overlays={host.overlays} onRendered={onRendered} onSettled={onSettled} onLayout={onLayout} onOssia={swapOssia} />}
         {session && pool && view === "pages" && <PageView key={`${activeId}-${version}`} session={session} pool={pool} />}
         {caretRect && view === "tiles" && <div className="caret" style={caretRect} />}
         {view === "tiles" && <LaneInput store={host.lanes} caretRect={caretRect} />}
