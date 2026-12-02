@@ -92,12 +92,21 @@ rests after it.
 selection touches, in one press.
 
 <Figure name="beam-before" caption="Before." />
-<Figure name="beam-after" caption="After alt+b: two groups, one per half measure." />
+<Figure name="beam-after" caption="After alt+b in 4/4: two groups, one per half measure." />
 
-The policy is simple and meter-independent: **no beam spans more than half the
-measure**, the note's onset decides which half it belongs to, and rests or notes
-longer than an eighth break a group. A group of one stays unbeamed. Running it
-again is harmless — existing beams are lifted and regrouped.
+Beams follow the meter. A note's onset decides which group it belongs to, and
+rests or notes longer than an eighth break a group; a group of one stays
+unbeamed. Running it again is harmless — existing beams are lifted and regrouped.
+
+| Meter | A beam is at most | So |
+| --- | --- | --- |
+| 6/8, 9/8, 12/8, 6/4 | the dotted beat | 3+3, 3+3+3, 3+3+3+3 eighths |
+| 3/4, 3/2, 5/4 | the beat | 2+2+2 eighths in 3/4 |
+| 3/8 | the whole measure | three eighths under one beam |
+| 2/4, 4/4, 2/2, 5/8, 7/8 | half the measure | 4+4 eighths in 4/4 |
+
+This is a default. A print that beams differently — six eighths of a 3/4 bar
+under one beam — cannot be matched yet: there is no key to join or break a beam.
 
 ### Beams are formatting
 

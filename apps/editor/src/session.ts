@@ -8,12 +8,12 @@ import {
   caretRight,
   buildScore, resolveContexts, buildEventIndex, ensureIds, fromDom, serialize, serializeDocument, childElements, findAll, meterCapacity, frac, fAdd, fMul, fCmp, eventDuration,
   CommandStack, TransposeStepCommand, TransposeOctaveCommand, ToggleAccidentalCommand, ChordNoteAccidentalCommand, chordNotes, DeleteToRestsCommand, RegenerateIdsCommand, SetDynamCommand, wordsAt,
-  copyBlock, planPasteReplace, PasteReplaceMeasuresCommand, InsertMeasuresCommand, DeleteMeasuresCommand, DuplicateMeasuresCommand, AddStaffCommand, RemoveStaffCommand, AddVoiceCommand, ShortMeasureCommand, CycleBarlineCommand, ChangeFingCommand, ToggleSpaceCommand, FlipPlaceCommand, BreathCycleCommand, fingSide, RemoveVoiceCommand, ToggleRepeatCommand, ToggleEndRepeatCommand, ToggleVoltaCommand,
+  copyBlock, planPasteReplace, PasteReplaceMeasuresCommand, InsertMeasuresCommand, DeleteMeasuresCommand, DuplicateMeasuresCommand, AddStaffCommand, RemoveStaffCommand, AddVoiceCommand, ShortMeasureCommand, CycleBarlineCommand, ChangeFingCommand, ToggleSpaceCommand, BreathCycleCommand, fingSide, RemoveVoiceCommand, ToggleRepeatCommand, ToggleEndRepeatCommand, ToggleVoltaCommand,
   harmTextAt, SetSylCommand, sylAt, type SylValue, CycleStaffGroupCommand, type StaffGroupState, SetTitleCommand, SetTempoCommand, fingTextsAt, buildExpansion, SetPitchesCommand, collectPitchEvents, notationFacts, ReplaceEntryCommand,
   WithGesturalAccidentals, WithNothingStranded, clefInForce, ossiaStaves, withOssias, syncGesturalAccidentals, alterationsBefore, spellMidi, keyFifths, RespellCommand,
   type PitchEvent, type NotationFacts, AddChordNoteCommand, ToggleTieCommand, ChainTieCommand, ToggleSlurCommand, ToggleArticCommand, ToggleDynamCommand, MergeEventsCommand, SplitEventCommand, CycleDynamCommand, CycleHairpinCommand, ChangeDurationCommand, ToggleFingCommand, ToggleMarkCommand, OrnamentCycleCommand, ToggleGraceCommand, TogglePedalCommand, BeatRepeatCommand, MeasureRepeatCycleCommand, TupletCommand, AutoBeamCommand, UnbeamThen, measuresOf, ChangeContextCommand, planContextChange,
   type CoreScore, type MeasureContext, type EventIndex, type Command, type DirtyRegion, type DomLikeElement, type DomLikeNode,
-  type BlockSelection, type ClipboardFragment, type PastePlan, type EntrySpec, type MarkKind, type HarmKind, type WordsKind, type CoreElement, type CaretPosition, type ContextChangeSpec, type ClefSpec, type ClefContext, hairpinAloneOf, tempoMarkOf, tempoMarkText, type TempoUnit, type TempoMark } from "@battuta/core";
+  type BlockSelection, type ClipboardFragment, type PastePlan, type EntrySpec, type MarkKind, type HarmKind, type WordsKind, type CoreElement, type CaretPosition, type ContextChangeSpec, type ClefSpec, type ClefContext, hairpinAloneOf, tempoMarkOf, tempoMarkText, type TempoUnit, type TempoMark, withClefCopies, type AutoAccidentals, type FlipKind, type Flippable } from "@battuta/core";
 import { rare } from "./rare";
 
 /**
@@ -38,6 +38,12 @@ export class DocumentSession {
   contexts: MeasureContext[];
   index: EventIndex;
   readonly stack = new CommandStack();
+  /**
+   * The written accidentals that are the app's own — one the accidentals pass wrote to keep a pitch, one a played
+   * key was spelled with — by note id (core's `AutoAccidentals`). Only these are taken back when a later edit
+   * makes them unnecessary; a sign a person pressed, or a file came with, is never in here. A session's memory.
+   */
+  private readonly ownAccidentals: AutoAccidentals = new Map();
   version = 0;
   /** performance.now() at the start of the latest edit (for the latency HUD). */
   lastEditStart = 0;
@@ -87,7 +93,9 @@ export class DocumentSession {
   /** Serialize the FULL document (edits, meiHead, unknown content, ids). */
   saveDocument(): string {
     // with the ossias back in their staves, as the file has them (core's score.ts): the tree itself never holds one
-    return withOssias(this.score, () => serializeDocument(this.root, this.prologue));
+    // …and a clef inside a measure is written into every voice of its staff, the copies hidden and marked
+    // (core's clefs.ts): the form other programs read right. They are dropped again when the file is opened.
+    return withClefCopies(this.score.measures, () => withOssias(this.score, () => serializeDocument(this.root, this.prologue)));
   }
 
   /** The staves of a measure that have an ossia — an alternative text, held beside the document (core's ossia.ts). */
@@ -143,7 +151,7 @@ export class DocumentSession {
     // Every edit keeps @accid.ges in step, inside the same undo step — and,
     // before the accidentals are read, takes out the marks and the tie halves
     // left hanging on a note it took away (core's stranded.ts).
-    return this.afterMutation(this.stack.execute({ score: this.score, index: this.index }, new WithGesturalAccidentals(new WithNothingStranded(cmd))));
+    return this.afterMutation(this.stack.execute({ score: this.score, index: this.index }, new WithGesturalAccidentals(new WithNothingStranded(cmd), this.ownAccidentals)));
   }
 
   undo(): DirtyRegion[] {
@@ -294,13 +302,15 @@ export class DocumentSession {
   }
 
   /** Overwrite-mode entry at the event; returns the entered event's id. */
-  enterEvent(targetId: string, spec: EntrySpec): string | null {
+  enterEvent(targetId: string, spec: EntrySpec, spelled = false): string | null {
     const ref = this.index.byId.get(targetId);
     const capacity = (ref && meterCapacity(this.contexts[ref.measureIndex]?.get(ref.staffN)?.meter ?? {})) || frac(4, 4);
     const cmd = new ReplaceEntryCommand(targetId, spec, capacity);
     // Rhythm edits unbeam their measure first (UnbeamThen): entry never
     // fights beam boundaries, no broken beams survive — alt+b re-beams.
     this.execute(new UnbeamThen(cmd, measuresOf(this.score, this.index, [targetId])));
+    // `spelled`: the accidental is the app's own spelling of a played key (spellMidi), not a sign someone pressed
+    if (spelled && spec.kind === "note" && spec.accid && cmd.enteredId) this.ownAccidentals.set(cmd.enteredId, spec.accid);
     return cmd.enteredId;
   }
   /**
@@ -330,9 +340,13 @@ export class DocumentSession {
     return Math.floor((top - at) / 7) + 1;
   }
   /** Returns the resulting chord's id (promotion assigns a new one). */
-  addChordNote(targetId: string, pname: string, oct: number, accid?: string): string | null {
+  addChordNote(targetId: string, pname: string, oct: number, accid?: string, spelled = false): string | null {
     const cmd = new AddChordNoteCommand(targetId, pname, oct, accid);
     this.execute(cmd);
+    if (spelled && accid && cmd.resultId) {
+      const added = chordNotes(this.score, this.index, cmd.resultId).find((n) => n.pname === pname && n.oct === String(oct));
+      if (added?.id) this.ownAccidentals.set(added.id, accid);
+    }
     return cmd.resultId;
   }
   toggleTie(targetId: string): DirtyRegion[] {
@@ -722,10 +736,19 @@ export class DocumentSession {
     return fing?.attrs["place"] === "below" ? "below" : "above";
   }
   /** The flip key: the note's fingerings — else its fermata, else its dynamic — to the other side of the staff. Says what it did. */
-  flipPlace(targetId: string): string {
-    const cmd = new FlipPlaceCommand(targetId);
+  /**
+   * The flip key: one thing of the event that takes a side of the staff changes sides. `kind` says which — the
+   * grid's pick; without it, the first there is. `also`: the rest of a selection, whose stems turn with it.
+   * Says what it did.
+   */
+  flipPlace(targetId: string, kind?: FlipKind, also: readonly string[] = []): string {
+    const cmd = new (rare().FlipPlaceCommand)(targetId, kind, also);
     this.execute(cmd);
     return cmd.said;
+  }
+  /** Everything of an event that takes a side of the staff, in the order the flip key offers it (the grid's cells). */
+  flippable(targetId: string): Flippable[] {
+    return rare().flippableAt(this.score, this.index, targetId);
   }
   /** Breath mark → caesura → none, after the note. Says what the note carries now. */
   cycleBreath(targetId: string): "breath" | "caesura" | null {
@@ -856,15 +879,18 @@ export class DocumentSession {
     // never reached the page view). meiHead rides along: Verovio's page
     // header (title, composer) is generated from it.
     const head = childElements(this.root).find((c) => c.tag === "meiHead");
-    return [
-      `<?xml version="1.0" encoding="UTF-8"?>`,
-      `<mei xmlns="http://www.music-encoding.org/ns/mei" meiversion="5.0">`,
-      ...(head ? [serialize(head)] : []),
-      `<music><body><mdiv>`,
-      serialize(this.scoreElForRendering()),
-      `</mdiv></body></music>`,
-      `</mei>`,
-    ].join("\n");
+    // drawn with every voice carrying its staff's clef changes (core's clefs.ts), as a tile is
+    return withClefCopies(this.score.measures, () =>
+      [
+        `<?xml version="1.0" encoding="UTF-8"?>`,
+        `<mei xmlns="http://www.music-encoding.org/ns/mei" meiversion="5.0">`,
+        ...(head ? [serialize(head)] : []),
+        `<music><body><mdiv>`,
+        serialize(this.scoreElForRendering()),
+        `</mdiv></body></music>`,
+        `</mei>`,
+      ].join("\n"),
+    );
   }
 
   /**

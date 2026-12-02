@@ -11,6 +11,157 @@ below, and changes since the last tag gather under *Unreleased*.
 
 ## Unreleased
 
+**The second transcription round (2026-12-02).** Schumann's op. 68 typed
+again with the fixes below, and a second album, Concone's op. 9 (50
+lessons, a voice over a piano): every note of both is in. The two reports
+found six defects, one file form other programs cannot draw, and — the
+bulk by count — marks on the wrong side of the staff. The user's four
+decisions of that day are quoted where they apply.
+
+- **A clef inside a measure reaches every voice of its staff.** Written
+  in one voice, it was read by that voice alone until the barline:
+  Verovio reads a `<clef>` for its own layer only (rendered, 6.2 — a C3
+  under a bass clef drawn where the treble clef has it), so a second
+  voice stood at the wrong height in battuta's own tiles as in any
+  other program. The form Verovio reads is the clef in every voice, the
+  copies hidden (`visible="false"`: nothing drawn, no room taken;
+  rendered with the other voice's next note at the clef's moment, later
+  than it, and held through it). So (`clefs.ts`): the DOCUMENT holds the
+  clef once, and every reading of it is by the staff's time
+  (`clefInForce`, the resolver's `clefAtEnd`, `InlineClefCommand`'s "the
+  clef already in force"); what is DRAWN — a tile, the page view — and
+  what is SAVED carries a hidden copy in each other voice, marked
+  `copyof="#<the clef's id>"`; a file opened drops them again. Nothing
+  goes stale when a voice is edited later, files saved before are drawn
+  right without being touched, and a file saved twice is the same file.
+  A voice that has a clef of its own at that moment (another program's
+  file) gets no copy and loses none.
+- **Beams follow the meter** (`beamGroup`). They were cut at HALF the
+  measure whatever the meter: 9/8 came out 5+4, 12/8 6+6, 3/4 3+3 (which
+  reads as 6/8), 3/8 2+1. Now the dotted beat in compound time (6/8,
+  9/8, 12/8, 6/4), the beat in 3/4, 3/2 and 5/4, the whole measure in
+  3/8, and half the measure in 2/4, 4/4, 2/2, 5/8 and 7/8 as before.
+  THE 3/4 DEFAULT IS MINE (2+2+2; a print with six eighths under one
+  beam needs a join, which is not built), and this changes what alt+b
+  gives on every score in those meters.
+- **A barline never goes inside a beam or a tuplet.** Verovio ignores a
+  `<barLine>` in either, and one written before a tuplet's first note
+  was saved inside the tuplet and drawn nowhere. An event that opens a
+  beam or a tuplet has its barline in front of the whole; in the middle
+  of a beam the beam is cut there; in the middle of a tuplet the key
+  refuses, before anything changes. One left inside by an older battuta
+  is found by the key (`barlineBefore`, which `CycleBarlinesCommand`
+  uses too — or its next press would have written a second one) and
+  taken out in front.
+- **alt+c past a clef.** A clef that ends a voice — the next measure's
+  — ended the run of rests the key counts, and it refused the measure.
+  A clef is not an event now: the rests are counted and taken around
+  it, and rests put back go before it.
+- **`i` in the dynamics grid.** The pickers come first among the
+  caret's key rules: the `i` of "rinf" switched note input on.
+- **The app takes back its own accidentals** (the user: "we should try
+  to keep it if is forced and is a valid notation"). Twelve pieces of
+  two albums had a ♮ "on a note nobody edited". Reproduced: it is a sign
+  the app wrote when it was needed, which a later edit made unnecessary
+  and nothing removed (E♭ E♮ E♭ played in, the first respelled D♯;
+  chords moved to the other staff one at a time). The reports' own
+  account — "the sign lands on an EARLIER note" — was not reproduced,
+  and I could not replay the transcribers' driver: the mechanism is
+  mine, the fix is checked against it and against the gate below.
+  The rule (`AutoAccidentals`, a session's memory): a written
+  accidental is the app's own when the accidentals pass wrote it to
+  keep a pitch, or a played key was spelled with it; ONLY those are
+  taken back, in the same undo step, when the page reads the same pitch
+  without them. A sign a person pressed and every sign a file came with
+  is never touched — a sign being unnecessary does not say who wanted
+  it. TRIED AND DROPPED: taking back any sign that was needed before an
+  edit and not after it. An edit and its inverse then ate a file's
+  courtesy ♮ that had been needed for a moment in between. OUTSIDE THE
+  RULE, on purpose: a ♮ a person pressed because it was needed, and no
+  longer is; and everything after a reload, when the memory is empty.
+  Gate: an accidental put on a note and taken off again leaves every
+  written accidental as it was — in the repository's chorale, and, run
+  once here, in all 93 files of the two albums (2,104 notes, a flat and
+  a sharp each; the app wrote a sign elsewhere 1,060 times and took
+  every one back).
+  IT CHANGES ONE DOCUMENTED BEHAVIOUR: a key signature changed and
+  changed back. The ♮ the new key printed to keep a note is the app's
+  own, so the change back removes it; the guide said "changing the key
+  back does not take those accidentals away again". The guide moved
+  (the app's side is the better one: an edit and its inverse give the
+  score back). After a reload the sign is the file's and stays.
+- **A hairpin takes the selection's own ends, a rest included** (the
+  user: "yes many writer do that not sure why but let's follow"; 29
+  hairpins of op. 68 start or end under a rest). A slur and a pedal
+  keep to notes, as bug 14's fix made every span do; a dragged box is
+  still trimmed to its notes. A hairpin that already stands on the
+  selection's NOTES is still the one the key reaches (turned, or taken
+  away) when the selection runs on over a rest — it is not doubled by a
+  second one to the rest. NOT what Concone needs 44 times: a hairpin
+  that starts, turns or ends INSIDE a held note is still only the swell.
+- **The ossia is saved in the measure-level form** (the user: "ok for
+  me"): `<ossia><oStaff/><staff/></ossia>` in the measure. Other
+  programs drew every ossia bar of a saved file empty, main melody
+  included — the in-staff form, of which Verovio draws nothing. Rendered
+  first: the new form is drawn WHOLE by Verovio 6.2, the alternative as
+  a small staff above the main one (the report expected the ossia left
+  out), with marks on its notes, on two staves of one measure, and a
+  slur out of the bar. Both forms are read; A FILE IN THE OLD FORM IS
+  REWRITTEN IN THE NEW ONE THE FIRST TIME IT IS SAVED. The editor still
+  hands Verovio neither. Not done, and now possible: the ossia in page
+  view — the user's earlier decision stands until changed.
+- **`k` asks which mark turns** (the user: "I think we can add a grid if
+  they are multiple marks"). The key always took the fingering first,
+  so 142 dynamics, hairpins and words of op. 68 could not go above a
+  fingered note; and a slur, a stem or a tuplet's number could not be
+  turned at all (Concone: 38, 24 and 9 lessons). One thing with a side
+  turns at once; several open a grid — fingering, fermata, dynamic,
+  hairpin, words, tempo word, slur, tuplet number, stem — answered by
+  ←/→ and Enter, the cell's number, a tap, or `k` again for the first.
+  A slur, a tuplet's number and a stem go above → below → the
+  engraver's choice; a selected run's stems turn together. MINE TO
+  VETO: a stem counts, so a fingered note now takes `k` `k` where `k`
+  did it, and a bare note's `k` turns its stem where it refused. NOT IN
+  IT: a tie and an articulation (24 lessons) — both are attributes of
+  their note in these files, and an attribute has no side.
+  `FlipPlaceCommand` moved to `flip.ts`, in the part of core that loads
+  after startup.
+- NOT BUILT, from the same reports: joining and breaking a beam; a
+  hairpin inside a held note or across voices; rests and single chord
+  notes on the other staff; a tempo change and text over the piece
+  (both still the user's to decide); `rf`, the double flat, the triple
+  dot, the one-slash tremolo, a hidden tuplet number; the printed rest
+  alt+c cannot tell from padding; bar numbers after a bar split at a
+  repeat. NOT CHECKED: the two "click the later note first" cases (the
+  app's selection), the placement counts, a line from note to note
+  across a barline in edit view, and nothing of this round on the
+  tablets.
+- ON THE CAMPAIGN'S OWN FILES, saved again by this build and drawn by
+  plain Verovio: Leçon 4, the main melody of its four ossia bars 13 of
+  13 notes where the delivered file drew 0, and the ossia's own 13 of
+  13; Leçon 16, 10 of 10 and 7 of 7; Leçon 33 m35, the two notes of the
+  second voice after the clef drawn 1080 units from where the delivered
+  file has them — what a pitch moves between a G2 and an F4 clef — with
+  the same five clefs drawn in the lesson.
+- COST, measured on two of those files against the committed code: one
+  edit 2.28 ms where it was 2.15 (Concone's Leçon 50) and 2.13 where it
+  was 1.92 (op. 68 No. 40); resolving the contexts and building every
+  tile unchanged within the noise. (A staff with no `<clef>` is not
+  walked for one; the take-back looks only at the measures the edit
+  redrew.)
+- Startup bundle 492.2 kB of 500 (was 485.6). No change to
+  `@battuta/api`; no new key.
+  Gates: `clef-voices.test.ts` (8) and two rendered checks in
+  `verify-core-tiles.mjs` (seen to fail on the committed code),
+  `beam.test.ts` (+4), `signs.test.ts` (+5, the barline),
+  `short-measure.test.ts` (+1), `stale-accidentals.test.ts` (8; 5 fail
+  with the take-back off), `placement.test.ts` (+6), `ossia.test.ts`,
+  the editor's `round2.test.ts` (6), `verify-phase5.mjs` 7h18 on a page.
+  The property sweep gives each command kind its own random draws now:
+  they shared one stream, and a kind that came to apply sooner starved
+  a rare one of its case.
+
+
 Phase 12 — hardening ([PLANNING.md](PLANNING.md)): no feature; what a
 review of 1.3.0 found on 2026-11-20, slice by slice, each with the test
 that would have caught it. No version has moved and `@battuta/api` is

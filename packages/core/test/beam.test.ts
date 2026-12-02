@@ -114,3 +114,42 @@ describe("UnbeamThen (edits strip beams)", () => {
     expect(serialize(score.scoreEl)).toBe(beamed);
   });
 });
+
+/**
+ * Grouping by the meter (2026-12-02; the second transcription round: 9/8
+ * came out 5+4 and 12/8 came out 6+6 in four lessons of Concone's op. 9).
+ */
+describe("AutoBeamCommand groups by the meter", () => {
+  const eighths = (n: number) => Array.from({ length: n }, (_, i) => `<note xml:id="e${i}" pname="c" oct="5" dur="8"/>`).join("");
+  const groups = (count: number, unit: number, body: string): string => {
+    const { score } = scoreFrom(mei(`<measure n="1"><staff n="1"><layer n="1">${body}</layer></staff></measure>`, `meter.count="${count}" meter.unit="${unit}" keysig="0"`));
+    new AutoBeamCommand([0]).apply(ctxFor(score));
+    return findAll(score.measures[0]!, "layer")[0]!.children.filter((c): c is import("../src/index.js").CoreElement => typeof c !== "string").map((c) => (c.tag === "beam" ? String(c.children.filter((x) => typeof x !== "string").length) : "·")).join("+");
+  };
+
+  it("compound time beams by the dotted beat: 6/8, 9/8, 12/8", () => {
+    expect(groups(6, 8, eighths(6))).toBe("3+3");
+    expect(groups(9, 8, eighths(9))).toBe("3+3+3");
+    expect(groups(12, 8, eighths(12))).toBe("3+3+3+3");
+  });
+
+  it("three in a bar: one beam in 3/8, the beat in 3/4 — not 3+3, which reads as 6/8", () => {
+    expect(groups(3, 8, eighths(3))).toBe("3");
+    expect(groups(3, 4, eighths(6))).toBe("2+2+2");
+    expect(groups(3, 2, eighths(12))).toBe("4+4+4");
+  });
+
+  it("what it always did stays: 4/4, 2/4, 2/2, 5/8, 7/8, 6/4", () => {
+    expect(groups(4, 4, eighths(8))).toBe("4+4");
+    expect(groups(2, 4, eighths(4))).toBe("2+2");
+    expect(groups(2, 2, eighths(8))).toBe("4+4");
+    expect(groups(5, 8, eighths(5))).toBe("3+2");
+    expect(groups(7, 8, eighths(7))).toBe("4+3");
+    expect(groups(6, 4, eighths(12))).toBe("6+6");
+  });
+
+  it("5/4 beams by the beat; a group is still broken by a rest or a longer note", () => {
+    expect(groups(5, 4, eighths(10))).toBe("2+2+2+2+2");
+    expect(groups(9, 8, `<note pname="c" oct="5" dur="8"/><rest dur="8"/><note pname="c" oct="5" dur="8"/>${eighths(3)}<note pname="c" oct="5" dur="4" dots="1"/>`)).toBe("·+·+·+3+·");
+  });
+});

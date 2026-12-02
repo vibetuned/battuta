@@ -1141,6 +1141,19 @@ export class ShortMeasureCommand implements Command {
         Object.assign(control.attrs, next);
       }
     };
+    // A clef in the voice is not an event (the next measure's clef is stored at the END of this one's voice): the
+    // rests at an edge are counted past it, and rests that are added go before a clef that ends the voice. Until
+    // 2026-12-02 such a clef ended the run of rests, and the key refused a measure with a clef change after it.
+    const eventsOf = (layer: CoreElement): CoreElement[] => childElements(layer).filter((c) => c.tag !== "clef");
+    const append = (layer: CoreElement, els: CoreElement[]): void => {
+      let at = layer.children.length;
+      while (at > 0) {
+        const c = layer.children[at - 1];
+        if (c === undefined || typeof c === "string" || c.tag !== "clef") break;
+        at--;
+      }
+      layer.children.splice(at, 0, ...els);
+    };
     const beats = (time: Fraction, unit: number) => (time.num / time.den) * unit;
     // what stands ON THE BARLINE by its nature — an arc out of a note, a fermata over the barline — and not merely
     // on the same beat (a hairpin under the measure's last note ends where the note does, wherever the barline is)
@@ -1179,7 +1192,7 @@ export class ShortMeasureCommand implements Command {
       const capacity = voices.map((v) => v.capacity).reduce((a, b) => (fCmp(a, b) >= 0 ? a : b));
       voices.forEach((v, i) => {
         if (atStart) v.layer.children.unshift(...fills[i]!);
-        else v.layer.children.push(...fills[i]!);
+        else append(v.layer, fills[i]!);
       });
       if (fCmp(given, F_ZERO) > 0) {
         // at the start every beat moves on; at the end the barline moves, and what stood on its beat with it
@@ -1193,7 +1206,7 @@ export class ShortMeasureCommand implements Command {
 
     // ---- cut ----
     const edges = voices.map((v) => {
-      const events = childElements(v.layer);
+      const events = eventsOf(v.layer);
       const whole = events.length === 0 || events.every((e) => SILENT.has(e.tag) || WHOLE_SILENCE.has(e.tag));
       const run = (list: CoreElement[]): Fraction => {
         let sum = F_ZERO;
@@ -1217,11 +1230,11 @@ export class ShortMeasureCommand implements Command {
     // everything that can refuse has; from here on the document changes
     const plans = edges.map((e) => {
       if (e.whole) {
-        const events = childElements(e.layer);
+        const events = eventsOf(e.layer);
         return { whole: rests(fSub(e.capacity, cut), events.length > 0 && events.every((ev) => ev.tag === "space")) };
       }
       // take whole rests off the edge until the cut is covered; what a rest had beyond it goes back
-      const events = side === "start" ? childElements(e.layer) : [...childElements(e.layer)].reverse();
+      const events = side === "start" ? eventsOf(e.layer) : [...eventsOf(e.layer)].reverse();
       const taken: CoreElement[] = [];
       let covered = F_ZERO;
       for (const ev of events) {
@@ -1251,12 +1264,12 @@ export class ShortMeasureCommand implements Command {
       const plan = plans[i]!;
       if ("whole" in plan) {
         e.layer.children = e.layer.children.filter((c) => typeof c === "string" || !(SILENT.has(c.tag) || WHOLE_SILENCE.has(c.tag)));
-        e.layer.children.push(...plan.whole!);
+        append(e.layer, plan.whole!);
         return;
       }
       e.layer.children = e.layer.children.filter((c) => typeof c === "string" || !plan.taken.includes(c));
       if (side === "start") e.layer.children.unshift(...plan.left);
-      else e.layer.children.push(...plan.left);
+      else append(e.layer, plan.left);
     });
     // at the start every beat moves back by the cut; at the end the barline comes in, and a beat past it stands on it
     const length = fSub(edges.map((e) => e.capacity).reduce((a, b) => (fCmp(a, b) >= 0 ? a : b)), cut);

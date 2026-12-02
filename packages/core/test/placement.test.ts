@@ -6,6 +6,7 @@
  */
 import { describe, it, expect } from "vitest";
 import { buildEventIndex, serialize, findAll, childElements, fingSide, ToggleAccidentalCommand, ToggleFingCommand, ToggleMarkCommand, ToggleDynamCommand, SetDynamCommand, SetWordsCommand, ToggleEncloseCommand, FlipPlaceCommand, BreathCycleCommand, type CommandContext } from "../src/index.js";
+import { flippableAt, CycleHairpinCommand, ToggleSlurCommand } from "../src/index.js";
 import { scoreFrom, mei } from "./helpers.js";
 
 const ctxFor = (score: ReturnType<typeof scoreFrom>["score"]): CommandContext => ({ score, index: buildEventIndex(score) });
@@ -233,5 +234,90 @@ describe("SetDynamCommand: a note's one dynamic, by name", () => {
     new SetDynamCommand("rh", "mp").apply(ctxFor(score));
     new ToggleDynamCommand("lh", "p").apply(ctxFor(score));
     expect(dynams(score)).toEqual(["mp@#rh", "p@#lh"]);
+  });
+});
+
+/**
+ * Which mark turns (2026-12-02; the second transcription round: `k`
+ * always turned a note's fingering first, so 142 dynamics, hairpins and
+ * words of op. 68 could not be put above a fingered note — and Concone's
+ * slurs, stems and tuplet numbers, 321 marks, could not be turned at all).
+ * The user: "we can add a grid if they are multiple marks".
+ */
+describe("FlipPlaceCommand turns the mark it is told to — and a slur, a tuplet's number, a stem", () => {
+  const ONE = `<measure n="1" xml:id="m1">
+  <staff n="1"><layer n="1"><note xml:id="a" pname="e" oct="5" dur="4"/><note xml:id="b" pname="f" oct="5" dur="4"/><tuplet xml:id="tu" num="3" numbase="2"><note xml:id="t1" pname="g" oct="5" dur="8"/><note xml:id="t2" pname="g" oct="5" dur="8"/><note xml:id="t3" pname="g" oct="5" dur="8"/></tuplet><note xml:id="w" pname="c" oct="5" dur="4"/></layer></staff>
+  <staff n="2"><layer n="1"><note xml:id="lh" pname="c" oct="3" dur="1"/></layer></staff>
+</measure>`;
+  const setUp = () => {
+    const { score } = scoreFrom(mei(ONE));
+    const run = (cmd: { apply(c: CommandContext): unknown }) => cmd.apply(ctxFor(score));
+    run(new ToggleFingCommand("a", "3", false));
+    run(new SetDynamCommand("a", "f"));
+    run(new CycleHairpinCommand("a", "b"));
+    run(new ToggleSlurCommand("a", "b"));
+    return { score, run };
+  };
+  const sides = (score: ReturnType<typeof scoreFrom>["score"], id: string) => flippableAt(score, buildEventIndex(score), id).map((f) => `${f.kind}:${f.side}`).join(" ");
+
+  it("lists everything of a note that takes a side, in the key's order, with the side each stands on", () => {
+    const { score } = setUp();
+    expect(sides(score, "a")).toBe("fingering:above dynamic:below hairpin:below slur:auto stem:auto");
+    expect(flippableAt(score, buildEventIndex(score), "a").map((f) => f.label)).toEqual(["fingering 3", "dynamic f", "hairpin", "slur", "stem"]);
+    expect(sides(score, "b")).toBe("slur:auto stem:auto"); // the slur ENDS here: it turns from either end
+    expect(sides(score, "t2")).toBe("tuplet:auto stem:auto");
+    expect(sides(score, "lh")).toBe(""); // a whole note has no stem, and nothing else is on it
+  });
+
+  it("the dynamic of a fingered note goes above, and the fingering stays where it is — the case the key could not reach", () => {
+    const { score } = setUp();
+    const before = serialize(score.scoreEl);
+    const flip = new FlipPlaceCommand("a", "dynamic");
+    flip.apply(ctxFor(score));
+    expect(flip.said).toBe("dynamic above");
+    expect(sides(score, "a")).toBe("fingering:above dynamic:above hairpin:below slur:auto stem:auto");
+    // …and its hairpin too, on its own: a note's dynamic and its hairpin can both stand above
+    const second = new FlipPlaceCommand("a", "hairpin");
+    second.apply(ctxFor(score));
+    expect(sides(score, "a")).toBe("fingering:above dynamic:above hairpin:above slur:auto stem:auto");
+    second.revert(ctxFor(score));
+    flip.revert(ctxFor(score));
+    expect(serialize(score.scoreEl)).toBe(before);
+  });
+
+  it("with no mark named it turns the first there is, as it always did — the fingering", () => {
+    const { score } = setUp();
+    const flip = new FlipPlaceCommand("a");
+    flip.apply(ctxFor(score));
+    expect(flip.said).toBe("fingering below");
+  });
+
+  it("a slur, a tuplet's number and a stem are the engraver's unless the file says: above, below, the engraver's again", () => {
+    const { score } = setUp();
+    const before = serialize(score.scoreEl);
+    const said = (id: string, kind: "slur" | "tuplet" | "stem") => [1, 2, 3].map(() => { const c = new FlipPlaceCommand(id, kind); c.apply(ctxFor(score)); return c.said; });
+    expect(said("b", "slur")).toEqual(["slur above", "slur below", "slur where the engraver sets it"]);
+    expect(said("t1", "tuplet")).toEqual(["tuplet number above", "tuplet number below", "tuplet number where the engraver sets it"]);
+    expect(said("a", "stem")).toEqual(["stem up", "stem down", "stem as the engraver sets it"]);
+    expect(serialize(score.scoreEl)).toBe(before);
+    new FlipPlaceCommand("a", "slur").apply(ctxFor(score));
+    new FlipPlaceCommand("t3", "tuplet").apply(ctxFor(score));
+    expect(controls(score, "slur")[0]!.attrs["curvedir"]).toBe("above");
+    expect(findAll(score.measures[0]!, "tuplet")[0]!.attrs).toMatchObject({ "num.place": "above", "bracket.place": "above" });
+  });
+
+  it("the stems of a selection turn together — a beam's notes do not pull against each other", () => {
+    const { score } = setUp();
+    const flip = new FlipPlaceCommand("t1", "stem", ["t2", "t3", "lh"]);
+    flip.apply(ctxFor(score));
+    expect(["t1", "t2", "t3", "lh", "w"].map((id) => findAll(score.measures[0]!, "note").find((n) => n.attrs["xml:id"] === id)!.attrs["stem.dir"] ?? "-")).toEqual(["up", "up", "up", "-", "-"]);
+    flip.revert(ctxFor(score));
+    expect(findAll(score.measures[0]!, "note").some((n) => n.attrs["stem.dir"] !== undefined)).toBe(false);
+  });
+
+  it("asked for a mark the note does not have, it refuses and says so", () => {
+    const { score } = setUp();
+    expect(() => new FlipPlaceCommand("b", "dynamic").apply(ctxFor(score))).toThrow(/this note has no dynamic to turn/);
+    expect(() => new FlipPlaceCommand("lh").apply(ctxFor(score))).toThrow(/nothing on this note takes a side/);
   });
 });

@@ -53,9 +53,10 @@ exists, battuta derives what the action needs from it:
 
 So <kbd>r</kbd> toggles repeat barlines around the measures your shift-run
 touches, and <kbd>ctrl</kbd> + <kbd>c</kbd> on a run copies that run's whole
-measure span. Where a span needs to start and end on notes — a slur, a hairpin, a
-tie chain — rests at the edges of the selection are trimmed so the endpoints land
-on real notes.
+measure span. Where a span needs to start and end on notes — a slur, a tie chain
+— rests at the edges of the selection are passed over so the endpoints land on
+real notes. A hairpin covers time, not notes: it takes the selection's own ends,
+a rest included (a dragged box is still trimmed to its notes).
 
 ## Endpoint pairs across staves
 

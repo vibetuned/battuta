@@ -27,7 +27,8 @@ describe("the ossia, through the session", () => {
     s.makeOssia(0, 1);
     expect(s.ossiaStaves(0)).toEqual([1]);
     expect(s.index.eventsAt(0, 1, 1)).toEqual(events);
-    expect(staff1(s.saveDocument())).toMatch(/<staff n="1"><ossia><oLayer n="1"><note pname="c" oct="5" dur="2"\/><note pname="d" oct="5" dur="2"\/><\/oLayer><layer n="1"><note pname="c" oct="5" dur="2"\/><note pname="d" oct="5" dur="2"\/><\/layer><\/ossia><\/staff>/);
+    // the form other programs draw whole (2026-12-02): the <ossia> in the measure, the alternative as its own small staff
+    expect(staff1(s.saveDocument())).toMatch(/<ossia><oStaff n="1"><layer n="1"><note pname="c" oct="5" dur="2"\/><note pname="d" oct="5" dur="2"\/><\/layer><\/oStaff><staff n="1"><layer n="1"><note pname="c" oct="5" dur="2"\/><note pname="d" oct="5" dur="2"\/><\/layer><\/staff><\/ossia>/);
     s.undo();
     expect(s.saveDocument()).toBe(before);
   });
@@ -40,7 +41,7 @@ describe("the ossia, through the session", () => {
     s.enterEvent(first, { kind: "note", pname: "e", oct: 5, dur: "2" }); // …and is changed
     s.swapOssia(0, 1); // back: the changed copy is the ossia, the original text the measure's
     const saved = s.saveDocument();
-    expect(staff1(saved)).toMatch(/<oLayer n="1"><note [^>]*pname="e"[^>]*\/><note pname="d" oct="5" dur="2"\/><\/oLayer><layer n="1"><note pname="c" oct="5" dur="2"\/>/);
+    expect(staff1(saved)).toMatch(/<oStaff n="1"><layer n="1"><note [^>]*pname="e"[^>]*\/><note pname="d" oct="5" dur="2"\/><\/layer><\/oStaff><staff n="1"><layer n="1"><note pname="c" oct="5" dur="2"\/>/);
     const again = new DocumentSession(saved);
     expect(again.ossiaStaves(0)).toEqual([1]);
     expect(again.saveDocument()).toBe(saved);

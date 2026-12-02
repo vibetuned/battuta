@@ -52,6 +52,25 @@ describe("ShortMeasureCommand", () => {
     expect(numbers(score)).toEqual(["1", "2"]);
   });
 
+  it("a clef that ends the voice — the next measure's, stored here — is not an event: the rests before it are cut, and it stays last (round 2: refused in Nos. 13 and 23)", () => {
+    const withClef = (n: number) => m(n, `<layer n="1"><note xml:id="a${n}" pname="c" oct="4" dur="4"/><rest xml:id="p${n}" dur="4"/><rest xml:id="q${n}" dur="2"/><clef xml:id="k${n}" shape="F" line="4"/></layer>`, `<layer n="1"><note xml:id="b${n}" pname="c" oct="3" dur="4"/><rest dur="4"/><rest dur="2"/></layer>`);
+    const { score } = scoreFrom(mei(FULL(1) + withClef(2) + FULL(3)));
+    const before = serialize(score.scoreEl);
+    const cmd = new ShortMeasureCommand(1, FOUR);
+    cmd.apply(ctxFor(score));
+    expect(cmd.made).toBe("close");
+    const voice = findAll(score.measures[1]!, "layer")[0]!;
+    expect(childElements(voice).map((c) => c.tag)).toEqual(["note", "clef"]);
+    // filled out again: the rests come back BEFORE the clef, which still ends the voice
+    const fill = new ShortMeasureCommand(1, FOUR);
+    fill.apply(ctxFor(score));
+    expect(childElements(voice).map((c) => c.tag)).toEqual(["note", "rest", "clef"]);
+    expect(layerDuration(voice).total).toEqual(frac(1, 1));
+    fill.revert(ctxFor(score));
+    cmd.revert(ctxFor(score));
+    expect(serialize(score.scoreEl)).toBe(before);
+  });
+
   it("the cut is what ALL voices share: a rest longer than it keeps what is left, next to the notes", () => {
     // staff 1 rests for three quarters, staff 2 for two: the pickup is a half measure
     const { score } = scoreFrom(mei(`${m(1, `<layer n="1"><rest dur="2" dots="1"/><note pname="g" oct="4" dur="4"/></layer>`, `<layer n="1"><rest dur="2"/><note pname="c" oct="3" dur="2"/></layer>`)} ${FULL(2)}`));

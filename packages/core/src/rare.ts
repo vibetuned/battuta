@@ -16,3 +16,4 @@ export { OrnamentAccidCycleCommand, BarlineFermataCommand, BracketCycleCommand, 
 export { MakeOssiaCommand, RemoveOssiaCommand, SwapOssiaCommand, synthesizeOssiaTile } from "./ossia.js";
 export { RemoveStrandedMarksCommand } from "./repair.js";
 export { PedalSignCommand, OpenArcCommand, HairpinAloneCommand, DirExtenderCommand } from "./alone.js";
+export { FlipPlaceCommand, flippableAt } from "./flip.js";

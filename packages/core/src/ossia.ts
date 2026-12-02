@@ -9,12 +9,14 @@
  * replacing and replaced when clicked"; made and removed from the voices
  * select; one "for the whole staff", every voice of it.
  *
- * In the FILE it is MEI's own: `<ossia>` in the staff, holding the
- * alternative as `<oLayer>`s and the main text's `<layer>`s — both, the
- * format requires it. In the EDITOR it is held beside the tree
- * (`score.ossias`, score.ts), never in it: Verovio draws nothing of a
- * staff that holds an `<ossia>`, and every command, the page view,
- * playback and the exports go on meeting the main text and nothing else.
+ * In the FILE it is MEI's own: an `<ossia>` in the measure, holding the
+ * alternative as an `<oStaff>` and then the main text's `<staff>` — the
+ * form Verovio and other programs draw whole (the user, 2026-12-02, to
+ * the second transcription round: other programs drew every ossia bar
+ * empty from the in-staff form battuta wrote until then — "ok for me").
+ * In the EDITOR it is held beside the tree (`score.ossias`, score.ts),
+ * never in it: every command, the page view, playback and the exports go
+ * on meeting the main text and nothing else.
  *
  * So the three things done to one are small:
  *  - MAKE it: a copy of the staff's voices, under ids of its own, set

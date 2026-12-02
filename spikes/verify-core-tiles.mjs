@@ -104,4 +104,29 @@ for (const name of ["Bach-JS_Ein_feste_Burg.mei", "Beethoven_Hymn_to_joy.mei", "
   check(`${name}: ${rendered}/${s.measures.length} tiles render (${contextChanges} context changes)`, failed === 0);
 }
 
+// --- A clef inside a measure reaches every voice of its staff (2026-12-02; core's clefs.ts) ---
+// The file has the clef in ONE voice. Verovio reads a clef for its own layer only, so until then the other
+// voice's notes were drawn at the old clef's height for the rest of the measure; a tile now carries a hidden
+// copy. The reference is in the same drawing: voice 1's own C3 after its clef.
+{
+  const two = (v2) => `<?xml version="1.0"?>
+<mei xmlns="http://www.music-encoding.org/ns/mei" meiversion="5.0"><music><body><mdiv><score>
+<scoreDef meter.count="4" meter.unit="4" keysig="0"><staffGrp><staffDef n="1" lines="5" clef.shape="G" clef.line="2"/></staffGrp></scoreDef>
+<section><measure n="1"><staff n="1"><layer n="1"><note xml:id="a" pname="c" oct="5" dur="2" stem.dir="up"/><clef xml:id="k" shape="F" line="4"/><note xml:id="b" pname="c" oct="3" dur="2" stem.dir="up"/></layer><layer n="2">${v2}</layer></staff></measure></section></score></mdiv></body></music></mei>`;
+  const headY = (svg, id) => Number(new RegExp(`id="${id}"[\\s\\S]*?<use[^>]*transform="translate\\(\\d+, (\\d+)\\)`).exec(svg)?.[1]);
+  for (const [label, v2] of [
+    ["at the clef's moment", `<note xml:id="p" pname="c" oct="4" dur="2" stem.dir="down"/><note xml:id="q" pname="c" oct="3" dur="2" stem.dir="down"/>`],
+    ["later than the clef", `<note xml:id="p" pname="c" oct="4" dur="2" dots="1" stem.dir="down"/><note xml:id="q" pname="c" oct="3" dur="4" stem.dir="down"/>`],
+  ]) {
+    const s = buildScore(fromDom(new DOMParser().parseFromString(two(v2), "application/xml").documentElement));
+    toolkit.loadData(synthesizeTile(s, resolveContexts(s), 0).xml);
+    const svg = toolkit.renderToSVG(1);
+    const got = headY(svg, "q");
+    const want = headY(svg, "b"); // the same C3, in the voice that carries the clef
+    // (the copy is there as an empty group marked hidden: it is read, and nothing of it is drawn)
+    const clefsDrawn = [...svg.matchAll(/<g[^>]*class="clef"[^>]*>/g)].filter((m) => !/visibility="hidden"/.test(m[0])).length;
+    check(`a clef in one voice, the other voice's note ${label}: its C3 is drawn at the height of the first voice's C3 (y ${got}, ${want}), and one clef change is drawn, not two (${clefsDrawn} clefs with the tile's own)`, Number.isFinite(got) && got === want && clefsDrawn === 2);
+  }
+}
+
 process.exit(failures ? 1 : 0);

@@ -58,12 +58,30 @@ describe("a file's ossia is held beside the tree, and saved as the file had it",
     expect(synthesizeTile(d.score, resolveContexts(d.score), 0).xml).not.toMatch(/ossia|oLayer/); // a tile is the main text
   });
 
-  it("saved: the <ossia> in its staff, the alternative before the main text, its marks in the measure — and loaded again it is the same file", () => {
+  it("saved: the <ossia> in the MEASURE, the alternative as its own small staff before the main text's, its marks in the measure — and loaded again it is the same file", () => {
+    // (the file here came in the in-staff form battuta wrote until 2026-12-02 — other programs drew such a staff
+    // empty — and is saved in the form they draw whole)
     const d = open(doc(WITH, WITH_MARKS));
     const saved = d.saved();
-    expect(saved).toMatch(/<staff n="1"[^>]*><ossia xml:id="os"><oLayer xml:id="ol">.*<\/oLayer><layer n="1"[^>]*>.*<\/layer><\/ossia><\/staff>/s);
+    expect(saved).toMatch(/<measure n="1" xml:id="m1"><ossia xml:id="os"><oStaff n="1"><layer xml:id="ol">.*<\/layer><\/oStaff><staff n="1"[^>]*><layer n="1"[^>]*>.*<\/layer><\/staff><\/ossia><staff n="2"/s);
+    expect(saved).not.toMatch(/oLayer/);
     expect(saved).toMatch(/<fing xml:id="fo"/);
     expect(d.tree()).not.toMatch(/ossia/); // and the tree is as it was: saving leaves nothing behind
+    const again = scoreFrom(`<?xml version="1.0" encoding="UTF-8"?><mei xmlns="http://www.music-encoding.org/ns/mei" meiversion="5.0"><music><body><mdiv>${saved}</mdiv></body></music></mei>`).score;
+    expect(withOssias(again, () => serialize(again.scoreEl))).toBe(saved);
+    // read from the measure-level form it is the same score: the staff the measure's own child, the alternative held
+    expect(childElements(again.measures[0]!).filter((c) => c.tag !== "dynam").map((c) => c.tag)).toEqual(["staff", "staff"]);
+    expect(ossiaAt(again, 0, 1)!.layers.map((l) => l.tag)).toEqual(["oLayer"]);
+    expect(ossiaAt(again, 0, 1)!.marks.map((m) => m.attrs["xml:id"])).toEqual(["fo", "so"]);
+    expect(buildEventIndex(again).eventsAt(0, 1, 1)).toEqual(["a", "b"]);
+  });
+
+  it("a file in the measure-level form keeps what its <ossia> and <oStaff> carried: their ids, and a second alternative, written back as they came", () => {
+    const measureForm = doc(`<ossia xml:id="os"><oStaff xml:id="ost" n="1"><layer xml:id="ol"><note xml:id="o1" pname="e" oct="4" dur="1"/></layer></oStaff><oStaff xml:id="ost2" n="1"><layer><note xml:id="q1" pname="f" oct="4" dur="1"/></layer></oStaff>${PLAIN}</ossia>`);
+    const d = open(measureForm);
+    expect(buildEventIndex(d.score).eventsAt(0, 1, 1)).toEqual(["a", "b"]);
+    const saved = d.saved();
+    expect(saved).toMatch(/<ossia xml:id="os"><oStaff xml:id="ost" n="1"><layer xml:id="ol"><note xml:id="o1"[^>]*\/><\/layer><\/oStaff><oStaff xml:id="ost2" n="1">.*<\/oStaff><staff n="1"/s);
     const again = scoreFrom(`<?xml version="1.0" encoding="UTF-8"?><mei xmlns="http://www.music-encoding.org/ns/mei" meiversion="5.0"><music><body><mdiv>${saved}</mdiv></body></music></mei>`).score;
     expect(withOssias(again, () => serialize(again.scoreEl))).toBe(saved);
   });

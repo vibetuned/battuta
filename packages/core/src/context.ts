@@ -15,6 +15,7 @@
  */
 import { CoreElement, childElements, findAll, hashString } from "./xml.js";
 import { CoreScore } from "./score.js";
+import { clefAtEnd } from "./clefs.js";
 
 export interface ClefContext {
   shape: string;
@@ -144,8 +145,7 @@ function applyInlineClefs(state: ResolverState, measure: CoreElement): void {
     const n = Number(staff.attrs["n"] ?? "1");
     const ctx = state.staves.get(n);
     if (!ctx) continue;
-    const clefs = findAll(staff, "clef");
-    const last = clefs[clefs.length - 1];
+    const last = clefAtEnd(staff); // by the staff's time, whichever voice it is written in (clefs.ts)
     if (!last) continue;
     const clef = readClefFrom(last, "");
     if (clef) ctx.clef = { ...DEFAULT_CLEF, ...clef } as ClefContext;

@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
-import { synthesizeTile, synthesizeRowHeader, contextHash, caretLeft, caretRight, caretVertical, eventRange, normalizeBlock, fragmentToText, type CaretPosition, type TileHeader, type BlockSelection, type ClipboardFragment, parseTempoMark, tempoMarkText, quarterBpm } from "@battuta/core";
+import { synthesizeTile, synthesizeRowHeader, contextHash, caretLeft, caretRight, caretVertical, eventRange, normalizeBlock, fragmentToText, type CaretPosition, type TileHeader, type BlockSelection, type ClipboardFragment, parseTempoMark, tempoMarkText, quarterBpm, type FlipKind } from "@battuta/core";
 import { RenderPool, type TileResult } from "./render/renderPool";
 import { keyMatches, type Keymap, type Layout } from "./keymap";
 import { host, useStore, Slot, Panels, SIDE_PANEL_WIDTH, SAFE_TOP, SAFE_BOTTOM, SAFE_LEFT, SAFE_RIGHT, useNarrowScreen, shellPlatform, LaneInput, laneFace, TileOverlays, EndTileOverlays, TileBands, rowBandHeights, confirmDialog, tauriInvoke, onTablet, blockOfEvents, rule, gate, modal, isMod, writtenBy, type ActionStep, type KeyEvent, type Outcome, type OverlayStore, testHooks } from "./host";
@@ -685,6 +685,8 @@ export default function App() {
   const [accidPick, setAccidPick] = useState<{ accid: "s" | "f" | "n" | "x" | "respell"; chordId: string; notes: { id: string; pname: string; oct: string; accid?: string }[]; x: number; y: number } | null>(null);
   // The dynamics grid (alt+p): which event it writes on, where it floats, the lit cell, and what has been typed.
   const [dynPick, setDynPick] = useState<{ targetId: string; x: number; y: number; at: number; typed: string } | null>(null);
+  /** k on a note with SEVERAL things that take a side: which of them turns (`at`, in the flip key's order). */
+  const [flipPick, setFlipPick] = useState<{ targetId: string; also: string[]; at: number; x: number; y: number } | null>(null);
   /** shift+J on a chord: which of its notes the arrows move by an octave (`at`, in the chord's own order). */
   const [octPick, setOctPick] = useState<{ chordId: string; at: number; x: number; y: number } | null>(null);
   const [caret, setCaret] = useState<CaretPosition | null>(null);
@@ -1221,6 +1223,31 @@ export default function App() {
     },
     [accidPick, session, afterCommand],
   );
+  /** The flip grid's write: that one thing of the note changes sides. */
+  const applyFlipPick = useCallback(
+    (kind: FlipKind | null) => {
+      const pick = flipPick;
+      setFlipPick(null);
+      if (!pick || !session || kind === null) return;
+      try {
+        const said = session.flipPlace(pick.targetId, kind, pick.also);
+        afterCommand(session);
+        setNotice(said);
+      } catch (err) {
+        setNotice(`flip refused: ${err instanceof Error ? err.message : err}`);
+      }
+    },
+    [flipPick, session, afterCommand],
+  );
+  useEffect(() => setFlipPick(null), [activeId]);
+  useEffect(() => {
+    if (!flipPick) return;
+    const away = (e: MouseEvent) => {
+      if (!(e.target instanceof Element && e.target.closest("[data-flip-pick]"))) setFlipPick(null);
+    };
+    window.addEventListener("mousedown", away, true);
+    return () => window.removeEventListener("mousedown", away, true);
+  }, [flipPick]);
   const moveOctPick = useCallback(
     (octaves: 1 | -1) => {
       if (!octPick || !session) return;
@@ -2018,9 +2045,26 @@ export default function App() {
       const raw: [string, string] | null = run.length >= 2 ? [run[0]!, run[run.length - 1]!] : null;
       return raw && session.spanStands(tag, raw[0], raw[1]) ? raw : spanEnds(run);
     };
+    /**
+     * A hairpin's ends: where the selection starts and where it ends, A REST INCLUDED (the user, 2026-12-02, to
+     * the second transcription round — 29 hairpins of op. 68 start or end under a rest: "many writer do that …
+     * let's follow"). A slur joins notes and keeps to them (`spanEnds`); a hairpin covers time. A dragged box is
+     * coarse and comes here trimmed to its notes already (`runFromBlock`): the rest is taken when it is selected
+     * on purpose, event by event.
+     */
+    const hairpinEnds = (run: string[]): [string, string] | null => {
+      if (run.length < 2 || run[0] === run[run.length - 1]) return null;
+      const own: [string, string] = [run[0]!, run[run.length - 1]!];
+      const stands = (e: [string, string]) => session.spanStands("hairpin", e[0], e[1]) || session.spanStands("hairpin", e[1], e[0]);
+      if (stands(own)) return own;
+      // …unless a hairpin already stands on the selection's NOTES (one written before, or meant to end on the
+      // note): the key reaches that one — it is turned or taken away, not doubled by a second one to the rest
+      const notes = spanEnds(run);
+      return notes && stands(notes) ? notes : own;
+    };
     /** The ends of the hairpin that stands on a selected run, whichever end was picked first — null when none does. */
     const hairpinOn = (run: string[]): [string, string] | null => {
-      const ends = run.length >= 2 ? standingEnds("hairpin", run) : null;
+      const ends = hairpinEnds(run);
       if (!ends) return null;
       return session.spanStands("hairpin", ends[0], ends[1]) ? ends : session.spanStands("hairpin", ends[1], ends[0]) ? [ends[1], ends[0]] : null;
     };
@@ -2294,25 +2338,24 @@ export default function App() {
       rule("measure.duplicate", (e) => !isMod(e) && e.code === "NumpadMultiply", () => (structural("duplicate"), "handled")),
       // Everything below needs a caret — plugin bindings included, as before.
       gate(() => !caret),
-
-      // --- note input mode: letters enter, digits set duration ---
-      // Insert toggles input mode in both directions (i only enters; inside
-      // the mode "i" stays available to future bindings). NumLock off makes
-      // numpad-0 arrive as key "Insert" (code Numpad0): in input mode that
-      // key means REST (below), not mode toggle.
-      rule("entry.toggle", (e) => e.key === "Insert" && !isMod(e) && !(entryMode && e.code === "Numpad0"), () => {
-        setEntryMode(!entryMode);
-        setNotice(entryMode ? null : entryNotice);
-        return "handled";
-      }),
-      rule("inputMode", (e) => hit("inputMode", e) && !isMod(e), () => {
-        setEntryMode(true);
-        setNotice(entryNotice);
-        return "handled";
-      }, { when: () => !entryMode }),
-
+      // The pickers come FIRST among the caret's rules (2026-12-02): one that is open owns every plain key. They
+      // stood below the note-input key, and `i` typed into the dynamics grid — the i of "rinf" — switched note
+      // input on instead of reaching the grid (both albums' second round: "rinf can't be typed").
       // The picker owns the keyboard: letter (or number) picks the chord
       // note, anything else cancels.
+      // The flip grid (k on a note with several things that take a side): ←/→ move the lit cell, enter or space
+      // turns it, a digit turns that cell at once, k again turns the lit one (k k = the first, as k alone did), esc leaves.
+      modal(() => !!flipPick, (e) => {
+        e.preventDefault();
+        const pick = flipPick!;
+        const cells = session.flippable(pick.targetId);
+        if (e.key === "Escape" || cells.length === 0) return setFlipPick(null);
+        if (e.key === "ArrowLeft" || e.key === "ArrowRight" || e.key === "ArrowUp" || e.key === "ArrowDown") {
+          return setFlipPick({ ...pick, at: Math.max(0, Math.min(cells.length - 1, pick.at + (e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : -1))) });
+        }
+        if (/^[1-9]$/.test(e.key) && Number(e.key) <= cells.length) return applyFlipPick(cells[Number(e.key) - 1]!.kind);
+        if (e.key === "Enter" || e.key === " " || hit("flipPlace", e)) return applyFlipPick(cells[Math.min(pick.at, cells.length - 1)]!.kind);
+      }),
       modal(() => !!accidPick, (e) => {
         e.preventDefault();
         const pick = /^[1-9]$/.test(e.key) ? accidPick!.notes[Number(e.key) - 1] : /^[a-g]$/i.test(e.key) ? accidPick!.notes.find((n) => n.pname === e.key.toLowerCase()) : undefined;
@@ -2352,6 +2395,23 @@ export default function App() {
           if (typed) setDynPick({ ...pick, typed, at: GRID.includes(typed) ? GRID.indexOf(typed) : GRID.findIndex((d) => d.startsWith(typed)) });
         }
       }),
+
+      // --- note input mode: letters enter, digits set duration ---
+      // Insert toggles input mode in both directions (i only enters; inside
+      // the mode "i" stays available to future bindings). NumLock off makes
+      // numpad-0 arrive as key "Insert" (code Numpad0): in input mode that
+      // key means REST (below), not mode toggle.
+      rule("entry.toggle", (e) => e.key === "Insert" && !isMod(e) && !(entryMode && e.code === "Numpad0"), () => {
+        setEntryMode(!entryMode);
+        setNotice(entryMode ? null : entryNotice);
+        return "handled";
+      }),
+      rule("inputMode", (e) => hit("inputMode", e) && !isMod(e), () => {
+        setEntryMode(true);
+        setNotice(entryNotice);
+        return "handled";
+      }, { when: () => !entryMode }),
+
       // A text lane (harmony, lyrics) owns the keyboard while it is open —
       // the host's protocol (host/lanes.tsx): Escape and the lane's advance
       // keys commit, arrows commit and step, Backspace, Tab for a
@@ -2407,9 +2467,24 @@ export default function App() {
       ).map(([id, fn, what]) => rule(id, (e) => hit(id, e) && !isMod(e) && !e.altKey, () => markTry(() => fn(targetOf()!), what), { when: () => !!targetOf() })),
       // k: the marks of the target that take a side of the staff change sides — its fingerings, else its
       // fermata, else its dynamic. y: breath mark → caesura → none, after the target.
+      // (2026-12-02; the user: "we can add a grid if they are multiple marks".) ONE thing with a side — a bare
+      // note's stem, a lone fermata — turns at once. Several open a grid that asks which: until then the key always
+      // took the fingering first, and nothing else on a fingered note could be turned. A slur, a tuplet's number
+      // and a stem are in it too; the stems of a selected run turn together.
       rule("flipPlace", (e) => hit("flipPlace", e) && !isMod(e) && !e.altKey, () => {
+        const target = targetOf()!;
+        const also = runOf().filter((id) => id !== target);
         try {
-          const said = session.flipPlace(targetOf()!);
+          // (inside the try: what the note offers is asked of the part of core that loads after startup, and
+          // a key pressed before it has arrived is refused with a notice like any other)
+          const cells = session.flippable(target);
+          if (cells.length > 1) {
+            const r = document.querySelector(`g[id="${CSS.escape(target)}"]`)?.getBoundingClientRect();
+            setFlipPick({ targetId: target, also, at: 0, x: r ? r.left : window.innerWidth / 2, y: r ? r.bottom + 8 : window.innerHeight / 3 });
+            setNotice("which one turns? ←/→ and enter, its number, or a click — k again turns the first");
+            return "handled";
+          }
+          const said = session.flipPlace(target, cells[0]?.kind, also);
           afterCommand(session);
           setNotice(said);
         } catch (err) {
@@ -2830,7 +2905,7 @@ export default function App() {
       // -> crescendo -> decrescendo -> none (single-note "p" still cycles
       // p/f dynamics, below).
       rule("dynamics", (e) => hit("dynamics", e) && !isMod(e), () => {
-        const ends = standingEnds("hairpin", runOf());
+        const ends = hairpinEnds(runOf());
         if (!ends) return noSpan("hairpin");
         try {
           session.cycleHairpin(ends[0], ends[1]);
@@ -3142,7 +3217,7 @@ export default function App() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [session, caret, block, editTargets, afterCommand, entryMode, caretId, enterAtCaret, nearestOctave, structural, selection, accidPick, dynPick, octPick, applyAccidPick, moveOctPick, writeDynamic, openAccidPicker, saveActive, openScore, zoomStep, keymap, shortcutsOpen, aboutOpen, runFromBlock, blockFromSelection, activeId]);
+  }, [session, caret, block, editTargets, afterCommand, entryMode, caretId, enterAtCaret, nearestOctave, structural, selection, accidPick, dynPick, octPick, flipPick, applyFlipPick, applyAccidPick, moveOctPick, writeDynamic, openAccidPicker, saveActive, openScore, zoomStep, keymap, shortcutsOpen, aboutOpen, runFromBlock, blockFromSelection, activeId]);
 
   // --- MIDI entry: note-ons enter at the caret while input mode is active;
   // keys held together build a CHORD (like MuseScore). The devices belong
@@ -3187,7 +3262,7 @@ export default function App() {
         // third pitch would fall back to a fresh entry at the caret.
         const { pname, oct, accid } = s.spellMidi(midiNote, lastEntered.current, true);
         try {
-          const chordId = s.addChordNote(lastEntered.current, pname, oct, accid);
+          const chordId = s.addChordNote(lastEntered.current, pname, oct, accid, true);
           if (chordId) lastEntered.current = chordId;
           afterCommand(s);
         } catch (err) {
@@ -3212,7 +3287,7 @@ export default function App() {
             ...(accid && { accid }),
             dur: entryDurRef.current,
             ...(entryDotsRef.current > 0 && { dots: entryDotsRef.current }),
-          });
+          }, true); // the sign is the app's spelling of the key played, not one somebody pressed
           lastEntered.current = entered;
           afterCommand(s);
           midiAdvancePending.current = true;
@@ -4008,6 +4083,17 @@ export default function App() {
             })}
           </div>
           <div style={{ fontSize: 11, color: "#9ab", marginTop: 5 }}>arrows · enter writes · type it (ff, sfz, &lt; &gt;…) · the one it has takes it off · esc<br />&lt; &gt; &lt;&gt;: a hairpin under this note alone</div>
+        </div>
+      )}
+      {flipPick && session && (
+        <div data-flip-pick style={{ position: "fixed", left: Math.max(8, Math.min(flipPick.x, window.innerWidth - 560)), top: Math.min(flipPick.y, window.innerHeight - 70), background: "#233", color: "#fff", padding: "5px 8px", borderRadius: 4, fontSize: 13, zIndex: 40, boxShadow: "0 2px 8px rgba(0,0,0,.35)", display: "flex", alignItems: "center", gap: 4, flexWrap: "wrap", maxWidth: "min(560px, calc(100vw - 16px))" }} onMouseDown={(e) => e.preventDefault()}>
+          <span style={{ color: "#9ab", marginRight: 4 }}>turn which?</span>
+          {session.flippable(flipPick.targetId).map((f, k) => (
+            <button key={f.kind} data-flip={f.kind} data-side={f.side} data-lit={k === flipPick.at ? "" : undefined} title={`${k + 1}: ${f.label} — now ${f.side === "auto" ? "where the engraver sets it" : f.side}`} onClick={() => applyFlipPick(f.kind)} style={{ ...PICK_BTN, background: k === flipPick.at ? "#1d6fd6" : "#34495e" }}>
+              {`${f.label} ${f.side === "above" ? "↑" : f.side === "below" ? "↓" : "·"}`}
+            </button>
+          ))}
+          <button data-flip-cancel title="none" onClick={() => applyFlipPick(null)} style={{ ...PICK_BTN, marginLeft: 8, background: "transparent" }}>cancel</button>
         </div>
       )}
       {octPick && session && (

@@ -47,7 +47,7 @@ export default defineConfig(({ command }) => ({
           // editor's dynamic import (src/rare.ts): a chunk of their own, loaded after startup and so outside the
           // budget's initial closure. Named BEFORE the rule below, which would otherwise pull them into the
           // shared chunk with the rest of core.
-          if (/\/packages\/core\/dist\/(rare|cross|signs|ossia|repair|alone)\.js$/.test(f)) return "core-rare";
+          if (/\/packages\/core\/dist\/(rare|cross|signs|ossia|repair|alone|flip)\.js$/.test(f)) return "core-rare";
           if (/\/packages\/(core|api)\//.test(f)) return "battuta-shared";
           // React is imported by the host AND by any plugin that renders a
           // panel. Unnamed, Rollup settles it inside the FIRST plugin chunk

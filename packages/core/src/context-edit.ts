@@ -16,6 +16,7 @@
 import { CoreElement, childElements } from "./xml.js";
 import { CoreScore, refreshScore } from "./score.js";
 import { MeasureContext, resolveContexts, inlineClef, type ClefContext } from "./context.js";
+import { clefInForceAt } from "./clefs.js";
 import { EVENT_TAGS, type EventIndex } from "./events.js";
 import { Command, CommandContext, DirtyRegion } from "./commands.js";
 import { validateMeasureDurations } from "./durations.js";
@@ -306,15 +307,17 @@ export function layerOf(score: CoreScore, measureIndex: number, staffN: number, 
 
 /**
  * The clef a reader is under AT an event: its measure's, unless a <clef>
- * stands before it in its own layer. Null for an id the index does not
+ * took effect at or before it in the measure — in ANY voice of its staff
+ * (clefs.ts: until 2026-12-02 only its own voice's was read, and a second
+ * voice went on under the old clef). Null for an id the index does not
  * know (a note inside a chord: ask for its chord).
  */
 export function clefInForce(score: CoreScore, contexts: MeasureContext[], index: EventIndex, eventId: string): ClefContext | null {
   const ref = index.byId.get(eventId);
   if (!ref) return null;
-  const layer = layerOf(score, ref.measureIndex, ref.staffN, ref.layerN);
-  const found = layer && clefsBefore(layer, eventId);
-  const last = found ? found.clefs[found.clefs.length - 1] : undefined;
+  const measure = score.measures[ref.measureIndex];
+  const staff = measure && childElements(measure).find((c) => c.tag === "staff" && Number(c.attrs["n"] ?? "1") === ref.staffN);
+  const last = staff ? clefInForceAt(staff, eventId) : null;
   return (last && inlineClef(last)) ?? contexts[ref.measureIndex]?.get(ref.staffN)?.clef ?? null;
 }
 

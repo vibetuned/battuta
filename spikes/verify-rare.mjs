@@ -64,7 +64,7 @@ const newPage = async () => {
 const notice = (p) => p.evaluate(() => document.querySelector("[data-notice]")?.textContent ?? "");
 const says = (p, re) => p.waitForFunction((src) => new RegExp(src).test(document.querySelector("[data-notice]")?.textContent ?? ""), re.source, { timeout: 10000 }).then(() => true).catch(() => false);
 const started = (p) => p.waitForFunction(() => document.querySelector("[data-statusbar]"), null, { timeout: 60000 });
-/** A score whose first measure has an ossia, as battuta saves one. */
+/** A score whose first measure has an ossia — in the in-staff form battuta saved until 2026-12-02, which must still open. */
 const OSSIA = `<?xml version="1.0" encoding="UTF-8"?>
 <mei xmlns="http://www.music-encoding.org/ns/mei" meiversion="5.0"><meiHead><fileDesc><titleStmt><title>held</title></titleStmt><pubStmt/></fileDesc></meiHead><music><body><mdiv><score>
 <scoreDef meter.count="4" meter.unit="4" keysig="0"><staffGrp><staffDef n="1" lines="5" clef.shape="G" clef.line="2"/></staffGrp></scoreDef>
@@ -127,6 +127,10 @@ try {
     const refusedHeld = await says(page, /refused: this command is still loading — press it again in a moment/);
     check(`shift+H is refused with a notice, and leaves no edit: the tab is not dirty ("${await notice(page)}", star: ${await star(page)}, ${pageErrors.length} page error(s))`, refusedHeld && (await star(page)) === false && pageErrors.length === 0);
 
+    // k asks the late chunk what the note offers before it does anything (the flip grid, 2026-12-02): refused
+    // with the same notice, and nothing thrown at the page
+    await page.keyboard.press("k");
+    check(`k — the flip key — is refused with a notice too, and throws nothing (\"${await notice(page)}\", ${pageErrors.length} page error(s))`, (await says(page, /flip refused: this command is still loading/)) && (await star(page)) === false && pageErrors.length === 0);
     // the caret is past the measure's first note: the barline key's whole cycle is one of those commands…
     await page.keyboard.press("Alt+l");
     check(`alt+l with the caret past the first note — the cycle that goes on to a barline inside the measure — waits too ("${await notice(page)}")`, (await says(page, /barline refused: this command is still loading/)) && (await star(page)) === false);

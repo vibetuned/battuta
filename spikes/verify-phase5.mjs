@@ -1157,9 +1157,14 @@ check("last-beat triplet round unwinds cleanly", !(await page.evaluate(() => JSO
   await step("Alt+3", 1); // a fingering: above, on a single staff's first voice
   const up = await settled("fing", "above");
   check(`a fingering is written, and drawn above the five lines (${JSON.stringify(up)})`, ok(up, "fing", "above"));
+  // the note has a fingering, the fixture's slur and a stem: k asks which turns (2026-12-02) — k again is the first, the fingering
+  await page.keyboard.press("k");
+  await page.waitForFunction(() => document.querySelector("[data-flip-pick]"), null, { timeout: 5000 });
+  const offered = await page.evaluate(() => [...document.querySelectorAll("[data-flip-pick] [data-flip]")].map((b) => `${b.dataset.flip}:${b.dataset.side}`).join(" "));
+  check(`k on a note with several things that take a side asks which, in a grid (${offered})`, offered === "fingering:above slur:auto stem:auto" && (await page.evaluate((d) => window.__SESSION__.stack.undoDepth === d, depth0 + 1)));
   await step("k", 2);
   const down = await settled("fing↓", "below");
-  check(`k: it is below in the file, and the tile draws it under the five lines (${JSON.stringify(down)})`, ok(down, "fing↓", "below"));
+  check(`k again turns the first of them: the fingering is below in the file, and the tile draws it under the five lines (${JSON.stringify(down)})`, ok(down, "fing↓", "below") && (await page.evaluate(() => !document.querySelector("[data-flip-pick]"))));
   await step("y", 3);
   const breath = await settled("breath fing↓");
   check(`y: a breath mark in the file, and one drawn in the tile (${JSON.stringify(breath)})`, ok(breath, "breath fing↓"));
@@ -1465,7 +1470,7 @@ check("last-beat triplet round unwinds cleanly", !(await page.evaluate(() => JSO
     const m2 = [...xml.matchAll(/<measure\b[\s\S]*?<\/measure>/g)][1][0];
     const thumb = document.querySelector('.tile[data-index="1"] .ossia');
     return {
-      saved: /<ossia\b/.test(m2) ? (m2.match(/<(ossia|oLayer|layer)\b/g) ?? []).map((t) => t.slice(1)).slice(0, 3).join(">") : "none",
+      saved: /<ossia\b/.test(m2) ? (m2.match(/<(ossia|oStaff|oLayer|staff)\b/g) ?? []).map((t) => t.slice(1)).slice(0, 3).join(">") : "none",
       main: s.index.eventsAt(1, 1, 1).map((id) => s.index.byId.get(id).tag[0] + (s.score.measures[1] && (function f(el) { for (const c of el.children) { if (typeof c === "string") continue; if (c.attrs["xml:id"] === id) return c.attrs.dur ?? ""; const r = f(c); if (r !== null) return r; } return null; })(s.score.measures[1]))).join(" "),
       thumb: thumb ? { notes: thumb.querySelectorAll("g.note").length, staves: thumb.querySelectorAll("g.staff").length, small: thumb.getBoundingClientRect().height < (document.querySelector('.tile[data-index="1"] [data-tile-frame]').getBoundingClientRect().height) } : null,
       options: [...document.querySelectorAll('select[title^="voices"] option')].map((o) => o.value).filter((v) => v.startsWith("ossia")).join(","),
@@ -1477,7 +1482,7 @@ check("last-beat triplet round unwinds cleanly", !(await page.evaluate(() => JSO
   await page.selectOption(voices, "ossia:add");
   await page.waitForFunction((d) => window.__SESSION__.stack.undoDepth === d + 1, depth0, { timeout: 10000 });
   const made = await settled((r) => r.thumb !== null);
-  check(`"add an ossia": the file holds an <ossia> with the alternative and the main text; a small drawing of one staff with the measure's note sits at the top of the tile; the measure itself is unchanged (${JSON.stringify(made)})`, made.saved === "ossia>oLayer>layer" && made.thumb !== null && made.thumb.notes === 1 && made.thumb.staves === 1 && made.thumb.small && made.main === start.main && made.options === "ossia:swap,ossia:remove");
+  check(`"add an ossia": the file holds an <ossia> with the alternative and the main text; a small drawing of one staff with the measure's note sits at the top of the tile; the measure itself is unchanged (${JSON.stringify(made)})`, made.saved === "ossia>oStaff>staff" && made.thumb !== null && made.thumb.notes === 1 && made.thumb.staves === 1 && made.thumb.small && made.main === start.main && made.options === "ossia:swap,ossia:remove");
   // a click on the small one swaps it in; a half note entered there changes the measure's text, and the small one is now the old text
   await page.locator('.tile[data-index="1"] .ossia').click();
   await page.waitForFunction((d) => window.__SESSION__.stack.undoDepth === d + 2, depth0, { timeout: 10000 });
@@ -1505,7 +1510,7 @@ check("last-beat triplet round unwinds cleanly", !(await page.evaluate(() => JSO
   await page.selectOption(voices, "ossia:swap");
   await page.waitForFunction((d) => window.__SESSION__.stack.undoDepth === d + 4, depth0, { timeout: 10000 });
   const back = await settled((r) => r.main === start.main);
-  check(`"swap with the ossia" in the voices box brings the first text back as the measure's (${JSON.stringify(back)})`, back.main === start.main && back.saved === "ossia>oLayer>layer");
+  check(`"swap with the ossia" in the voices box brings the first text back as the measure's (${JSON.stringify(back)})`, back.main === start.main && back.saved === "ossia>oStaff>staff");
   for (let t = 0; t < 5; t++) {
     const ok = await page.locator('g[id="cc-m2n1"] use').first().click({ force: true }).then(() => page.waitForFunction(() => document.querySelector("main").dataset.caret === "cc-m2n1", null, { timeout: 1500 })).catch(() => null);
     if (ok) break;
@@ -1737,7 +1742,9 @@ check("last-beat triplet round unwinds cleanly", !(await page.evaluate(() => JSO
     marked === "<" && swell.file === `cres@${NOTE} + dim@beat` && swell.has === "swell" && swell.tiles === `${n0 + 2} ${n1}`);
   // the flip key turns the swell over whole
   await caret();
-  await page.keyboard.press("k");
+  await page.keyboard.press("k"); // the grid (a swell, the fixture's slur, a stem) …
+  await page.waitForFunction(() => document.querySelector('[data-flip-pick] [data-flip="hairpin"]'), null, { timeout: 5000 });
+  await page.keyboard.press("k"); // … and its first cell
   await depth(3);
   const flipped = await settled(`cres@${NOTE} above + dim@beat above`, `${n0 + 2} ${n1}`);
   check(`k turns the swell over whole — both halves above (${flipped.file})`, flipped.file === `cres@${NOTE} above + dim@beat above` && flipped.has === "swell");
@@ -1824,6 +1831,84 @@ check("last-beat triplet round unwinds cleanly", !(await page.evaluate(() => JSO
   for (let i = 0; i < 3; i++) await page.keyboard.press("Control+z");
   await depth(0);
   check("the dashed line round unwinds", (await lineIs("none", "- | -")).file === "none");
+}
+
+// --- 7h18. the second round (2026-12-02): which mark turns, a hairpin to a rest, "rinf" typed in the grid ---
+{
+  const depth0 = await page.evaluate(() => window.__SESSION__.stack.undoDepth);
+  const click = async (id, shift = false) => {
+    for (let t = 0; t < 5; t++) {
+      const ok = await page.locator(`g[id="${id}"] use`).first().click({ force: true, ...(shift ? { modifiers: ["Shift"] } : {}) })
+        .then(() => page.waitForFunction((x) => document.querySelector("main").dataset.caret === x, id, { timeout: 1500 }))
+        .catch(() => null);
+      if (ok) return;
+    }
+    throw new Error(`7h18: the caret never landed on ${id}`);
+  };
+  const depth = (n) => page.waitForFunction((d) => window.__SESSION__.stack.undoDepth === d, depth0 + n, { timeout: 10000 });
+  const N = "cc-m1n1";
+  const marksOf = () => page.evaluate((id) => window.__SESSION__.flippable(id).map((f) => `${f.kind}:${f.side}`).join(" "), N);
+  // a fingering and a dynamic on one note: the dynamic is to go ABOVE — what k could not do while it took the fingering first
+  await click(N);
+  await page.keyboard.press("Alt+2"); await depth(1);
+  await page.keyboard.press("Alt+p");
+  await page.waitForFunction(() => document.querySelector("[data-dyn-pick]"), null, { timeout: 5000 });
+  // "rinf" typed letter by letter: the i reaches the grid (it used to switch note input on)
+  for (const k of ["r", "i", "n", "f"]) await page.keyboard.press(k);
+  const typed = await page.evaluate(() => ({ lit: document.querySelector("[data-dyn-pick] [data-lit]")?.dataset.dyn ?? null, input: document.querySelector("main")?.dataset.entry ?? null, open: !!document.querySelector("[data-dyn-pick]") }));
+  await page.keyboard.press("Enter"); await depth(2);
+  const dyn = await page.evaluate((id) => window.__SESSION__.dynamAt(id), N);
+  check(`r, i, n, f typed in the dynamics grid light "rinf" — the grid stays open and note input is not switched — and enter writes it (${JSON.stringify(typed)}, written ${dyn})`, typed.lit === "rinf" && typed.open && dyn === "rinf");
+  const before = await marksOf();
+  await page.keyboard.press("k");
+  await page.waitForFunction(() => document.querySelector("[data-flip-pick]"), null, { timeout: 5000 });
+  const cells = await page.evaluate(() => [...document.querySelectorAll("[data-flip-pick] [data-flip]")].map((b) => b.textContent.trim()).join(" | "));
+  await page.keyboard.press("2"); await depth(3);
+  const above = await marksOf();
+  const drawnAbove = await page.waitForFunction((id) => {
+    const tile = document.querySelector(`.tile g[id="${id}"]`)?.closest("svg");
+    const d = tile?.querySelector("g.dynam")?.getBoundingClientRect();
+    const staff = tile?.querySelector("g.staff")?.getBoundingClientRect();
+    return d && staff && d.bottom < staff.top + staff.height / 2;
+  }, N, { timeout: 15000 }).then(() => true).catch(() => false);
+  check(`k lists what the note has (${cells}); "2" turns the DYNAMIC and leaves the fingering — it is above in the file and drawn above (${before} → ${above}; drawn above: ${drawnAbove})`,
+    /fingering:above/.test(above) && /dynamic:above/.test(above) && /dynamic:below/.test(before) && drawnAbove);
+  // by a tap: the stem
+  await page.keyboard.press("k");
+  await page.waitForFunction(() => document.querySelector('[data-flip-pick] [data-flip="stem"]'), null, { timeout: 5000 });
+  await page.locator('[data-flip-pick] [data-flip="stem"]').click(); await depth(4);
+  check(`a tap on "stem" turns the stem (${await marksOf()}), and the grid closes`, /stem:above/.test(await marksOf()) && (await page.evaluate(() => !document.querySelector("[data-flip-pick]"))));
+  await page.keyboard.press("k");
+  await page.waitForFunction(() => document.querySelector("[data-flip-pick]"), null, { timeout: 5000 });
+  await page.locator("[data-flip-pick] [data-flip-cancel]").click();
+  check("cancel leaves everything as it is", (await page.evaluate((d) => window.__SESSION__.stack.undoDepth === d, depth0 + 4)) && (await page.evaluate(() => !document.querySelector("[data-flip-pick]"))));
+  for (let i = 0; i < 4; i++) await page.keyboard.press("Control+z");
+  await depth(0);
+
+  // a hairpin that ends under a rest: a note, shift+→ onto the rest after it, p — in a scratch tab, which is closed again
+  await page.locator(".tab-new").click();
+  await page.waitForFunction(() => window.__SESSION__.score.measures.length === 4 && window.__SESSION__.stack.undoDepth === 0, null, { timeout: 10000 });
+  const first = await page.evaluate(() => window.__SESSION__.index.eventsAt(0, 1, 1)[0]);
+  await page.locator(`g[id="${first}"]`).first().click({ force: true });
+  await page.waitForFunction((x) => document.querySelector("main").dataset.caret === x, first, { timeout: 5000 });
+  await page.keyboard.press("i");
+  for (const k of ["6", "c"]) await page.keyboard.press(k); // a half note, then the half rest that is left
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => window.__SESSION__.index.eventsAt(0, 1, 1).length === 2, null, { timeout: 10000 });
+  const [note, rest] = await page.evaluate(() => window.__SESSION__.index.eventsAt(0, 1, 1));
+  await page.waitForFunction((id) => document.querySelector(`.tile g[id="${id}"]`), note, { timeout: 30000 });
+  await page.locator(`g[id="${note}"] use`).first().click({ force: true });
+  await page.waitForFunction((x) => document.querySelector("main").dataset.caret === x, note, { timeout: 5000 });
+  await page.keyboard.press("Shift+ArrowRight");
+  const d1 = await page.evaluate(() => window.__SESSION__.stack.undoDepth);
+  await page.keyboard.press("p");
+  await page.waitForFunction((d) => window.__SESSION__.stack.undoDepth === d + 1, d1, { timeout: 10000 }).catch(() => null);
+  const pin = await page.evaluate(() => { const h = window.__SESSION__.score.measures[0].children.find((c) => typeof c !== "string" && c.tag === "hairpin"); const tag = (id) => window.__SESSION__.index.byId.get(id?.slice(1))?.tag; return h ? `${tag(h.attrs.startid)}→${tag(h.attrs.endid)}` : document.querySelector("[data-notice]").textContent; });
+  const drawnPin = await page.waitForFunction(() => document.querySelector('.tile[data-index="0"] svg g.hairpin polyline, .tile[data-index="0"] svg g.hairpin path'), null, { timeout: 15000 }).then(() => true).catch(() => false);
+  check(`a note and the rest after it selected, p: a hairpin from the note to the REST, drawn (${pin}; drawn: ${drawnPin})`, pin === "note→rest" && drawnPin);
+  await page.locator(".tab.active .tab-close").click();
+  await page.locator(".tabs .tab").first().click();
+  await page.waitForFunction(() => document.querySelectorAll(".tile .ms").length >= 10, null, { timeout: 30000 });
 }
 
 // --- 7h6. a clef inside a measure: the clef select puts it where the caret is (the user, 2026-11-27) ---
@@ -1990,9 +2075,11 @@ check("harmony round unwinds cleanly", await page.evaluate(() =>
   await page.waitForFunction(() => !document.querySelector("[data-harm-input]"), null, { timeout: 5000 });
   check(`changed in place (${await words()})`, (await words()) === "dir:sempre:below@note | tempo:Lento:above@note");
   await at(NOTE);
+  await page.keyboard.press("k"); // the grid: the direction, the tempo word (and the note's stem, when it has one)
+  await page.waitForFunction(() => document.querySelector('[data-flip-pick] [data-flip="direction"]'), null, { timeout: 5000 });
   await page.keyboard.press("k");
   await page.waitForTimeout(200);
-  check(`k puts the direction above (${await words()})`, (await words()).startsWith("dir:sempre:above@note"));
+  check(`k, and k again for the first cell, puts the direction above (${await words()})`, (await words()).startsWith("dir:sempre:above@note"));
   // words are of the moment: the note deleted, they stand on the rest
   await page.keyboard.press("Delete");
   await page.waitForTimeout(300);

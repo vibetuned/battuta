@@ -319,15 +319,19 @@ function soundingGestural(score: CoreScore, contexts: MeasureContext[], before?:
  * them differently, its accidental is WRITTEN (see the top of this file).
  * Without it this is a plain reading of the page: what opening a file does.
  */
-export function syncGesturalAccidentals(score: CoreScore, contexts: MeasureContext[], before?: Map<string, NoteBefore>, octaveMoved?: ReadonlySet<string>): { mementos: AccidMemento[]; region: DirtyRegion[] } {
+export function syncGesturalAccidentals(score: CoreScore, contexts: MeasureContext[], before?: Map<string, NoteBefore>, octaveMoved?: ReadonlySet<string>): { mementos: AccidMemento[]; region: DirtyRegion[]; wrote: { id: string; accid: string }[] } {
   const mementos: AccidMemento[] = [];
   const region = new Map<string, DirtyRegion>();
+  /** The signs this pass WROTE to keep a pitch — the app's own, which it may take back (`AutoAccidentals`). */
+  const wrote: { id: string; accid: string }[] = [];
   for (const { note, ges, accid, measureIndex, staffN } of soundingGestural(score, contexts, before, octaveMoved)) {
     if (accid !== undefined) {
       mementos.push(accidMemento(note));
       setAccid(note, "accid", accid);
       setAccid(note, "accid.ges", undefined); // the written one says what it sounds
       region.set(`${measureIndex}/${staffN}`, { measureIndex, staffN });
+      const id = note.attrs["xml:id"];
+      if (id !== undefined) wrote.push({ id, accid });
       continue;
     }
     const child = accidChild(note);
@@ -338,7 +342,67 @@ export function syncGesturalAccidentals(score: CoreScore, contexts: MeasureConte
     setAccid(note, "accid.ges", ges);
     region.set(`${measureIndex}/${staffN}`, { measureIndex, staffN });
   }
-  return { mementos, region: [...region.values()] };
+  return { mementos, region: [...region.values()], wrote };
+}
+
+/**
+ * The written accidentals that are THE APP'S OWN, by note id, with the
+ * sign: one the pass above wrote to keep a pitch, or one a played key was
+ * spelled with. A session's memory — nothing of it is in the file.
+ *
+ * Why it exists (2026-12-02; the second transcription round, twelve
+ * pieces of two albums): such a sign was right when it was written and a
+ * later edit made it unnecessary — E♭ E♮ E♭ played in, the first respelled
+ * D♯, and the E kept a ♮ the print does not have; three chords moved to
+ * the other staff one at a time, each given a ♮ the next one made
+ * redundant. Nothing took it back.
+ *
+ * The user's rule: "we should try to keep it if is forced and is a valid
+ * notation". So ONLY these are ever taken back, and only when the page
+ * reads the same pitch without them. A sign a person pressed, and every
+ * sign a file came with — its courtesy accidentals among them — is not in
+ * this map and is never touched: that a sign is unnecessary does not say
+ * who wanted it (an edit and its inverse would otherwise eat a printed
+ * courtesy ♮ that was needed for a moment in between).
+ */
+export type AutoAccidentals = Map<string, string>;
+
+/**
+ * Take back the app's own signs the page no longer needs. A sign that is
+ * not as the app wrote it any more — changed, removed, put in parentheses
+ * — is the user's from then on: it leaves the map and stays as it is.
+ */
+function takeBackStale(score: CoreScore, contexts: MeasureContext[], auto: AutoAccidentals, fresh: ReadonlySet<string>, where: ReadonlySet<number>): { mementos: AccidMemento[]; region: DirtyRegion[]; dropped: [string, string][] } {
+  const mementos: AccidMemento[] = [];
+  const region = new Map<string, DirtyRegion>();
+  const dropped: [string, string][] = [];
+  if (auto.size === 0) return { mementos, region: [], dropped };
+  score.measures.forEach((measure, measureIndex) => {
+    // only where the edit was: a sign reads its own measure, and a piece played in remembers hundreds of them
+    if (!where.has(measureIndex)) return;
+    for (const t of measureTimeline(measure)) {
+      const id = t.note.attrs["xml:id"];
+      const sign = id !== undefined ? auto.get(id) : undefined;
+      if (id === undefined || sign === undefined || fresh.has(id)) continue;
+      const written = writtenAccid(t.note);
+      const child = accidChild(t.note);
+      if (written !== sign || child?.attrs["enclose"] !== undefined || child?.attrs["func"] !== undefined) {
+        dropped.push([id, sign]); // not the sign the app wrote: the user's now
+        continue;
+      }
+      const pname = t.note.attrs["pname"];
+      const oct = Number(t.note.attrs["oct"]);
+      const eventId = t.event.attrs["xml:id"];
+      if (!pname || !Number.isFinite(oct) || eventId === undefined || ALTER[sign] === undefined) continue;
+      // what the page reads there without it: the same pitch → the sign says nothing any more
+      if (alterationsBefore(score, contexts, measureIndex, t.drawn, eventId)(pname, oct) !== ALTER[sign]) continue;
+      mementos.push(accidMemento(t.note));
+      setAccid(t.note, "accid", undefined);
+      dropped.push([id, sign]);
+      region.set(`${measureIndex}/${t.drawn}`, { measureIndex, staffN: t.drawn });
+    }
+  });
+  return { mementos, region: [...region.values()], dropped };
 }
 
 /**
@@ -353,8 +417,15 @@ export class WithGesturalAccidentals implements Command {
   readonly label: string;
   private mementos: AccidMemento[] = [];
   private region: DirtyRegion[] = [];
+  /** What this apply did to the session's memory of its own signs, to undo with it: [id, the sign it had before]. */
+  private autoSet: [string, string | undefined][] = [];
+  private autoDropped: [string, string][] = [];
 
-  constructor(readonly inner: Command) {
+  constructor(
+    readonly inner: Command,
+    /** The session's memory of the signs the app wrote itself: with it, a sign of those that the edit made unnecessary is taken back. */
+    private readonly auto?: AutoAccidentals,
+  ) {
     this.label = inner.label;
   }
 
@@ -362,14 +433,43 @@ export class WithGesturalAccidentals implements Command {
     // taken on every apply — a redo too: it starts from the same document, so it writes the same signs
     const before = soundingBefore(ctx.score);
     const dirty = this.inner.apply(ctx);
-    const synced = syncGesturalAccidentals(ctx.score, resolveContexts(ctx.score), before, this.inner.octaveMoved);
+    const contexts = resolveContexts(ctx.score);
+    const synced = syncGesturalAccidentals(ctx.score, contexts, before, this.inner.octaveMoved);
     this.mementos = synced.mementos;
     this.region = synced.region;
+    this.autoSet = [];
+    this.autoDropped = [];
+    if (this.auto) {
+      // where the edit was: the measures it redrew, and those the pass above wrote in (a key change names every measure after it)
+      const where = new Set([...dirty, ...synced.region].map((r) => r.measureIndex));
+      const stale = takeBackStale(ctx.score, contexts, this.auto, new Set(synced.wrote.map((w) => w.id)), where);
+      if (stale.mementos.length) {
+        // a written sign went: what it said is carried by the note itself again (@accid.ges), where it sounds one
+        const again = syncGesturalAccidentals(ctx.score, contexts);
+        this.mementos = [...this.mementos, ...stale.mementos, ...again.mementos];
+        this.region = mergeRegions(mergeRegions(this.region, stale.region), again.region);
+      }
+      for (const [id, sign] of stale.dropped) {
+        this.auto.delete(id);
+        this.autoDropped.push([id, sign]);
+      }
+      for (const w of synced.wrote) {
+        this.autoSet.push([w.id, this.auto.get(w.id)]);
+        this.auto.set(w.id, w.accid);
+      }
+    }
     return mergeRegions(dirty, this.region);
   }
 
   revert(ctx: CommandContext): DirtyRegion[] {
     for (const m of [...this.mementos].reverse()) restoreAccidMemento(m);
+    if (this.auto) {
+      for (const [id, had] of [...this.autoSet].reverse()) {
+        if (had === undefined) this.auto.delete(id);
+        else this.auto.set(id, had);
+      }
+      for (const [id, sign] of this.autoDropped) this.auto.set(id, sign);
+    }
     return mergeRegions(this.inner.revert(ctx), this.region);
   }
 }

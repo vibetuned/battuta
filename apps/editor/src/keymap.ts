@@ -68,7 +68,7 @@ export const defaultKeymap = (layout: Layout): Record<string, KeyBinding> => {
     tenuto: { keys: ["="], label: "tenuto", group: "marks" },
     fermata: { keys: ["h"], label: "fermata", group: "marks" },
     // "k" and "y": free in both layouts and in every plugin; ctrl+y is redo, the plain key was nobody's.
-    flipPlace: { keys: ["k"], label: "flip to the other side of the staff (fingering · fermata · dynamic · words)", group: "marks" },
+    flipPlace: { keys: ["k"], label: "flip to the other side of the staff (fingering · fermata · dynamic · hairpin · words · slur · tuplet number · stem — asks which, when several)", group: "marks" },
     // Fingers in a row over one note — "131" over a mordent (the Album campaign, 2026-11-27): shift + the key that
     // turns a fingering over turns a stack of them into a row, and back.
     fingerRow: { keys: ["K"], label: "fingers in a row ↔ stacked (in a row, alt+shift+1–5 adds at its end)", group: "marks" },

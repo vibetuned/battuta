@@ -5,6 +5,7 @@
  */
 import { CoreElement, childElements, findAll, findFirst } from "./xml.js";
 import { swellPartner } from "./swell.js";
+import { dropClefCopies } from "./clefs.js";
 
 export interface DefItem {
   kind: "def";
@@ -42,10 +43,14 @@ export interface CoreScore {
 export interface OssiaHeld {
   /** The `<ossia>` element's own attributes (its id). */
   attrs: Record<string, string>;
-  /** The alternative's voices, as the file has them: `<oLayer>` elements. */
+  /** The alternative's voices, held as `<oLayer>` elements (the tag says "not the main text"; a save writes them as the `<oStaff>`'s layers). */
   layers: CoreElement[];
   /** The marks that hang on the alternative's notes, taken out of the measure with it. */
   marks: CoreElement[];
+  /** The `<oStaff>`'s own attributes, when the file had one (its id). */
+  staffAttrs?: Record<string, string>;
+  /** What else the file's `<ossia>` held — a second alternative: kept, and written back as it came. */
+  more?: CoreElement[];
 }
 
 /**
@@ -108,6 +113,7 @@ export function buildScore(root: CoreElement): CoreScore {
   const scoreEl = scope.tag === "score" ? scope : findFirst(scope, "score");
   if (!scoreEl) throw new Error("no <score> found");
 
+  dropClefCopies(scoreEl); // the hidden clef copies a save writes for the engraver are made again when needed (clefs.ts)
   const score: CoreScore = {
     scoreEl,
     scoreDef: scoreEl, // placeholder; refreshScore sets the real one
@@ -173,20 +179,42 @@ export function marksOn(measure: CoreElement, els: readonly CoreElement[]): Core
 }
 
 /**
- * An ossia in the file — `<staff><ossia><oLayer>…</oLayer><layer>…</layer></ossia></staff>`,
- * MEI's form for an alternative on the same staff, which must hold both
- * texts — is taken apart when a score is built: the main text's layers
- * become the staff's own children again, where the whole editor expects
- * them, and the alternative, with the marks that hang on it, is held
- * beside the tree (`score.ossias`). Verovio draws NOTHING of a staff that
- * holds an `<ossia>` (6.2, rendered), so it must never be handed one.
+ * An ossia in the file is taken apart when a score is built: the main
+ * text's staff is the measure's own child, where the whole editor expects
+ * it, and the alternative, with the marks that hang on it, is held beside
+ * the tree (`score.ossias`).
  *
- * The other valid form — `<ossia>` in the measure, holding `<oStaff>` and
- * `<staff>` — is left as it came: its staff is not a measure's child and
- * this editor never saw it.
+ * MEI has two forms for one, and both are read:
+ *  - in the MEASURE — `<ossia><oStaff n>…</oStaff><staff n>…</staff></ossia>`
+ *    — which is what a save writes (2026-12-02): Verovio draws it whole,
+ *    the alternative as a small staff above the main one, and so does any
+ *    other program's plain render of the file;
+ *  - in the STAFF — `<staff><ossia><oLayer/>…<layer/>…</ossia></staff>` —
+ *    which battuta wrote until then. Verovio draws NOTHING of such a staff
+ *    (6.2, rendered): the second transcription round found every ossia bar
+ *    of a saved file empty, main melody included, outside the editor. A
+ *    file in this form is read, and saved in the other.
+ *
+ * The editor itself never hands Verovio either: a tile, the page view and
+ * playback are the main text.
  */
 function liftOssias(score: CoreScore): void {
   for (const measure of score.measures) {
+    // in the measure: the staff comes out into the ossia's place
+    for (const ossia of childElements(measure)) {
+      if (ossia.tag !== "ossia") continue;
+      const staff = childElements(ossia).find((c) => c.tag === "staff");
+      const oStaff = childElements(ossia).find((c) => c.tag === "oStaff");
+      if (!staff || !oStaff) continue; // not an alternative to a staff of this measure: left as it came
+      measure.children = measure.children.map((c) => (c === ossia ? staff : c));
+      const layers = childElements(oStaff).filter((c) => c.tag === "layer");
+      for (const layer of layers) layer.tag = "oLayer"; // held: not the measure's text
+      const marks = marksOn(measure, layers);
+      measure.children = measure.children.filter((c) => typeof c === "string" || !marks.includes(c));
+      const more = childElements(ossia).filter((c) => c !== staff && c !== oStaff);
+      score.ossias.set(staff, { attrs: { ...ossia.attrs }, layers, marks, staffAttrs: { ...oStaff.attrs }, ...(more.length ? { more } : {}) });
+    }
+    // in the staff (battuta's own files until 2026-12-02)
     for (const staff of childElements(measure)) {
       if (staff.tag !== "staff") continue;
       const ossia = childElements(staff).find((c) => c.tag === "ossia" && childElements(c).some((x) => x.tag === "oLayer"));
@@ -202,11 +230,11 @@ function liftOssias(score: CoreScore): void {
 }
 
 /**
- * Run `fn` with every ossia back in the tree as the file has it — the
- * `<ossia>` in its staff, holding the alternative's `<oLayer>`s before the
- * main text's `<layer>`s, and its marks in the measure — and take them out
- * again, exactly. This is how the document is SAVED; nothing else may see
- * the tree in this state.
+ * Run `fn` with every ossia back in the tree as a file has it — the
+ * `<ossia>` in its staff's place in the measure, holding the alternative
+ * as an `<oStaff>` and then the main text's `<staff>`, and its marks in
+ * the measure — and take them out again, exactly. This is how the
+ * document is SAVED; nothing else may see the tree in this state.
  */
 export function withOssias<T>(score: CoreScore, fn: () => T): T {
   const undo: (() => void)[] = [];
@@ -214,18 +242,13 @@ export function withOssias<T>(score: CoreScore, fn: () => T): T {
     for (const staff of childElements(measure)) {
       const held = staff.tag === "staff" ? score.ossias.get(staff) : undefined;
       if (!held) continue;
-      const before = staff.children;
-      const isLayer = (c: CoreElement | string): boolean => typeof c !== "string" && c.tag === "layer";
-      const first = before.findIndex(isLayer);
-      const ossia: CoreElement = { tag: "ossia", attrs: { ...held.attrs }, children: [...held.layers, ...before.filter(isLayer)] };
-      const others = before.filter((c) => !isLayer(c));
-      const at = first < 0 ? others.length : before.slice(0, first).filter((c) => !isLayer(c)).length;
-      staff.children = [...others.slice(0, at), ossia, ...others.slice(at)];
-      const marksBefore = measure.children;
-      measure.children = [...marksBefore, ...held.marks];
+      const before = measure.children;
+      // the alternative's voices are plain layers of its own small staff (shallow: only the tag differs)
+      const oStaff: CoreElement = { tag: "oStaff", attrs: { ...(held.staffAttrs ?? { n: staff.attrs["n"] ?? "1" }) }, children: held.layers.map((l) => ({ ...l, tag: "layer" })) };
+      const ossia: CoreElement = { tag: "ossia", attrs: { ...held.attrs }, children: [oStaff, ...(held.more ?? []), staff] };
+      measure.children = [...before.map((c) => (c === staff ? ossia : c)), ...held.marks];
       undo.push(() => {
-        staff.children = before;
-        measure.children = marksBefore;
+        measure.children = before;
       });
     }
   }

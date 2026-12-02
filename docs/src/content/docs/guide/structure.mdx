@@ -88,6 +88,9 @@ the measure, just before the caret's note, then none. The barline inside is
 written on every staff, so it needs every staff to have a note or a rest starting
 at that moment; where one of them is in the middle of a note the key stops at the
 measure's own three and says why. A note cannot be made longer across it.
+A barline never stands inside a beam or a tuplet: before a beam's or a tuplet's
+first note it goes in front of the whole group, in the middle of a beam the beam
+is cut in two there, and in the middle of a tuplet the key refuses.
 
 <Aside type="note" title="Inserts respect context boundaries">
 Insert or duplicate next to a mid-score meter or key change and the new measures
@@ -183,7 +186,10 @@ one, for every voice of that staff together.
 
 The page view, playback and the exports show the measure's text only: the ossia
 lives in the edit view and in the saved file, where it is a standard MEI
-`<ossia>` holding both texts. Each text keeps the marks that belong to its own
+`<ossia>` holding both texts — in the form other programs draw, the alternative
+as a small staff above the main one. (Files saved before December 2026 have the
+other MEI form, which other programs draw as an empty staff: open and save them
+once.) Each text keeps the marks that belong to its own
 notes within the measure — fingerings, dynamics, a slur between two of its
 notes — through a swap. What crosses the barline does not: a tie or a slur
 between the measure and its neighbour comes off when the text is set aside, and
@@ -222,6 +228,11 @@ it and pick the clef that was in force before. A beam runs across a clef change;
 a note cannot be lengthened or merged across one (remove the change first), a tie
 can cross it. The pen reads its pitches under the clef where it lands.
 
+The clef is the **staff's**, whichever voice you put it in: every voice of the
+staff reads it from that moment, and one clef is drawn. (In the saved file the
+other voices carry a hidden copy of it, which is how other programs come to read
+them right; battuta makes those copies itself and you never see or edit one.)
+
 Downstream tiles re-render automatically, because a context change moves their
 cache key. That is also why a new key or meter becomes visible exactly where it
 changes and not before.
@@ -230,8 +241,11 @@ changes and not before.
 are written, not what they are: every note keeps its pitch, and where the new
 signature would alter one, its accidental is printed — an F under a new one-sharp
 signature gets a ♮. Set the key before you enter notes and nothing is printed. Two
-things follow. Changing the key back does not take those accidentals away again
-(undo does, exactly). And a score whose key signature was *read wrong* — a scan —
+things follow. Changing the key back takes those accidentals away again: they
+were battuta's own, written to keep the notes, and it removes its own signs when
+nothing needs them any more (while the score is open — after a reload they are
+the file's, and stay; until December 2026 they always stayed). And a score whose
+key signature was *read wrong* — a scan —
 is not mended by picking the right one: its notes keep the pitches they were read
 with, the signs printed.
 

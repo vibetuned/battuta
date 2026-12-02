@@ -58,6 +58,8 @@ const NEEDS: Record<string, (s: Session) => unknown> = {
   afterGrace: (s) => s.afterGrace("a", "b"),
   chordNoteOctave: (s) => s.chordNoteOctave("a", "a", 1),
   dirExtender: (s) => s.dirExtender("a", "b"),
+  flipPlace: (s) => s.flipPlace("a"),
+  flippable: (s) => s.flippable("a"),
   toggleVoiceTie: (s) => s.toggleVoiceTie("a", "c"),
   toggleArpegAcross: (s) => s.toggleArpegAcross(["a", "c"]),
   crossStaff: (s) => s.crossStaff("c", "d"),

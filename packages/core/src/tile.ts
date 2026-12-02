@@ -7,6 +7,7 @@
 import { CoreElement, childElements, deepClone, hashString, serialize } from "./xml.js";
 import { CoreScore } from "./score.js";
 import { MeasureContext, contextHash } from "./context.js";
+import { addClefCopies } from "./clefs.js";
 
 const MEI_NS = "http://www.music-encoding.org/ns/mei";
 const STRIP_TAGS = new Set(["label", "labelAbbr", "pgHead", "pgHead2", "pgFoot", "pgFoot2", "grpSym"]);
@@ -322,6 +323,7 @@ export function synthesizeTile(score: CoreScore, contexts: MeasureContext[], fro
   const originals = score.measures.slice(from, from + count);
   const measures = originals.map(deepClone);
   for (const m of measures) ghostSpaces(m);
+  for (const m of measures) addClefCopies(m); // a clef inside a measure is every voice's (clefs.ts): the clone carries the copies
   const firstStaff = ctx.values().next().value;
   const incoming = getSpanEndIndex(score).filter((s) => s.measureIndex < from);
   segmentControlEvents(measures, Number(firstStaff?.meter.count ?? "4") || 4, incoming);

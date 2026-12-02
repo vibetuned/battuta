@@ -1213,6 +1213,42 @@ different staves or voices have no touch equivalent.
 The hand checks, as taps, were the user's: "I tested and they are
 working, I thing we are good" (2026-11-27).
 
+### Slice 16 — The second round (2026-12-02)
+
+The campaign ran again, with a second album (Concone's op. 9). Every
+note of both is in; what the two reports list is in the changelog's
+entry of this date, with what was rendered and measured first. In short.
+
+**Built, needing no decision:** a clef inside a measure reaching every
+voice (hidden copies wherever the file is drawn or saved, none in the
+document); beams by the meter; a barline kept out of beams and tuplets;
+alt+c past a clef; `i` in the dynamics grid.
+
+**Built on the user's four answers of that day:**
+1. *The flip:* "I think we can add a grid if they are multiple marks" —
+   `k` asks which, and turns slurs, tuplet numbers and stems too.
+2. *The ossia's file form:* "ok for me" — the measure-level form, both
+   read.
+3. *Stale naturals:* "we should try to keep it if is forced and is a
+   valid notation" — the app takes back its OWN signs only, known by a
+   session's memory.
+4. *Hairpin ends on a rest:* "yes many writer do that … let's follow".
+
+**Mine, to veto:** the 3/4 beam default (2+2+2); a stem counting in the
+flip grid, which makes a fingered note `k` `k`; that the memory of the
+app's own signs is not in the file; a file in the old ossia form being
+rewritten on its first save.
+
+**Open, the user's:** join and break for beams (a key each); a hairpin
+that ends inside a held note; a tie's and an articulation's side (each
+needs an element of its own in the file); the ossia in page view, which
+the new form makes possible; and, from before, a tempo change inside a
+piece and text over the piece.
+
+**Not done:** the tablets have none of this round; the stale-naturals
+rule rests on a mechanism I reproduced, not on a replay of the
+transcribers' driver.
+
 ### Exit criteria
 
 The campaign run again — by the user, in its own project. No piece saves

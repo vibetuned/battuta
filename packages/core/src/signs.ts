@@ -19,6 +19,7 @@ import { spansIn } from "./cross.js";
 import { CycleBarlineCommand } from "./arrange.js";
 import { writtenAccid, accidChild } from "./accidentals.js";
 import { inlineClef } from "./context.js";
+import { clefInForceAt } from "./clefs.js";
 import { clefsBefore, layerOf, sameClef, setInlineClefAttrs, type ClefSpec } from "./context-edit.js";
 
 type AttrMemento = { el: CoreElement; before: Record<string, string> };
@@ -230,7 +231,50 @@ export class BracketCycleCommand implements Command {
  * Refused at a measure's first event (there the barline is the measure
  * before's), and when some staff has no event starting at that moment —
  * a barline cannot stand in the middle of a note.
+ *
+ * NEVER INSIDE A BEAM OR A TUPLET (2026-12-02): Verovio ignores a
+ * `<barLine>` there ("not supported and will be ignored"), and until then
+ * the barline was written just before its event wherever that stood — in
+ * front of a tuplet's first note it was saved inside the tuplet and drawn
+ * nowhere (the second transcription round, Concone's Leçon 49). Now:
+ *  - an event that OPENS a beam or a tuplet has its barline in front of
+ *    that — and one an older battuta left inside is taken out in front;
+ *  - in the MIDDLE of a beam the beam is cut in two there (alt+b never
+ *    beams across a barline either);
+ *  - in the middle of a tuplet it is refused: the group cannot be cut.
  */
+const BARLINE_FREE = new Set(["beam", "tuplet"]);
+
+/** From `root` down to the element with this id: [root, …, its parent, the element]. */
+function pathTo(root: CoreElement, id: string): CoreElement[] | null {
+  for (const c of childElements(root)) {
+    if (c.attrs["xml:id"] === id) return [root, c];
+    const below = pathTo(c, id);
+    if (below) return [root, ...below];
+  }
+  return null;
+}
+
+/**
+ * The barline that stands in front of an event, wherever this battuta or
+ * an older one put it: the element just before it — or, the event opening
+ * a beam or a tuplet, the one just before that.
+ */
+export function barlineBefore(root: CoreElement, eventId: string): CoreElement | null {
+  const path = pathTo(root, eventId);
+  if (!path) return null;
+  for (let d = path.length - 1; d >= 1; d--) {
+    const parent = path[d - 1]!;
+    for (let i = parent.children.indexOf(path[d]!) - 1; i >= 0; i--) {
+      const c = parent.children[i];
+      if (c === undefined || typeof c === "string") continue;
+      return c.tag === "barLine" ? c : null;
+    }
+    if (!BARLINE_FREE.has(parent.tag)) return null; // the first of a layer: nothing stands before it
+  }
+  return null;
+}
+
 export class InlineBarlineCommand implements Command {
   /** The ids this command mints, the same on every apply (ids.ts). */
   private readonly minted = new MintedIds();
@@ -255,32 +299,88 @@ export class InlineBarlineCommand implements Command {
     const moment: Fraction | undefined = ownLayer && spansIn(ownLayer).get(this.eventId)?.from;
     if (!moment) throw new Error("barline target not in its measure");
     if (moment.num === 0) throw new Error("at a measure's first note the barline is the measure's own — the same key, with the caret in the measure before");
-    /** In a layer: the event that starts at the moment, with its parent and place. */
-    const standing = (layer: CoreElement): { parent: CoreElement; at: number } | null => {
+    /** In a layer: the way down to the event that starts at the moment — [layer, …, its parent, the event]. */
+    const standing = (layer: CoreElement): CoreElement[] | null => {
       const spans = spansIn(layer);
-      const walk = (el: CoreElement): { parent: CoreElement; at: number } | null => {
-        for (let i = 0; i < el.children.length; i++) {
-          const c = el.children[i];
-          if (c === undefined || typeof c === "string") continue;
+      const walk = (el: CoreElement): CoreElement[] | null => {
+        for (const c of childElements(el)) {
           if (EVENT_TAGS.has(c.tag)) {
             const from = c.attrs["xml:id"] !== undefined ? spans.get(c.attrs["xml:id"])?.from : undefined;
-            if (from && fCmp(from, moment) === 0) return { parent: el, at: i };
+            if (from && fCmp(from, moment) === 0) return [el, c];
           } else {
             const hit = walk(c);
-            if (hit) return hit;
+            if (hit) return [el, ...hit];
           }
         }
         return null;
       };
       return walk(layer);
     };
-    const places = staves.map((staff) => {
+    const paths = staves.map((staff) => {
       for (const layer of layersOf(staff)) {
         const hit = standing(layer);
         if (hit) return hit;
       }
       throw new Error(`staff ${staff.attrs["n"] ?? "1"} has no note or rest starting at that moment — a barline inside a measure stands where every staff has one`);
     });
+    /** Does `el` open its parent — nothing before it there but a barline (an older battuta's)? */
+    const opens = (parent: CoreElement, el: CoreElement): boolean =>
+      parent.children.slice(0, parent.children.indexOf(el)).every((c) => typeof c === "string" || c.tag === "barLine");
+    // nothing changes unless every staff can take it: the middle of a tuplet cannot
+    for (const path of paths) {
+      let cut = false; // a beam below was cut here: what holds it is not opened by the event any more
+      for (let d = path.length - 1; d >= 1 && BARLINE_FREE.has(path[d - 1]!.tag); d--) {
+        if (cut || !opens(path[d - 1]!, path[d]!)) {
+          if (path[d - 1]!.tag === "tuplet") throw new Error("a barline cannot stand inside a tuplet — the group cannot be cut in two (put the caret on the tuplet's first note for a barline in front of it)");
+          cut = true;
+        }
+      }
+    }
+    const remember = (parent: CoreElement): void => {
+      if (!this.mementos.some((m) => m.parent === parent)) this.mementos.push({ parent, before: [...parent.children] });
+    };
+    /** Out of the beams and tuplets the event stands in: the place in front of them, in what holds them. */
+    const hoist = (path: CoreElement[]): { parent: CoreElement; at: number } => {
+      let el = path[path.length - 1]!;
+      for (let d = path.length - 1; d >= 1; d--) {
+        const parent = path[d - 1]!;
+        if (!BARLINE_FREE.has(parent.tag)) return { parent, at: parent.children.indexOf(el) };
+        const grand = path[d - 2]!;
+        remember(parent);
+        remember(grand);
+        const at = parent.children.indexOf(el);
+        if (opens(parent, el)) {
+          // the event opens it: a barline left inside goes out in front, and the place is in front of the whole
+          const bars = parent.children.slice(0, at);
+          parent.children = parent.children.slice(at);
+          grand.children.splice(grand.children.indexOf(parent), 0, ...bars);
+          el = parent;
+          continue;
+        }
+        // the middle of a beam: cut it there — a barline that stood inside goes between the two halves
+        let from = at;
+        while (from > 0) {
+          const c = parent.children[from - 1];
+          if (c === undefined || typeof c === "string" || c.tag !== "barLine") break;
+          from--;
+        }
+        const first = parent.children.slice(0, from);
+        const bars = parent.children.slice(from, at);
+        const second = parent.children.slice(at);
+        const beamed = (list: CoreElement["children"]): boolean => list.filter((c) => typeof c !== "string" && (c.tag === "note" || c.tag === "chord")).length >= 2;
+        const tail: CoreElement["children"] = beamed(second) ? [{ tag: "beam", attrs: { "xml:id": this.minted.next() }, children: second }] : second;
+        const where = grand.children.indexOf(parent);
+        if (beamed(first)) {
+          parent.children = first;
+          grand.children.splice(where + 1, 0, ...bars, ...tail);
+        } else {
+          grand.children.splice(where, 1, ...first, ...bars, ...tail);
+        }
+        el = tail[0] as CoreElement;
+      }
+      throw new Error("barline target not in a layer");
+    };
+    const places = paths.map(hoist);
     const before = (p: { parent: CoreElement; at: number }): CoreElement | null => {
       for (let i = p.at - 1; i >= 0; i--) {
         const c = p.parent.children[i];
@@ -292,9 +392,7 @@ export class InlineBarlineCommand implements Command {
     const mine = places[staves.indexOf(own!)]!;
     const form = before(mine)?.attrs["form"];
     const next: "dbl" | "end" | null = form === undefined && !before(mine) ? "dbl" : form === "dbl" ? "end" : null;
-    for (const p of places) {
-      if (!this.mementos.some((m) => m.parent === p.parent)) this.mementos.push({ parent: p.parent, before: [...p.parent.children] });
-    }
+    for (const p of places) remember(p.parent);
     // back to front within a parent, so earlier places stay valid
     for (const p of [...places].sort((x, y) => (x.parent === y.parent ? y.at - x.at : 0))) {
       const existing = before(p);
@@ -360,19 +458,7 @@ export class CycleBarlinesCommand implements Command {
     const measure = ctx.score.measures[this.measureIndex];
     if (!measure) throw new Error("no measure at the caret");
     // is a barline standing inside the measure, before the event? (the caret's own staff says)
-    const standing = (() => {
-      if (!this.eventId) return null;
-      const ref = ctx.index.byId.get(this.eventId);
-      const el = ref && find(measure, this.eventId);
-      if (!ref || !el) return null;
-      const siblings = el.parent.children;
-      for (let i = siblings.indexOf(el.el) - 1; i >= 0; i--) {
-        const c = siblings[i];
-        if (c === undefined || typeof c === "string") continue;
-        return c.tag === "barLine" ? c : null;
-      }
-      return null;
-    })();
+    const standing = this.eventId ? barlineBefore(measure, this.eventId) : null;
     if (standing && this.own.inline) {
       const dirty = run(this.own.inline);
       this.made = { where: "inside", form: this.own.inline.made };
@@ -813,8 +899,10 @@ export class InlineClefCommand implements Command {
       if (c.tag === "clef") existing = c;
       break;
     }
-    const earlier = found.clefs.filter((c) => c !== existing);
-    const last = earlier[earlier.length - 1];
+    // what is in force there without that clef: the staff's, whichever voice wrote it (clefs.ts)
+    const measureEl = ctx.score.measures[ref.measureIndex];
+    const staffEl = measureEl && childElements(measureEl).find((c) => c.tag === "staff" && Number(c.attrs["n"] ?? "1") === ref.staffN);
+    const last = staffEl ? clefInForceAt(staffEl, this.eventId, existing) : null;
     const before = (last && inlineClef(last)) ?? resolveContexts(ctx.score)[ref.measureIndex]?.get(ref.staffN)?.clef;
     if (!before) throw new Error(`no staff ${ref.staffN} to change the clef of`);
 

@@ -124,10 +124,32 @@ note, at the end of the measure. The same again takes it away.
 
 <KeymapTable ids={["flipPlace"]} />
 
-<kbd>k</kbd> moves the marks of the target that take a side to the other side of
-the staff: its **fingerings**, all of them together; when it has none, its
-**fermata** — below the staff it is drawn inverted; when it has neither, the
-**dynamic** or the hairpin that starts on it.
+<kbd>k</kbd> turns one thing of the target to the other side of the staff. When
+the note has only one thing that takes a side it turns at once. When it has
+several, a small box asks **which**, in this order:
+
+1. its **fingerings**, all of them together;
+2. its **fermata** — below the staff it is drawn inverted;
+3. its **dynamic**;
+4. the **hairpin** that starts on it (a swell, whole);
+5. its **words** (a direction), then its **tempo word**;
+6. a **slur** that starts or ends on it;
+7. the **number of the tuplet** it stands in;
+8. its **stem**.
+
+Pick with <kbd>←</kbd>/<kbd>→</kbd> and <kbd>Enter</kbd>, with the cell's number,
+or with a tap or click; <kbd>k</kbd> again turns the first cell, so
+<kbd>k</kbd> <kbd>k</kbd> on a fingered note is the fingering, as <kbd>k</kbd>
+alone used to be. <kbd>Esc</kbd>, **cancel** or a click elsewhere leaves
+everything as it is. Each cell shows where the thing stands now (↑, ↓, or · for
+"where the engraver puts it").
+
+A mark with a side of its own goes above ↔ below. A slur, a tuplet's number and
+a stem are placed by the engraver unless you say otherwise: they go **above →
+below → back to the engraver's choice** (a stem: up → down). With a run selected,
+the stems of the whole run turn together — do that for the notes of one beam.
+
+A **tie** and an **articulation** (staccato, accent…) cannot be turned yet.
 
 ### Breath marks
 
@@ -235,7 +257,10 @@ note just entered.
 
 <kbd>p</kbd> **with a run selected** cycles a hairpin over it: none → crescendo →
 diminuendo → none. Runs that cross measures are fine, and so are endpoint pairs
-across staves. For a hairpin the editor added — the print's "( < )" — see
+across staves. A hairpin starts and ends **where the selection does, a rest
+included**: select a note and the rest after it (click, <kbd>shift</kbd> +
+<kbd>→</kbd>) for a hairpin that closes under the rest. (A box dragged with the
+mouse is trimmed to its notes first; a slur always goes from note to note.) For a hairpin the editor added — the print's "( < )" — see
 [Editorial parentheses](#editorial-parentheses).
 
 <Figure name="hairpin" caption="A crescendo over four notes, then a diminuendo." />
@@ -295,7 +320,9 @@ fingering goes where a print puts it: **above** the staff — and **below** it f
 the bottom staff of a braced pair (a keyboard's left hand) and for a lower voice.
 <kbd>k</kbd> flips it to the other side when the print has it there.
 <kbd>alt</kbd> + <kbd>shift</kbd> + <kbd>1</kbd>…<kbd>5</kbd> **stacks** an extra
-finger, for chords and substitutions.
+finger, for chords and substitutions. A stack grows **away from the staff** in the
+order you type it: above the staff type the lowest finger first, below it the top
+one first.
 
 <kbd>alt</kbd> + <kbd>6</kbd>…<kbd>0</kbd> writes a **change of finger** on the
 existing fingering, where 6–0 stand for the new fingers 1–5: <kbd>alt</kbd> +

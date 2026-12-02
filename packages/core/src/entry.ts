@@ -9,7 +9,6 @@
  * mRest targets are replaced against the measure capacity.
  */
 import { CoreElement, childElements } from "./xml.js";
-import { swellPartner } from "./swell.js";
 import { refreshScore, staffForMark, type CoreScore } from "./score.js";
 import { Command, CommandContext, DirtyRegion } from "./commands.js";
 import { EVENT_TAGS, type EventIndex } from "./events.js";
@@ -872,64 +871,6 @@ export function fingSide(score: CoreScore, index: EventIndex, targetId: string):
     return false;
   };
   return braced(score.scoreDef) ? "below" : "above";
-}
-
-/**
- * The flip key: the marks of a note that take a side of the staff change
- * sides — its fingerings, all of them together; with none, its fermata
- * (below, it is drawn inverted); with neither, the dynamic or the hairpin
- * that starts on it; then its direction; then its tempo word. Each
- * element's attributes are restored whole on revert.
- */
-export class FlipPlaceCommand implements Command {
-  readonly label = "flip to the other side of the staff";
-  /** What the last apply did: "fingering below", "fermata above" … */
-  said = "";
-  private mementos: { el: CoreElement; before: Record<string, string> }[] = [];
-  private region: DirtyRegion[] = [];
-
-  constructor(private readonly targetId: string) {}
-
-  apply(ctx: CommandContext): DirtyRegion[] {
-    this.mementos = [];
-    this.said = "";
-    const ref = ctx.index.byId.get(this.targetId);
-    const measure = ref && ctx.score.measures[ref.measureIndex];
-    if (!ref || !measure) throw new Error("flip target not found");
-    const on = (tag: string) => childElements(measure).filter((c) => c.tag === tag && (c.attrs["startid"] ?? "").replace(/^#/, "") === this.targetId);
-    const flip = (els: CoreElement[], what: string, standing: "above" | "below", inverted = false): void => {
-      const to = (els[0]!.attrs["place"] ?? standing) === "below" ? "above" : "below";
-      for (const el of els) {
-        this.mementos.push({ el, before: { ...el.attrs } });
-        el.attrs["place"] = to;
-        if (inverted) {
-          if (to === "below") el.attrs["form"] = "inv";
-          else delete el.attrs["form"];
-        }
-      }
-      this.said = `${what} ${to}`;
-    };
-    const fings = on("fing");
-    const fermatas = on("fermata");
-    // a swell under one note is two hairpins, and the second names no note (swell.ts): it turns with the first
-    const hairpins = on("hairpin").flatMap((h) => { const second = swellPartner(measure, h); return second ? [h, second] : [h]; });
-    const dynamics = [...on("dynam"), ...hairpins];
-    const directions = on("dir");
-    const tempos = on("tempo");
-    if (fings.length) flip(fings, "fingering", "above");
-    else if (fermatas.length) flip(fermatas, "fermata", "above", true);
-    else if (dynamics.length) flip(dynamics, dynamics[0]!.tag === "dynam" ? "dynamic" : "hairpin", "below");
-    else if (directions.length) flip(directions, "direction", "below");
-    else if (tempos.length) flip(tempos, "tempo word", "above");
-    else throw new Error("nothing on this note takes a side of the staff (a fingering, a fermata, a dynamic, words)");
-    this.region = [{ measureIndex: ref.measureIndex, staffN: ref.staffN }];
-    return this.region;
-  }
-
-  revert(_ctx: CommandContext): DirtyRegion[] {
-    for (const m of [...this.mementos].reverse()) m.el.attrs = { ...m.before };
-    return this.region;
-  }
 }
 
 /**

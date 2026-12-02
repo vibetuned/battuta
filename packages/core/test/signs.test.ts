@@ -8,6 +8,7 @@ import {
   buildEventIndex, serialize, findAll, childElements, ensureIds, CommandStack, frac,
   OrnamentCycleCommand, OrnamentAccidCycleCommand, BarlineFermataCommand, BracketCycleCommand, InlineBarlineCommand, CycleBarlinesCommand,
   EditorialHairpinCommand, CycleHairpinCommand, ToggleEncloseCommand, resolveContexts, synthesizeTile,
+  barlineBefore,
   FingerRowCommand, ToggleFingCommand, ChangeFingCommand, FlipPlaceCommand, AfterGraceCommand, layerDuration, ChordNoteOctaveCommand, WithGesturalAccidentals,
   ShortMeasureCommand, DeleteToRestsCommand, ReplaceEntryCommand, WithNothingStranded, meterCapacity, validateMeasureDurations,
   type Command, type CommandContext, type CoreScore,
@@ -460,5 +461,88 @@ describe("one note of a chord by an octave", () => {
     expect(() => d.run(new ChordNoteOctaveCommand("n", "n", 1))).toThrow(/this is not a chord/);
     expect(() => d.run(new ChordNoteOctaveCommand("ch", "nope", 1))).toThrow(/was not found/);
     expect(d.snapshot()).toBe(before);
+  });
+});
+
+/**
+ * A barline never goes inside a beam or a tuplet (2026-12-02; the second
+ * transcription round, Concone's Leçon 49 m43: a double barline before a
+ * tuplet was saved inside it, and Verovio ignores one there).
+ */
+describe("a barline inside a measure stands in front of a beam or a tuplet, never in it", () => {
+  const upperLayer = (score: CoreScore) => findAll(score.measures[0]!, "layer")[0]!;
+  const shape = (score: CoreScore): string => {
+    const walk = (el: import("../src/index.js").CoreElement): string =>
+      childElements(el).map((c) => (c.tag === "beam" || c.tag === "tuplet" ? `${c.tag}(${walk(c)})` : c.tag === "barLine" ? `|${c.attrs["form"]}|` : c.attrs["xml:id"])).join(" ");
+    return walk(upperLayer(score));
+  };
+  const TUPLET = `<note xml:id="a" pname="c" oct="5" dur="2"/><tuplet xml:id="t" num="3" numbase="2"><note xml:id="b" pname="d" oct="5" dur="4"/><note xml:id="c" pname="e" oct="5" dur="4"/><note xml:id="d" pname="f" oct="5" dur="4"/></tuplet>`;
+  const BEAMED = `<note xml:id="a" pname="c" oct="5" dur="2"/><beam xml:id="bm"><note xml:id="b" pname="d" oct="5" dur="8"/><note xml:id="c" pname="e" oct="5" dur="8"/><note xml:id="d" pname="f" oct="5" dur="8"/><note xml:id="e" pname="g" oct="5" dur="8"/></beam>`;
+
+  it("before a tuplet's first note it is written in front of the tuplet; the key cycles that one — no second barline, and the file back to the byte", () => {
+    const d = open(doc(TUPLET));
+    const opened = d.snapshot();
+    expect(d.run(new InlineBarlineCommand("b")).made).toBe("dbl");
+    expect(shape(d.score)).toBe("a |dbl| tuplet(b c d)");
+    expect(d.run(new InlineBarlineCommand("b")).made).toBe("end");
+    expect(shape(d.score)).toBe("a |end| tuplet(b c d)");
+    expect(d.run(new InlineBarlineCommand("b")).made).toBeNull();
+    expect(d.snapshot()).toBe(opened);
+    d.undo();
+    expect(shape(d.score)).toBe("a |end| tuplet(b c d)");
+  });
+
+  it("the barline key's one cycle finds it there too: measure's double, final, then inside — double, final, none", () => {
+    const d = open(doc(TUPLET));
+    const seen: string[] = [];
+    for (let i = 0; i < 5; i++) {
+      const cmd = d.run(new CycleBarlinesCommand(0, "b"));
+      seen.push(`${cmd.made.where}:${cmd.made.form}`);
+    }
+    expect(seen).toEqual(["measure:dbl", "measure:end", "inside:dbl", "inside:end", "inside:null"]);
+    expect(findAll(d.score.measures[0]!, "barLine")).toHaveLength(0);
+  });
+
+  it("a file where an older battuta left it INSIDE the tuplet: the key finds that barline, and takes it out in front", () => {
+    const d = open(doc(TUPLET.replace(`<tuplet xml:id="t" num="3" numbase="2">`, `<tuplet xml:id="t" num="3" numbase="2"><barLine xml:id="old" form="dbl"/>`), `<note xml:id="l1" pname="c" oct="3" dur="2"/><barLine form="dbl"/><note xml:id="l2" pname="g" oct="3" dur="2"/>`));
+    const before = d.snapshot();
+    expect(barlineBefore(d.score.measures[0]!, "b")?.attrs["xml:id"]).toBe("old");
+    expect(d.run(new InlineBarlineCommand("b")).made).toBe("end");
+    expect(shape(d.score)).toBe("a |end| tuplet(b c d)");
+    d.undo();
+    expect(d.snapshot()).toBe(before);
+  });
+
+  it("in the middle of a beam the beam is cut there; a half left with one note is no beam", () => {
+    const EIGHTHS = `<note xml:id="l1" pname="c" oct="3" dur="2"/><note xml:id="l2" pname="g" oct="3" dur="8"/><note xml:id="l3" pname="g" oct="3" dur="8"/><note xml:id="l4" pname="g" oct="3" dur="8"/><note xml:id="l5" pname="g" oct="3" dur="8"/>`;
+    const d = open(doc(BEAMED, EIGHTHS));
+    const opened = d.snapshot();
+    d.run(new InlineBarlineCommand("d"));
+    expect(shape(d.score)).toBe("a beam(b c) |dbl| beam(d e)");
+    d.undo();
+    expect(d.snapshot()).toBe(opened);
+    // before the beam's first note: in front of it, the beam whole
+    const first = open(doc(BEAMED, EIGHTHS));
+    first.run(new InlineBarlineCommand("b"));
+    expect(shape(first.score)).toBe("a |dbl| beam(b c d e)");
+    // after ONE note of the beam: that note is left bare — on the lower staff too, whose eighths are beamed here
+    const low = open(doc(BEAMED, EIGHTHS.replace(`<note xml:id="l2"`, `<beam><note xml:id="l2"`) + "</beam>"));
+    low.run(new InlineBarlineCommand("c"));
+    expect(shape(low.score)).toBe("a b |dbl| beam(c d e)");
+    const lower = findAll(low.score.measures[0]!, "layer")[1]!;
+    expect(childElements(lower).map((c) => c.tag)).toEqual(["note", "note", "barLine", "beam"]);
+  });
+
+  it("refused in the middle of a tuplet — on any staff — and nothing changes", () => {
+    const LOW = `<note xml:id="l1" pname="c" oct="3" dur="2"/><tuplet num="3" numbase="2"><note xml:id="l2" pname="g" oct="3" dur="4"/><note xml:id="l3" pname="g" oct="3" dur="4"/><note xml:id="l4" pname="g" oct="3" dur="4"/></tuplet>`;
+    const d = open(doc(TUPLET, LOW));
+    const before = d.snapshot();
+    expect(() => d.run(new InlineBarlineCommand("c"))).toThrow(/a barline cannot stand inside a tuplet/);
+    expect(d.snapshot()).toBe(before);
+    // the upper staff could take it (plain quarters), the lower one is in the middle of its tuplet there
+    const two = open(doc(`<note xml:id="a" pname="c" oct="5" dur="2"/><tuplet num="3" numbase="2"><note xml:id="b" pname="d" oct="5" dur="8"/><note xml:id="c" pname="e" oct="5" dur="8"/><note xml:id="d" pname="f" oct="5" dur="8"/></tuplet><note xml:id="e" pname="g" oct="5" dur="4"/>`, `<note xml:id="l1" pname="c" oct="3" dur="2"/><tuplet num="6" numbase="4">${[2, 3, 4, 5, 6, 7].map((i) => `<note xml:id="l${i}" pname="g" oct="3" dur="8"/>`).join("")}</tuplet>`));
+    const twoBefore = two.snapshot();
+    expect(() => two.run(new InlineBarlineCommand("e"))).toThrow(/a barline cannot stand inside a tuplet/);
+    expect(two.snapshot()).toBe(twoBefore);
   });
 });

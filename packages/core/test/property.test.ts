@@ -623,6 +623,10 @@ describe("command properties (fast-check)", () => {
     const never: string[] = [];
     const problems: string[] = [];
     for (let kind = 0; kind < KINDS; kind++) {
+      // each kind searches with draws of its own: until 2026-12-02 they shared one stream, and a kind that came to
+      // apply sooner (the flip key, once a stem could be turned) moved every later kind's draws — a rare one
+      // (a tie between two voices) then found no case in its attempts, with nothing about it changed
+      seed = 20261120 + kind * 7919;
       let applied = false;
       for (const doc of DOCS) {
         let done = false; // applied and checked, or failed: this document is settled
@@ -634,7 +638,7 @@ describe("command properties (fast-check)", () => {
           if (diff) problems.push(`${KIND_NAMES[kind]} on the ${doc.name}: ${what} — ${diff}`);
           return diff === null;
         };
-        for (let attempt = 0; attempt < 80 && !done; attempt++) {
+        for (let attempt = 0; attempt < 240 && !done; attempt++) {
           const d: CmdDescriptor = { kind, targetSeeds: [rnd(), rnd(), rnd(), rnd()], param: rnd() };
           const ctx = ctxOf(score);
           const cmd = makeCommand(ctx, d);
@@ -872,12 +876,16 @@ describe("through the pass every edit runs in (WithGesturalAccidentals)", () => 
     let kept = 0;
     let taken = 0;
     for (let kind = 0; kind < KINDS; kind++) {
+      // each kind searches with draws of its own: until 2026-12-02 they shared one stream, and a kind that came to
+      // apply sooner (the flip key, once a stem could be turned) moved every later kind's draws — a rare one
+      // (a tie between two voices) then found no case in its attempts, with nothing about it changed
+      seed = 20261120 + kind * 7919;
       let applied = false;
       for (const doc of DOCS) {
         const { score, snapshot } = inStep(doc.xml);
         const original = snapshot();
         const stack = new CommandStack();
-        for (let attempt = 0; attempt < 80; attempt++) {
+        for (let attempt = 0; attempt < 240; attempt++) {
           const ran = runWrapped(score, stack, { kind, targetSeeds: [rnd(), rnd(), rnd(), rnd()], param: rnd() });
           if (!ran) {
             const diff = firstDifference(snapshot(), original);

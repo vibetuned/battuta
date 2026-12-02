@@ -1,10 +1,12 @@
 /**
  * Beaming policy: beams are FORMATTING, owned by the editor.
  *  - AutoBeamCommand groups a measure's beamable notes (eighth and shorter)
- *    into <beam> wrappers whose longest span is HALF the measure regardless
- *    of meter (onset decides the half); rests and longer notes break groups;
- *    runs shorter than two stay unbeamed. Existing beams are lifted first,
- *    so the command is idempotent and doubles as "rebeam".
+ *    into <beam> wrappers no longer than the meter's GROUP (`beamGroup`:
+ *    the dotted beat in compound time, the beat in 3/4, 3/2 and 5/4, the
+ *    whole measure in 3/8, half the measure otherwise; the onset decides
+ *    the group); rests and longer notes break groups; runs shorter than two
+ *    stay unbeamed. Existing beams are lifted first, so the command is
+ *    idempotent and doubles as "rebeam".
  *  - UnbeamMeasuresCommand lifts every beam in the given measures. The
  *    session runs it in front of rhythm edits (UnbeamThen) so overwrite
  *    entry never fights beam boundaries and no broken beams survive an
@@ -62,7 +64,7 @@ function liftBeams(el: CoreElement, out: BeamSlot[]): void {
  * runs against stable indices, then wrap back-to-front so earlier indices
  * stay valid (revert unwraps in exact reverse mutation order).
  */
-function beamContainer(container: CoreElement, onset: { v: Fraction }, scale: Fraction, half: Fraction, created: BeamSlot[], mint: Mint): void {
+function beamContainer(container: CoreElement, onset: { v: Fraction }, scale: Fraction, group: Fraction, created: BeamSlot[], mint: Mint): void {
   const runs: { at: number; len: number }[] = [];
   // `notes`: the beamable events of the run; `len`: its children, a clef
   // BETWEEN two of them included (a clef changes inside a beam in print, and
@@ -84,12 +86,13 @@ function beamContainer(container: CoreElement, onset: { v: Fraction }, scale: Fr
       flush();
       const num = Number(c.attrs["num"] ?? "3");
       const numbase = Number(c.attrs["numbase"] ?? "2");
-      beamContainer(c, onset, fMul(scale, frac(numbase, num)), half, created, mint);
+      beamContainer(c, onset, fMul(scale, frac(numbase, num)), group, created, mint);
       continue;
     }
     const span = elementSpan(c, scale);
     if (beamable(c)) {
-      const halfIndex = fCmp(onset.v, half) < 0 ? 0 : 1;
+      // which group the note starts in: ⌊onset / group⌋
+      const halfIndex = Math.floor((onset.v.num * group.den) / (onset.v.den * group.num));
       if (run.notes && halfIndex !== run.half) flush();
       if (!run.notes) {
         run.at = i;
@@ -140,7 +143,33 @@ export class UnbeamMeasuresCommand implements Command {
   }
 }
 
-/** Re-beam whole measures: lift everything, then group by half-measure. */
+/**
+ * The longest a beam runs in a meter (2026-12-02; until then HALF the
+ * measure whatever the meter — the second transcription round found 9/8
+ * beamed 5+4 and 12/8 beamed 6+6, and 3/4 came out 3+3, which reads as
+ * 6/8):
+ *  - compound time, a count of 6, 9, 12…: the dotted beat, three units —
+ *    3+3 in 6/8 (as before), 3+3+3 in 9/8, 3+3+3+3 in 12/8, and the dotted
+ *    half in 6/4 (as before);
+ *  - a count of three: the whole measure in 3/8 (three eighths under one
+ *    beam), the beat in 3/4 (2+2+2) and in 3/2;
+ *  - five or seven of a quarter or longer (5/4): the beat;
+ *  - everything else — 2/4, 4/4, 2/2, 5/8, 7/8 — half the measure, as it
+ *    always was.
+ * A default, not a rule of the music: a print that beams six eighths of a
+ * 3/4 bar together needs a beam joined by hand, which is not built.
+ */
+export function beamGroup(meter: { count?: string; unit?: string }, capacity: Fraction): Fraction {
+  const count = Number(meter.count);
+  const unit = Number(meter.unit);
+  if (!Number.isInteger(count) || !Number.isInteger(unit) || unit <= 0) return fMul(capacity, frac(1, 2));
+  if (count > 3 && count % 3 === 0) return frac(3, unit);
+  if (count === 3) return unit >= 8 ? capacity : frac(1, unit);
+  if (count % 2 === 1 && count > 3 && unit <= 4) return frac(1, unit);
+  return fMul(capacity, frac(1, 2));
+}
+
+/** Re-beam whole measures: lift everything, then group by the meter (`beamGroup`). */
 export class AutoBeamCommand implements Command {
   /** The ids this command mints, the same on every apply (ids.ts). */
   private readonly minted = new MintedIds();
@@ -160,12 +189,13 @@ export class AutoBeamCommand implements Command {
       if (!measure) continue;
       for (const staff of childElements(measure).filter((c) => c.tag === "staff")) {
         const staffN = Number(staff.attrs["n"] ?? "1");
-        const capacity = meterCapacity(contexts[m]?.get(staffN)?.meter ?? {});
+        const meter = contexts[m]?.get(staffN)?.meter ?? {};
+        const capacity = meterCapacity(meter);
         if (!capacity) continue; // free meter: nothing sensible to group by
-        const half = fMul(capacity, frac(1, 2));
+        const group = beamGroup(meter, capacity);
         for (const layer of childElements(staff).filter((c) => c.tag === "layer")) {
           liftBeams(layer, this.lifted);
-          beamContainer(layer, { v: F0 }, frac(1, 1), half, this.created, this.minted.next);
+          beamContainer(layer, { v: F0 }, frac(1, 1), group, this.created, this.minted.next);
         }
       }
     }
