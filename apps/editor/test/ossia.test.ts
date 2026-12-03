@@ -48,15 +48,17 @@ describe("the ossia, through the session", () => {
     expect(again.index.eventsAt(0, 1, 1).map((id) => again.pitchOf(id)?.pname)).toEqual(["c", "d"]);
   });
 
-  it("what is rendered and played never has it: the tile, the small drawing apart, and the whole score for the page view", () => {
+  // "…and the whole score for the page view" until 2026-12-02: the page is given the ossia since (the user's
+  // approval that day; the case at this file's end). What is played and what a plugin exports still are not.
+  it("what is played and exported never has it, nor a tile: the small drawing apart", () => {
     const s = new DocumentSession(DOC);
     s.makeOssia(0, 1);
     const small = s.ossiaTile(0, 1)!;
     expect(small.xml).toMatch(/<layer n="1"><note /);
     expect(small.xml).not.toMatch(/ossia|oLayer/);
     expect(s.ossiaTile(1, 1)).toBeNull();
-    // the page view's text and the player's are of the tree, which holds no ossia
-    expect(/ossia|oLayer/.test(s.serializeForPageView())).toBe(false);
+    // the player's text and an export's are of the tree, which holds no ossia
+    expect(/ossia|oLayer|oStaff/.test(s.serializeForPageView())).toBe(false);
     expect(/ossia|oLayer/.test(s.serializeForPlayback().xml)).toBe(false);
     expect(/<ossia/.test(s.saveDocument())).toBe(true); // …and only the saved file does
     expect(s.removeOssia(0, 1)).toBeDefined();
@@ -132,4 +134,18 @@ describe("every command aimed at a measure that has an ossia", () => {
       expect(ran).toBeGreaterThan(OPS.length - 4);
     });
   }
+
+  it("page view is given the ossia, as the file has it; what is played is not (2026-12-02)", () => {
+    const s = new DocumentSession(DOC);
+    const page = s.serializeForPageView(true);
+    s.makeOssia(0, 1);
+    expect(staff1(s.serializeForPageView(true))).toMatch(/<ossia><oStaff n="1"><layer n="1">.*<\/oStaff><staff n="1">/);
+    expect(s.serializeForPlayback().xml).not.toMatch(/ossia|oStaff/);
+    expect(s.serializeForPageView()).not.toMatch(/ossia|oStaff/); // what `ctx.document.mei()` hands an export
+    // and the tree the editor works on is as it was: the same text twice, the ossia held beside it
+    expect(s.serializeForPageView(true)).toBe(s.serializeForPageView(true));
+    expect(s.index.eventsAt(0, 1, 1)).toEqual(["a", "b"]);
+    s.removeOssia(0, 1);
+    expect(s.serializeForPageView(true)).toBe(page);
+  });
 });

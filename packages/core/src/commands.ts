@@ -152,7 +152,7 @@ export class TransposeOctaveCommand extends AttrCommand {
 /** Set an accidental, or remove it when it is already the requested one. */
 export class ToggleAccidentalCommand extends AttrCommand {
   readonly label: string;
-  constructor(ids: string[], private readonly accid: "s" | "f" | "n" | "x") {
+  constructor(ids: string[], private readonly accid: "s" | "f" | "n" | "x" | "ff") {
     super(ids);
     this.label = `toggle accidental ${accid}`;
   }
@@ -166,7 +166,7 @@ export class ToggleAccidentalCommand extends AttrCommand {
 
 /** The notes of a chord, in document order — chord children are not in the
  * event index, so pickers resolve them through the chord's own id. */
-export function chordNotes(score: CoreScore, index: EventIndex, chordId: string): { id: string; pname: string; oct: string; accid?: string }[] {
+export function chordNotes(score: CoreScore, index: EventIndex, chordId: string): { id: string; pname: string; oct: string; accid?: string; staff?: string }[] {
   const ref = index.byId.get(chordId);
   if (!ref || ref.tag !== "chord") return [];
   const measure = score.measures[ref.measureIndex];
@@ -174,7 +174,7 @@ export function chordNotes(score: CoreScore, index: EventIndex, chordId: string)
   if (!chord) return [];
   return childElements(chord)
     .filter((c) => c.tag === "note")
-    .map((n) => ({ id: n.attrs["xml:id"] ?? "", pname: n.attrs["pname"] ?? "", oct: n.attrs["oct"] ?? "", ...(writtenAccid(n) ? { accid: writtenAccid(n)! } : {}) }));
+    .map((n) => ({ id: n.attrs["xml:id"] ?? "", pname: n.attrs["pname"] ?? "", oct: n.attrs["oct"] ?? "", ...(writtenAccid(n) ? { accid: writtenAccid(n)! } : {}), ...(n.attrs["staff"] ? { staff: n.attrs["staff"] } : {}) }));
 }
 
 /**
@@ -190,7 +190,7 @@ export class ChordNoteAccidentalCommand implements Command {
   constructor(
     private readonly chordId: string,
     private readonly noteId: string,
-    private readonly accid: "s" | "f" | "n" | "x",
+    private readonly accid: "s" | "f" | "n" | "x" | "ff",
   ) {
     this.label = `toggle accidental ${accid} on chord note`;
   }
@@ -353,6 +353,24 @@ export class CommandStack {
   }
 }
 
+const textOf = (el: CoreElement | undefined): string => (el ? el.children.map((c) => (typeof c === "string" ? c : textOf(c))).join("") : "");
+/** The title statement of a file — `meiHead/fileDesc/titleStmt` — or undefined. */
+function titleStmtOf(root: CoreElement): CoreElement | undefined {
+  let el: CoreElement | undefined = root;
+  for (const tag of ["meiHead", "fileDesc", "titleStmt"]) el = el ? childElements(el).find((c) => c.tag === tag) : undefined;
+  return el;
+}
+/** The composer line a file's header carries (`titleStmt/composer`), "" when it has none. */
+export const composerOf = (root: CoreElement): string => textOf(titleStmtOf(root) && childElements(titleStmtOf(root)!).find((c) => c.tag === "composer"));
+/** A dedication as this editor writes one (signs.ts, `SetScoreTextCommand`): one more `<title>` of the statement, of its own type. */
+export const isDedication = (c: CoreElement): boolean => c.tag === "title" && c.attrs["type"] === "dedication";
+/** The dedication line a file's header carries, "" when it has none. */
+export const dedicationOf = (root: CoreElement): string => textOf(titleStmtOf(root) && childElements(titleStmtOf(root)!).find(isDedication));
+/** A footnote as this editor writes one: a page footer for the first page, holding one run of text. */
+export const isFootnote = (c: CoreElement): boolean => c.tag === "pgFoot" && c.attrs["func"] === "first" && childElements(c).length === 1 && childElements(c)[0]!.tag === "rend";
+/** The footnote of a score (signs.ts writes it: `SetScoreTextCommand`), "" when it has none — or a page footer of another make. */
+export const footnoteOf = (scoreDef: CoreElement): string => textOf(childElements(scoreDef).find(isFootnote));
+
 /**
  * Set the document title — <meiHead>/<fileDesc>/<titleStmt>/<title> text,
  * creating the chain when a file lacks it. Operates on the DOCUMENT root
@@ -434,9 +452,25 @@ export interface TempoMark {
   /** How many of the unit in a minute: the number the print gives. */
   value: number;
   unit: TempoUnit;
+  /** Played and not printed (2026-12-02): typed in parentheses, "(72)" — a tempo change the print gives words for and no number. Only a change inside the piece can be this. */
+  hidden?: boolean;
 }
 const isQuarter = (u: TempoUnit): boolean => u.dur === "4" && u.dots === 0;
 const tidy = (n: number): string => String(Math.round(n * 1000) / 1000);
+
+/** SMuFL's metronome notes (U+ECA2…): what a metronome mark's note value is drawn with, in the music font. */
+const METRONOME_NOTE: Record<TempoUnit["dur"], string> = { "1": "\uECA2", "2": "\uECA3", "4": "\uECA5", "8": "\uECA7", "16": "\uECA9" };
+const METRONOME_DOT = "\uECB7";
+
+/**
+ * A metronome mark as a `<tempo>` holds it to be drawn: the note in the
+ * music font, then " = 66". The `<rend>` is marked `type="metronome"`, so
+ * what stands before it in the element is the tempo's WORDS and what
+ * starts with it is the mark (words.ts reads and writes around it).
+ */
+export function metronomeText(mark: TempoMark): (CoreElement | string)[] {
+  return [{ tag: "rend", attrs: { fontfam: "smufl", type: "metronome" }, children: [`${METRONOME_NOTE[mark.unit.dur]}${mark.unit.dots ? METRONOME_DOT : ""}`] }, ` = ${tidy(mark.value)}`];
+}
 
 /** Quarter notes in a minute for a mark — what `@midi.bpm` says, and what every player reads. */
 export function quarterBpm(mark: TempoMark): number {
@@ -447,23 +481,29 @@ export function quarterBpm(mark: TempoMark): number {
  * A metronome mark as it is typed: a number alone is quarters in a minute
  * ("120"); a note value before it, as MEI and every duration in a file
  * name one — 1 2 4 8 16, a dot for a dotted one — says the print's unit:
- * "2=66" a half note, "4.=54" a dotted quarter, "8=96" an eighth. Null
- * when the text is neither.
+ * "2=66" a half note, "4.=54" a dotted quarter, "8=96" an eighth. In
+ * parentheses — "(72)", "(2=66)" — it is `hidden`: played, not printed.
+ * Null when the text is none of these.
  */
 export function parseTempoMark(text: string): TempoMark | null {
-  const m = /^\s*(?:(16|1|2|4|8)(\.)?\s*=\s*)?(\d+(?:\.\d+)?)\s*$/.exec(text);
-  if (!m) return null;
-  const value = Number(m[3]);
+  const m = /^\s*(\()?\s*(?:(16|1|2|4|8)(\.)?\s*=\s*)?(\d+(?:\.\d+)?)\s*(\))?\s*$/.exec(text);
+  if (!m || !m[1] !== !m[5]) return null;
+  const value = Number(m[4]);
   if (!Number.isFinite(value) || value <= 0) return null;
-  return { value, unit: { dur: (m[1] ?? "4") as TempoUnit["dur"], dots: m[2] ? 1 : 0 } };
+  return { value, unit: { dur: (m[2] ?? "4") as TempoUnit["dur"], dots: m[3] ? 1 : 0 }, ...(m[1] ? { hidden: true } : {}) };
 }
 
-/** The same mark as text, to type again: "66" for quarters, "2=66", "4.=54". */
+/** The same mark as text, to type again: "66" for quarters, "2=66", "4.=54" — in parentheses when it is not printed. */
 export function tempoMarkText(mark: TempoMark): string {
-  return isQuarter(mark.unit) ? tidy(mark.value) : `${mark.unit.dur}${mark.unit.dots ? "." : ""}=${tidy(mark.value)}`;
+  const text = isQuarter(mark.unit) ? tidy(mark.value) : `${mark.unit.dur}${mark.unit.dots ? "." : ""}=${tidy(mark.value)}`;
+  return mark.hidden ? `(${text})` : text;
 }
 
-/** The score's metronome mark: `@mm` with its unit where the score names one, else `@midi.bpm` in quarters; null with neither. */
+/**
+ * The metronome mark an element carries — the score definition for the
+ * score's own, a `<tempo>` for a change inside the piece: `@mm` with its
+ * unit where it names one, else `@midi.bpm` in quarters; null with neither.
+ */
 export function tempoMarkOf(scoreDef: CoreElement): TempoMark | null {
   const a = scoreDef.attrs;
   const mm = Number(a["mm"]);

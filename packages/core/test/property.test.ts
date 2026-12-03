@@ -28,7 +28,8 @@ import {
   type Command, type CommandContext, type CoreScore,
 } from "../src/index.js";
 import { ChangeDurationCommand, ToggleEndRepeatCommand, SetSylCommand, CycleDynamCommand, RemoveControlCommand, CycleStaffGroupCommand, SetTempoCommand, RegenerateIdsCommand } from "../src/index.js";
-import { childElements, findAll, WithGesturalAccidentals, WithNothingStranded, RemoveStrandedMarksCommand, SetDynamCommand, SetWordsCommand, CrossStaffCommand, CycleLineCommand, ToggleEncloseCommand, EditorialHairpinCommand, PedalSignCommand, OpenArcCommand, HairpinAloneCommand, FingerRowCommand, AfterGraceCommand, ChordNoteOctaveCommand, DirExtenderCommand, ToggleVoiceTieCommand, ToggleArpegAcrossCommand, OrnamentAccidCycleCommand, BarlineFermataCommand, BracketCycleCommand, InlineBarlineCommand, CycleBarlinesCommand, MakeOssiaCommand, SwapOssiaCommand, RemoveOssiaCommand, ossiaAt, withOssias, syncGesturalAccidentals, writtenAccid, gesturalAccid, ShortMeasureCommand, meterCapacity, RespellCommand, CycleBarlineCommand, ChangeFingCommand, ToggleSpaceCommand, FlipPlaceCommand, BreathCycleCommand } from "../src/index.js";
+import { childElements, findAll, WithGesturalAccidentals, WithNothingStranded, RemoveStrandedMarksCommand, SetDynamCommand, SetWordsCommand, CrossStaffCommand, ChordNoteStaffCommand, JoinBeamCommand, BreakBeamCommand, HairpinMidCommand, CycleLineCommand, ToggleEncloseCommand, EditorialHairpinCommand, PedalSignCommand, OpenArcCommand, HairpinAloneCommand, FingerRowCommand, AfterGraceCommand, ChordNoteOctaveCommand, DirExtenderCommand, SetTempoAtCommand, TupletNumberCommand, SetScoreTextCommand, parseTempoMark, ToggleVoiceTieCommand, ToggleArpegAcrossCommand, OrnamentAccidCycleCommand, BarlineFermataCommand, BracketCycleCommand, InlineBarlineCommand, CycleBarlinesCommand, MakeOssiaCommand, SwapOssiaCommand, RemoveOssiaCommand, ossiaAt, withOssias, syncGesturalAccidentals, writtenAccid, gesturalAccid, ShortMeasureCommand, meterCapacity, RespellCommand, CycleBarlineCommand, ChangeFingCommand, ToggleSpaceCommand, FlipPlaceCommand, BreathCycleCommand } from "../src/index.js";
+import { hairpinAloneOf, hairpinInsideAt, InlineClefCommand, type CoreElement } from "../src/index.js";
 import { scoreFrom } from "./helpers.js";
 
 const fixtures = join(dirname(fileURLToPath(import.meta.url)), "../../../fixtures");
@@ -37,12 +38,13 @@ const choraleXml = readFileSync(join(fixtures, "Bach-JS_Ein_feste_Burg.mei"), "u
 const syntheticXml = readFileSync(join(fixtures, "synthetic-context-changes.mei"), "utf8");
 
 /** What the two corpus scores lack: a chord, a tuplet, rests, an mRest,
- * marks hung on notes, one that names no note, a tie, an ending — and the attributes a toggle removes
+ * marks hung on notes, one that names no note, a tie, an ending, a braced pair of staves (a chord note
+ * goes to the brace's other staff) — and the attributes a toggle removes
  * written FIRST (a revert that re-adds one at the end is then visible). */
 const varietyXml = `<?xml version="1.0" encoding="UTF-8"?>
 <mei xmlns="http://www.music-encoding.org/ns/mei" meiversion="5.0"><music><body><mdiv><score xml:id="v-score">
 <scoreDef midi.bpm="90" xml:id="v-sd" meter.count="4" meter.unit="4" keysig="1s">
-  <staffGrp xml:id="v-sg"><staffDef xml:id="v-sd1" n="1" lines="5" clef.shape="G" clef.line="2"/><staffDef xml:id="v-sd2" n="2" lines="5" clef.shape="F" clef.line="4"/></staffGrp>
+  <staffGrp symbol="brace" xml:id="v-sg"><staffDef xml:id="v-sd1" n="1" lines="5" clef.shape="G" clef.line="2"/><staffDef xml:id="v-sd2" n="2" lines="5" clef.shape="F" clef.line="4"/></staffGrp>
 </scoreDef>
 <section xml:id="v-sec">
 <measure left="rptstart" n="1" xml:id="v-m1">
@@ -340,6 +342,8 @@ function makeCommand(ctx: CommandContext, d: CmdDescriptor): Command | null {
     case 49: {
       // flip the marks of a note to the other side of the staff; a note with none throws -> no-op
       const all = [...ctx.index.byId.values()].map((r) => r.id);
+      // …and now and then ONE finger of a stack by itself (2026-12-02); a note with no such finger throws -> no-op
+      if (d.param % 4 === 3) return new FlipPlaceCommand(all[(d.targetSeeds[0] ?? 0) % all.length]!, "fingering", [], (d.targetSeeds[1] ?? 0) % 3);
       return new FlipPlaceCommand(all[(d.targetSeeds[0] ?? 0) % all.length]!);
     }
     case 50: {
@@ -382,8 +386,10 @@ function makeCommand(ctx: CommandContext, d: CmdDescriptor): Command | null {
       return new BarlineFermataCommand(d.param % 3 ? events[events.length - 1]! : pick.id);
     }
     case 59: {
-      // the accidental of an event's ornament; with no trill, mordent or turn it throws -> no-op
-      const all = [...ctx.index.byId.values()].map((r) => r.id);
+      // the accidental of an event's ornament — on a tremolo, its slashes (2026-12-02; two picks in three are a
+      // tremolo's note, where there is one); with no trill, mordent, turn or tremolo it throws -> no-op
+      const trems = findAll(ctx.score.scoreEl, "bTrem").flatMap((t) => childElements(t)).map((n) => n.attrs["xml:id"]).filter((id): id is string => id !== undefined && ctx.index.byId.has(id));
+      const all = trems.length && d.param % 3 !== 0 ? trems : [...ctx.index.byId.values()].map((r) => r.id);
       return new OrnamentAccidCycleCommand(all[(d.targetSeeds[0] ?? 0) % all.length]!);
     }
     case 58: {
@@ -416,7 +422,8 @@ function makeCommand(ctx: CommandContext, d: CmdDescriptor): Command | null {
       const first = all[(d.targetSeeds[0] ?? 0) % all.length]!;
       const run = ctx.index.eventsAt(first.measureIndex, first.staffN, first.layerN).slice(first.eventIndex, first.eventIndex + 1 + (d.param % 3));
       const staves = ctx.index.stavesPerMeasure.get(first.measureIndex) ?? [];
-      return new CrossStaffCommand(run, staves[(d.targetSeeds[1] ?? 0) % Math.max(1, staves.length)] ?? 1);
+      // the rests among them go along (2026-12-02), as the gesture's run names them
+      return new CrossStaffCommand(run, staves[(d.targetSeeds[1] ?? 0) % Math.max(1, staves.length)] ?? 1, run.filter((id) => ctx.index.byId.get(id)?.tag === "rest"));
     }
     case 53: {
       // words on an event: a direction or a tempo word written, changed, or (empty) cleared
@@ -479,15 +486,69 @@ function makeCommand(ctx: CommandContext, d: CmdDescriptor): Command | null {
       const from = withWords.length && d.param % 4 !== 0 ? withWords[(d.targetSeeds[0] ?? 0) % withWords.length]!.attrs["startid"]!.slice(1) : ids[0]!;
       return new DirExtenderCommand(from, candidates[(d.targetSeeds[1] ?? 1) % candidates.length]!);
     }
+    case 73: {
+      // a tempo change at an event: set, changed, or taken away; the score's first event and "none to take away" throw -> no-op
+      const all = [...ctx.index.byId.values()].map((r) => r.id);
+      const text = ["60", "2=40", "4.=80", "8=96", "(72)", "(2=40)"][d.param % 6]!; // in parentheses: played, not printed
+      return new SetTempoAtCommand(all[(d.targetSeeds[0] ?? 0) % all.length]!, d.param % 5 === 0 ? null : parseTempoMark(text));
+    }
+    case 74: {
+      // a tuplet's number hidden or shown, from notes of it; no note of a tuplet among them throws -> no-op
+      // (kinds 31 and 43 make tuplets)
+      const inTuplets = ctx.score.measures.flatMap((measure) => findAll(measure, "tuplet")).flatMap((t) => [...findAll(t, "note"), ...findAll(t, "chord")]).map((n) => n.attrs["xml:id"]).filter((id): id is string => id !== undefined && ctx.index.byId.has(id));
+      return new TupletNumberCommand(inTuplets.length && d.param % 4 !== 0 ? d.targetSeeds.map((seed) => inTuplets[seed % inTuplets.length]!) : ids);
+    }
+    case 75: return new ToggleAccidentalCommand(ids, (["x", "ff"] as const)[d.param % 2]!); // the double ones, which the pass over the accidentals has to carry too
+    case 76: {
+      // the short measure with the caret on a rest of it, which the cut keeps; no rest in the measure -> as kind 44
+      const rests = [...ctx.index.byId.values()].filter((r) => r.measureIndex === m && (r.tag === "rest" || r.tag === "space"));
+      return new ShortMeasureCommand(m, () => frac(4, 4), rests[(d.targetSeeds[0] ?? 0) % Math.max(1, rests.length)]?.id);
+    }
+    case 77: return new SetScoreTextCommand(ctx.score.scoreEl, undefined, ["", "*) a note", "*) another"][d.param % 3]!); // the footnote (the score's definition); the composer line is the file header's, which this pool does not hold
+    case 78: {
+      // one note of a chord on the other staff of the brace, or back; anything but a chord, a staff outside a brace, and the chord's last note at home throw -> no-op
+      const chords = [...ctx.index.byId.values()].filter((r) => r.tag === "chord");
+      const chord = chords[(d.targetSeeds[0] ?? 0) % Math.max(1, chords.length)];
+      if (!chord) return new ChordNoteStaffCommand(ids[0]!, ids[0]!);
+      const notes = findAll(ctx.score.measures[chord.measureIndex]!, "chord").find((c) => c.attrs["xml:id"] === chord.id)?.children.filter((c): c is import("../src/index.js").CoreElement => typeof c !== "string" && c.tag === "note") ?? [];
+      return new ChordNoteStaffCommand(chord.id, notes[(d.targetSeeds[1] ?? 0) % Math.max(1, notes.length)]?.attrs["xml:id"] ?? chord.id);
+    }
+    case 79: {
+      // a beam by hand over two to four events of a voice; a rest or a longer note among them, and part of a tuplet, throw -> no-op
+      const all = [...ctx.index.byId.values()];
+      const first = all[(d.targetSeeds[0] ?? 0) % all.length]!;
+      // one pick in three reaches over the barline, to the first or the second event of the voice's next measure (2026-12-02)
+      const next = d.param % 3 === 0 ? ctx.index.eventsAt(first.measureIndex + 1, first.staffN, first.layerN)[(d.targetSeeds[1] ?? 0) % 2] : undefined;
+      if (next) return new JoinBeamCommand([first.id, next]);
+      return new JoinBeamCommand(ctx.index.eventsAt(first.measureIndex, first.staffN, first.layerN).slice(first.eventIndex, first.eventIndex + 2 + (d.param % 3)));
+    }
+    case 80: return new BreakBeamCommand(ids[(d.targetSeeds[0] ?? 0) % ids.length]!); // the beam ended before a note; one under no beam, or the first of its beam, throws -> no-op
+    case 81: return new FlipPlaceCommand(ids[(d.targetSeeds[0] ?? 0) % ids.length]!, d.param % 2 === 0 ? "tie" : "articulation"); // the side of a note's tie or of its articulations: the attribute becomes an element and back; a note with neither throws -> no-op
+    case 82: {
+      // the end of a hairpin that stands on a note, at the note's middle — and back. Two picks in three are an end some
+      // hairpin names (few notes are one); a note no hairpin starts or ends on, and one with no length, throw -> no-op
+      // (…or, by time at both ends, in its @plist: the cell goes on from there)
+      const ends = ctx.score.measures.flatMap((m) => childElements(m).filter((c) => c.tag === "hairpin").flatMap((c) => [c.attrs["startid"], c.attrs["endid"], ...(c.attrs["plist"] ?? "").split(/\s+/)])).filter((v): v is string => !!v).map((v) => v.slice(1)).filter((id) => ctx.index.byId.has(id));
+      const from = ends.length && d.param % 3 !== 0 ? ends : ids;
+      return new HairpinMidCommand(from[(d.targetSeeds[0] ?? 0) % from.length]!, (d.targetSeeds[1] ?? 0) % 2 === 0 ? "from" : "to");
+    }
+    case 83: {
+      // a clef from an event on, in its voice — one pick in three the FIRST event of a measure, which is refused
+      // (the clef is the measure's) but in the piece's first measure, where it stands after the staff's own (2026-12-02)
+      const all = [...ctx.index.byId.values()];
+      const pick = all[(d.targetSeeds[0] ?? 0) % all.length]!;
+      const at = d.param % 3 === 0 ? ctx.index.eventsAt(d.param % 2 ? pick.measureIndex : 0, pick.staffN, pick.layerN)[0] ?? pick.id : pick.id;
+      return new InlineClefCommand(at, ([{ shape: "G", line: 2 }, { shape: "F", line: 4 }, { shape: "C", line: 3 }] as const)[(d.targetSeeds[1] ?? 0) % 3]!);
+    }
     default:
       throw new Error(`kind ${d.kind} has no case: KINDS and the switch disagree`);
   }
 }
 
 /** One more than the last case above. */
-const KINDS = 73;
+const KINDS = 84;
 /** The first command class a kind builds, for a failure a person can read. */
-const KIND_NAMES = ["TransposeStep", "TransposeOctave", "ToggleAccidental", "DeleteToRests", "InsertMeasures", "DeleteMeasures", "PasteReplaceMeasures", "DuplicateMeasures", "ReplaceEntry", "AddChordNote", "ToggleTie", "ToggleArtic", "ToggleDynam", "MergeEvents", "ChangeContext", "ToggleSlur", "ChainTie", "ChordNoteAccidental", "AddStaff/RemoveStaff", "ToggleFing", "AutoBeam/Unbeam", "CycleHairpin", "ToggleRepeat", "AddVoice/RemoveVoice", "ToggleMark", "OrnamentCycle", "ToggleGrace", "TogglePedal", "ToggleVolta", "BeatRepeat", "MeasureRepeatCycle", "Tuplet", "SetHarm", "SetPitches", "SplitEvent", "ChangeDuration", "ToggleEndRepeat", "SetSyl", "CycleDynam", "RemoveControl", "CycleStaffGroup", "SetTempo", "RegenerateIds", "TupletOnOne", "ShortMeasure", "Respell", "CycleBarline", "ChangeFing", "ToggleSpace", "FlipPlace", "BreathCycle", "RemoveStrandedMarks", "SetDynam", "SetWords", "CrossStaff", "CycleLine", "ToggleEnclose", "ToggleVoiceTie", "ToggleArpegAcross", "OrnamentAccidCycle", "BarlineFermata", "BracketCycle", "InlineBarline", "CycleBarlines", "MakeOssia/SwapOssia/RemoveOssia", "EditorialHairpin", "PedalSign", "OpenArc", "HairpinAlone", "FingerRow", "AfterGrace", "ChordNoteOctave", "DirExtender"];
+const KIND_NAMES = ["TransposeStep", "TransposeOctave", "ToggleAccidental", "DeleteToRests", "InsertMeasures", "DeleteMeasures", "PasteReplaceMeasures", "DuplicateMeasures", "ReplaceEntry", "AddChordNote", "ToggleTie", "ToggleArtic", "ToggleDynam", "MergeEvents", "ChangeContext", "ToggleSlur", "ChainTie", "ChordNoteAccidental", "AddStaff/RemoveStaff", "ToggleFing", "AutoBeam/Unbeam", "CycleHairpin", "ToggleRepeat", "AddVoice/RemoveVoice", "ToggleMark", "OrnamentCycle", "ToggleGrace", "TogglePedal", "ToggleVolta", "BeatRepeat", "MeasureRepeatCycle", "Tuplet", "SetHarm", "SetPitches", "SplitEvent", "ChangeDuration", "ToggleEndRepeat", "SetSyl", "CycleDynam", "RemoveControl", "CycleStaffGroup", "SetTempo", "RegenerateIds", "TupletOnOne", "ShortMeasure", "Respell", "CycleBarline", "ChangeFing", "ToggleSpace", "FlipPlace", "BreathCycle", "RemoveStrandedMarks", "SetDynam", "SetWords", "CrossStaff", "CycleLine", "ToggleEnclose", "ToggleVoiceTie", "ToggleArpegAcross", "OrnamentAccidCycle", "BarlineFermata", "BracketCycle", "InlineBarline", "CycleBarlines", "MakeOssia/SwapOssia/RemoveOssia", "EditorialHairpin", "PedalSign", "OpenArc", "HairpinAlone", "FingerRow", "AfterGrace", "ChordNoteOctave", "DirExtender", "SetTempoAt", "TupletNumber", "ToggleAccidental(double)", "ShortMeasure(caret's rest)", "SetScoreText", "ChordNoteStaff", "JoinBeam", "BreakBeam", "FlipPlace(tie, articulation)", "HairpinMid", "InlineClef"];
 
 const cmdArb = fc.record({
   kind: fc.integer({ min: 0, max: KINDS - 1 }),
@@ -836,6 +897,215 @@ describe("through the pass every edit runs in (WithGesturalAccidentals)", () => 
     }
     return { moved, kept, stranded, taken };
   }
+
+  /**
+   * The hairpins no key can reach (2026-12-02: an end written by time names no note). One is reachable when the
+   * hairpin key, on two events, would find it — its start on or inside one, its end on or inside another — or the
+   * grid's cell on one event would: it lies under that event alone, or is the second half of its swell.
+   */
+  function unreachable(score: CoreScore): Set<CoreElement> {
+    const index = buildEventIndex(score);
+    const refs = [...index.byId.values()];
+    const out = new Set<CoreElement>();
+    // an end that NAMES something is another matter — a note that has since become a chord's is still named,
+    // and still drawn from (the hairpin key on the chord does not find it: older than this property, and not its subject)
+    const named = new Set<string>();
+    (function walk(el: CoreElement): void {
+      if (el.attrs["xml:id"] !== undefined) named.add(el.attrs["xml:id"]);
+      childElements(el).forEach(walk);
+    })(score.scoreEl);
+    score.measures.forEach((measure, m) => {
+      const here = refs.filter((r) => r.measureIndex === m);
+      const alone = new Set(here.flatMap((r) => hairpinAloneOf(measure, r.id)?.els ?? []));
+      for (const h of childElements(measure)) {
+        if (h.tag !== "hairpin" || alone.has(h)) continue;
+        const [s, e] = [h.attrs["startid"]?.slice(1), h.attrs["endid"]?.slice(1)];
+        const starts = s !== undefined ? named.has(s) : here.some((r) => hairpinInsideAt(score, r, "from")?.el === h);
+        const ends = e !== undefined ? named.has(e) : refs.some((r) => r.measureIndex >= m && hairpinInsideAt(score, r, "to")?.el === h);
+        if (!starts || !ends) out.add(h);
+      }
+    });
+    return out;
+  }
+
+  /**
+   * Eighths on both sides of every barline — two voices on the upper staff of the first two measures, one below,
+   * a triplet, a chord, rests at a barline: where a beam over a barline can be made (the three documents above
+   * have one such place between them).
+   */
+  const eighthsXml = (() => {
+    const run = (tag: string, n: number, pname = "c", oct = 4) => Array.from({ length: n }, (_, i) => `<note xml:id="${tag}${i + 1}" pname="${pname}" oct="${oct}" dur="8"/>`).join("");
+    const m = (n: number, upper: string, second: string, lower: string) =>
+      `<measure n="${n}" xml:id="q-m${n}"><staff n="1"><layer n="1">${upper}</layer>${second ? `<layer n="2">${second}</layer>` : ""}</staff><staff n="2"><layer n="1">${lower}</layer></staff></measure>`;
+    return `<?xml version="1.0" encoding="UTF-8"?>
+<mei xmlns="http://www.music-encoding.org/ns/mei" meiversion="5.0"><music><body><mdiv><score>
+<scoreDef meter.count="4" meter.unit="4" keysig="0"><staffGrp symbol="brace"><staffDef n="1" lines="5" clef.shape="G" clef.line="2"/><staffDef n="2" lines="5" clef.shape="F" clef.line="4"/></staffGrp></scoreDef>
+<section>
+${m(1, run("q-a", 8, "e", 5), run("q-v", 8, "g", 4), run("q-c", 8, "c", 3))}
+${m(2, `<tuplet xml:id="q-t" num="3" numbase="2">${run("q-t", 3, "f", 5)}</tuplet>${run("q-b", 6, "d", 5)}`, run("q-w", 8, "a", 4), `${run("q-d", 6, "d", 3)}<rest xml:id="q-r1" dur="8"/><note xml:id="q-d7" pname="e" oct="3" dur="8"/>`)}
+${m(3, `<chord xml:id="q-ch" dur="8"><note xml:id="q-ch1" pname="c" oct="5"/><note xml:id="q-ch2" pname="e" oct="5"/></chord>${run("q-e", 7, "g", 5)}`, "", `<rest xml:id="q-r2" dur="8"/>${run("q-f", 7, "f", 3)}`)}
+${m(4, `${run("q-g", 4, "a", 5)}<note xml:id="q-h" pname="c" oct="5" dur="2"/>`, "", run("q-i", 8, "g", 3))}
+</section></score></mdiv></body></music></mei>`;
+  })();
+
+  /** What is wrong with the beams over barlines in a document — nothing, after every edit and every undo (handbeam.ts). */
+  function spanProblems(score: CoreScore): string[] {
+    const out: string[] = [];
+    const index = buildEventIndex(score);
+    const at = new Map<string, { el: CoreElement; beamed: boolean }>();
+    for (const measure of score.measures) {
+      for (const staff of childElements(measure).filter((c) => c.tag === "staff")) {
+        (function walk(el: CoreElement, beamed: boolean): void {
+          const id = el.attrs["xml:id"];
+          if (id !== undefined) at.set(id, { el, beamed });
+          for (const c of childElements(el)) walk(c, beamed || el.tag === "beam");
+        })(staff, false);
+      }
+    }
+    const named = new Set<string>();
+    score.measures.forEach((measure, m) => {
+      for (const span of childElements(measure).filter((c) => c.tag === "beamSpan")) {
+        const say = (what: string): void => void out.push(`${serialize(span)} in measure ${m + 1}: ${what}`);
+        const names = (span.attrs["plist"] ?? "").split(/\s+/).filter(Boolean).map((t) => t.slice(1));
+        const refs = names.map((id) => index.byId.get(id));
+        const [a, b] = [refs[0], refs[refs.length - 1]];
+        if (names.length < 2 || !a || !b || refs.some((r) => !r)) {
+          say("names what is no event");
+          continue;
+        }
+        if (span.attrs["startid"] !== `#${names[0]}` || span.attrs["endid"] !== `#${names[names.length - 1]}`) say("its ends are not its list's");
+        if (a.measureIndex !== m || b.measureIndex !== m + 1) say(`starts in measure ${a.measureIndex + 1} and ends in ${b.measureIndex + 1}`);
+        if (refs.some((r) => r!.staffN !== a.staffN || r!.layerN !== a.layerN)) say("names two voices");
+        if (span.attrs["staff"] !== String(a.staffN)) say(`says staff ${span.attrs["staff"]}, and its voice is on staff ${a.staffN}`);
+        const between = [...index.eventsAt(a.measureIndex, a.staffN, a.layerN).slice(a.eventIndex), ...(b.measureIndex > a.measureIndex ? index.eventsAt(b.measureIndex, a.staffN, a.layerN).slice(0, b.eventIndex + 1) : [])];
+        const notes = between.filter((id) => ["note", "chord"].includes(at.get(id)?.el.tag ?? "") && !at.get(id)!.el.attrs["grace"]);
+        if (notes.join(" ") !== names.join(" ")) say(`the notes between its ends are ${notes.join(" ")}`);
+        for (const id of between) {
+          const el = at.get(id)?.el;
+          // a rest between its notes is under it (handbeam.ts) — shown or hidden (a <space>: alt+h on the rest)
+          if (el && !["note", "chord", "rest", "space"].includes(el.tag)) say(`a ${el.tag} is under it`);
+          if (el && !el.attrs["grace"] && Number(el.attrs["dur"] ?? "0") < 8) say(`${id} is longer than an eighth`);
+        }
+        for (const id of names) {
+          if (at.get(id)?.beamed) say(`${id} is under a <beam> too: drawn twice`);
+          if (named.has(id)) say(`${id} is under another beam over a barline too`);
+          named.add(id);
+        }
+      }
+    });
+    return out;
+  }
+
+  it("random sequences: a beam over a barline names exactly the notes it joins, on either side of one barline, and none of them is under another beam — after every edit and every undo", () => {
+    // the kinds the session runs behind an unbeam of their measures (session.ts: UnbeamThen), as it does
+    const RHYTHM = new Set(["DeleteToRests", "ReplaceEntry", "MergeEvents", "Tuplet", "SplitEvent", "ChangeDuration", "TupletOnOne"].map((name) => KIND_NAMES.indexOf(name)));
+    fc.assert(
+      fc.property(fc.nat(), fc.array(cmdArb, { minLength: 1, maxLength: 8 }), (pick, descriptors) => {
+        const { score, snapshot } = fresh(eighthsXml);
+        const stack = new CommandStack();
+        const opened = snapshot();
+        const check = (when: string): void => {
+          const problems = spanProblems(score);
+          if (problems.length) throw new Error(`${when}: ${problems.slice(0, 3).join("; ")}`);
+        };
+        const run = (cmd: Command): void => {
+          stack.execute(ctxOf(score), new WithGesturalAccidentals(new WithNothingStranded(cmd)));
+          settle(score);
+        };
+        // one or two beams over barlines to begin with, each from one of the last three events of a measure to one
+        // of the first three of the next; the measures beamed by the meter first, two runs in three
+        let steps = 0;
+        if (pick % 3 !== 0) {
+          run(new AutoBeamCommand(score.measures.map((_, i) => i)));
+          steps++;
+        }
+        for (const seed of [pick, pick >> 7].slice(0, 1 + (pick % 2))) {
+          const index = buildEventIndex(score);
+          const [m, staffN, layerN] = [seed % 3, 1 + ((seed >> 2) % 2), (seed >> 3) % 4 === 0 ? 2 : 1];
+          const [before, after] = [index.eventsAt(m, staffN, layerN), index.eventsAt(m + 1, staffN, layerN)];
+          const [a, b] = [before[before.length - 1 - ((seed >> 5) % 3)], after[(seed >> 9) % 3]];
+          if (a === undefined || b === undefined) continue;
+          try {
+            run(new JoinBeamCommand([a, b]));
+            steps++;
+          } catch { /* a tuplet it would begin inside, a rest at both edges */ }
+        }
+        check("seeded");
+        for (const d of descriptors) {
+          const ctx = ctxOf(score);
+          const cmd = makeCommand(ctx, d);
+          if (!cmd) continue;
+          let measures: number[] = [];
+          if (RHYTHM.has(d.kind)) {
+            // the measures it changes, as the session reads them off its target (measuresOf)
+            try {
+              measures = [...new Set(cmd.apply(ctx).map((r) => r.measureIndex))];
+              cmd.revert(ctx);
+            } catch {
+              continue;
+            }
+          }
+          try {
+            run(RHYTHM.has(d.kind) ? new UnbeamThen(cmd, measures) : cmd);
+          } catch {
+            continue; // refused: a no-op
+          }
+          steps++;
+          check(`after ${KIND_NAMES[d.kind]} (${stack.top?.label})`);
+        }
+        for (let i = 0; i < steps; i++) {
+          stack.undo(ctxOf(score));
+          settle(score);
+          check(`undone to step ${steps - i - 1}`);
+        }
+        expectSame(snapshot(), opened, "all of it undone");
+      }),
+      { numRuns: RUNS },
+    );
+  });
+
+  it("random sequences: no hairpin is left where no key reaches it — by the hairpin key on its two events, or the grid's cell on its one", () => {
+    fc.assert(
+      fc.property(docArb, fc.nat(), fc.array(cmdArb, { minLength: 1, maxLength: 8 }), (doc, pick, descriptors) => {
+        const { score, snapshot } = inStep(xmlOf(doc));
+        const stack = new CommandStack();
+        // two runs in three begin with a hairpin by time at BOTH ends — few sequences write one by chance, and it
+        // is the one that names no note where a reader draws from: what follows deletes, re-times, copies and cuts under it
+        const opened = snapshot();
+        let seeded = 0;
+        if (pick % 3 !== 0) {
+          const index = buildEventIndex(score);
+          const all = [...index.byId.values()];
+          const a = all[pick % all.length]!;
+          const row = index.eventsAt(a.measureIndex, a.staffN, a.layerN);
+          const b = row[a.eventIndex + 1 + (pick % 2)] ?? index.eventsAt(a.measureIndex + 1, a.staffN, a.layerN)[0];
+          for (const cmd of b ? [new CycleHairpinCommand(a.id, b), new HairpinMidCommand(a.id, "from"), new HairpinMidCommand(b, "to")] : []) {
+            try {
+              stack.execute(ctxOf(score), new WithGesturalAccidentals(new WithNothingStranded(cmd)));
+              seeded++;
+            } catch {
+              break; // a grace note, a whole-measure rest: no hairpin inside it
+            }
+          }
+        }
+        let lost = unreachable(score);
+        let steps = 0;
+        for (const d of descriptors) {
+          const ran = runWrapped(score, stack, d);
+          if (!ran) continue;
+          steps++;
+          const now = unreachable(score);
+          const fresh = [...now].filter((h) => !lost.has(h));
+          if (fresh.length) throw new Error(`after "${stack.top?.label}": ${fresh.map((h) => serialize(h)).join(" ")}`);
+          lost = now;
+        }
+        for (let i = 0; i < steps + seeded; i++) stack.undo(ctxOf(score));
+        settle(score);
+        expectSame(snapshot(), opened, "all of it undone");
+      }),
+      { numRuns: RUNS },
+    );
+  });
 
   it("random sequences: no untouched note changes pitch, and the whole unwinds and redoes to the byte", () => {
     fc.assert(

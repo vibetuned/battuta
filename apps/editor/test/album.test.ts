@@ -20,16 +20,39 @@ const attrs = (s: DocumentSession, id: string): Record<string, string> => {
 };
 
 describe("the dot key (the report's bug 11: the guide says a second press adds a second dot)", () => {
-  it("none → one → two → none", () => {
+  it("none → one → two → three → none (the third since 2026-12-02: Concone prints it)", () => {
     const s = new DocumentSession(doc(`<layer n="1"><note xml:id="n" pname="c" oct="4" dur="4"/><rest xml:id="r1" dur="4"/><rest xml:id="r2" dur="2"/></layer>`));
     const plain = s.saveDocument();
     expect(s.toggleDot("n").dots).toBe(1);
     expect(attrs(s, "n")["dots"]).toBe("1");
     expect(s.toggleDot("n").dots).toBe(2);
     expect(attrs(s, "n")["dots"]).toBe("2");
+    expect(s.toggleDot("n").dots).toBe(3);
+    expect(attrs(s, "n")["dots"]).toBe("3");
+    // a quarter and three dots is 15 thirty-seconds: one thirty-second is left of the quarter rest after it
+    expect(/<rest\b[^>]*dur="32"/.test(s.saveDocument())).toBe(true);
     expect(s.toggleDot("n").dots).toBe(0);
     expect(attrs(s, "n")["dots"]).toBeUndefined();
-    s.undo(); s.undo(); s.undo();
+    s.undo(); s.undo(); s.undo(); s.undo();
+    expect(s.saveDocument()).toBe(plain);
+  });
+
+  it("the third dot, like the second, comes out of rests only: before a note the press takes the dots off", () => {
+    const s = new DocumentSession(doc(`<layer n="1"><note xml:id="n" pname="c" oct="4" dur="4" dots="2"/><note xml:id="e" pname="d" oct="4" dur="16"/><note xml:id="h" pname="e" oct="4" dur="2"/></layer>`));
+    expect(s.toggleDot("n").dots).toBe(0);
+    expect([attrs(s, "e")["pname"], attrs(s, "e")["dur"], attrs(s, "h")["dur"]]).toEqual(["d", "16", "2"]);
+  });
+
+  it("the double flat (shift+V): written, kept by the pass over the accidentals, and taken off by the same key", () => {
+    const s = new DocumentSession(doc(`<layer n="1"><note xml:id="n" pname="b" oct="4" dur="2"/><note xml:id="m" pname="b" oct="4" dur="2"/></layer>`));
+    const plain = s.saveDocument();
+    s.toggleAccidental(["n"], "ff");
+    expect(attrs(s, "n")["accid"]).toBe("ff");
+    expect(attrs(s, "m")["accid"]).toBe("n"); // the B after it sounded B: it says so now
+    s.toggleAccidental(["n"], "ff");
+    expect(attrs(s, "n")["accid"]).toBeUndefined();
+    expect(attrs(s, "m")["accid"]).toBeUndefined(); // the app's own sign goes when it is no longer needed
+    s.undo(); s.undo();
     expect(s.saveDocument()).toBe(plain);
   });
 
@@ -280,6 +303,25 @@ describe("pickups and short measures (28 pieces had theirs padded with rests)", 
     expect(measureOf(s, "m3")).toMatch(/metcon="false"/);
     expect(measureOf(s, "m3")).toMatch(/n="2"/);
     expect(staff1(s, 2)).toBe("note");
+  });
+
+  it("the 3/8 close and the eighth upbeat after it are one bar (the second round): the upbeat takes the close's number, in one undo step", () => {
+    // the same piece with its second part begun: m3 closes on 3/8 before the repeat, m4 is the upbeat of what follows
+    const s = new DocumentSession(piece().saveDocument().replace("</section>", `<measure n="4" xml:id="m4"><staff n="1"><layer n="1"><rest xml:id="g1" dur="4"/><rest xml:id="g2" dur="8"/><note xml:id="up2" pname="e" oct="4" dur="8"/></layer></staff><staff n="2"><layer n="1"><mRest xml:id="h1"/></layer></staff></measure>
+<measure n="5" xml:id="m5"><staff n="1"><layer n="1"><note xml:id="i1" pname="a" oct="4" dur="2"/></layer></staff><staff n="2"><layer n="1"><mRest xml:id="j1"/></layer></staff></measure></section>`));
+    const numbers = () => ["m1", "m2", "m3", "m4", "m5"].map((id) => /n="(\d+)"/.exec(measureOf(s, id))![1]);
+    s.toggleShortMeasure(0);
+    s.toggleShortMeasure(2);
+    expect(numbers()).toEqual(["0", "1", "2", "3", "4"]);
+    const before = s.saveDocument();
+    expect(s.toggleShortMeasure(3)).toBe("pickup");
+    expect(numbers()).toEqual(["0", "1", "2", "2", "3"]);
+    s.undo();
+    expect(s.saveDocument()).toBe(before);
+    s.redo();
+    expect(numbers()).toEqual(["0", "1", "2", "2", "3"]);
+    s.toggleShortMeasure(3); // filled out again: a bar of its own
+    expect(numbers()).toEqual(["0", "1", "2", "3", "4"]);
   });
 
   it("typing in a short measure fills the time that is in it, never more", () => {
@@ -775,7 +817,7 @@ describe("cross-staff notes (the report's row on 16 pieces, 108 times)", () => {
     const s = new DocumentSession(M11);
     const opened = s.saveDocument();
     const before = ["l1", "l2", "l3", "l4", "l5", "l6", "r1", "r2", "r3", "r4", "r5", "r6"].map((id) => sounds(s, id));
-    expect(s.crossStaff("l1", "r2")).toEqual({ made: "across", count: 2, staffN: 1 });
+    expect(s.crossStaff("l1", "r2")).toEqual({ made: "across", count: 2, rests: 0, staffN: 1 });
     expect(lowerVoice(s)).toBe("( l1^1 l2^1 l3 ) ( l4 l5 l6 )");
     expect(["l1", "l2", "l3", "l4", "l5", "l6", "r1", "r2", "r3", "r4", "r5", "r6"].map((id) => sounds(s, id))).toEqual(before);
     expect(s.index.byId.get("l1")).toMatchObject({ staffN: 2, layerN: 1, drawnStaffN: 1 }); // still the left hand's voice
@@ -790,6 +832,92 @@ describe("cross-staff notes (the report's row on 16 pieces, 108 times)", () => {
     s.crossStaff("l1", "r2");
     s.toggleFing("l2", "1", false);
     expect(/<fing [^>]*staff="(\d)"[^>]*startid="#l2"/.exec(s.saveDocument())?.[1]).toBe("1");
+  });
+
+  it("a dynamic and a hairpin on notes drawn above stay with the left hand's staff — before the gesture or after it (the second round: they went to the other staff, silently)", () => {
+    const s = new DocumentSession(M11);
+    s.setDynam("l1", "p"); // before the notes go across
+    s.crossStaff("l1", "r2");
+    s.setDynam("l2", "f"); // and after
+    s.cycleHairpin("l1", "l2");
+    const staves = (tag: string) => [...s.saveDocument().matchAll(new RegExp(`<${tag} [^>]*staff="(\\d)"`, "g"))].map((m) => m[1]);
+    expect([staves("dynam"), staves("hairpin")]).toEqual([["2", "2"], ["2"]]);
+    s.crossStaff("l1", "r2"); // home again: nothing of theirs moves
+    expect([staves("dynam"), staves("hairpin")]).toEqual([["2", "2"], ["2"]]);
+  });
+
+  it("one note of a chord on the other staff (the chord-note box's button): it alone says where it is drawn; again brings it back; one undo step each", () => {
+    const s = new DocumentSession(M11.replace('<note xml:id="r1"', '<chord xml:id="ch" dur="8"><note xml:id="lo" pname="b" oct="3"/><note xml:id="r1"').replace(/(xml:id="r1"[^>]*) dur="8"\/>/, "$1/></chord>"));
+    const opened = s.saveDocument();
+    expect(s.chordNotes("ch").map((n) => n.staff)).toEqual([undefined, undefined]);
+    expect(s.chordNoteStaff("ch", "lo")).toEqual({ made: "across", staffN: 2 });
+    expect(s.chordNotes("ch").map((n) => n.staff)).toEqual(["2", undefined]);
+    expect(s.index.byId.get("ch")).toMatchObject({ staffN: 1, drawnStaffN: 1 });
+    expect(() => s.chordNoteStaff("ch", "r1")).toThrow(/alt\+b does that/);
+    expect(s.chordNoteStaff("ch", "lo")).toEqual({ made: "home", staffN: 1 });
+    s.undo();
+    s.undo();
+    expect(s.saveDocument()).toBe(opened);
+  });
+
+  it("beams by hand (the second round): six eighths of the bar under one beam, broken again before the fourth — each one undo step; a note typed in the measure lifts them, as it lifts any beam", () => {
+    const s = new DocumentSession(M11);
+    const upper = (): string => (/<staff n="1"[^>]*>\s*<layer n="1"[^>]*>([\s\S]*?)<\/layer>/.exec(s.saveDocument())![1]!.match(/<beam\b|<\/beam>|<note\b[^>]*>/g) ?? []).map((t) => (t === "</beam>" ? ")" : t.startsWith("<beam") ? "(" : /xml:id="(r\d)"/.exec(t)?.[1] ?? "new")).join(" ");
+    s.autoBeam([0]);
+    expect(upper()).toBe("( r1 r2 r3 ) ( r4 r5 r6 )");
+    const beamed = s.saveDocument();
+    expect(s.joinBeam(["r1", "r2", "r3", "r4", "r5", "r6"])).toEqual({ count: 6, over: false });
+    expect(upper()).toBe("( r1 r2 r3 r4 r5 r6 )");
+    expect(s.breakBeam("r5")).toEqual([4, 2]);
+    expect(upper()).toBe("( r1 r2 r3 r4 ) ( r5 r6 )");
+    expect(() => s.breakBeam("r1")).toThrow(/begins its beam/);
+    s.undo();
+    s.undo();
+    expect(s.saveDocument()).toBe(beamed);
+    s.redo();
+    s.enterEvent("r6", { kind: "note", pname: "e", oct: 5, dur: "8" });
+    expect(upper()).toBe("r1 r2 r3 r4 r5 new");
+  });
+
+  it("a beam over a barline (the user's gesture): the same join on a selection that reaches into the next measure — one <beamSpan>, one undo step; broken at the barline it is two plain beams; a note typed in either measure takes it off", () => {
+    const eighths = (tag: string) => Array.from({ length: 8 }, (_, i) => `<note xml:id="${tag}${i + 1}" pname="c" oct="5" dur="8"/>`).join("");
+    const measure = (n: number, tag: string) => `<measure n="${n}" xml:id="bm${n}"><staff n="1"><layer n="1">${eighths(tag)}</layer></staff></measure>`;
+    const s = new DocumentSession(`<?xml version="1.0" encoding="UTF-8"?><mei xmlns="http://www.music-encoding.org/ns/mei" meiversion="5.0"><music><body><mdiv><score><scoreDef meter.count="4" meter.unit="4" keysig="0"><staffGrp><staffDef n="1" lines="5" clef.shape="G" clef.line="2"/></staffGrp></scoreDef><section>${measure(1, "a")}${measure(2, "b")}${measure(3, "c")}</section></score></mdiv></body></music></mei>`);
+    s.autoBeam([0, 1, 2]);
+    const beamed = s.saveDocument();
+    const spans = (): string[] => (s.saveDocument().match(/<beamSpan[^>]*>/g) ?? []).map((t) => /plist="([^"]*)"/.exec(t)![1]!.replace(/#/g, ""));
+    const beams = (): number => (s.saveDocument().match(/<beam\b/g) ?? []).length;
+    expect(s.joinBeam(["a7", "a8", "b1", "b2"])).toEqual({ count: 4, over: true });
+    expect([spans(), beams()]).toEqual([["a7 a8 b1 b2"], 6]); // (a1-4) (a5 a6) … (b3 b4) (b5-8) and the third measure's two
+    s.undo();
+    expect(s.saveDocument()).toBe(beamed);
+    s.redo();
+    expect(s.breakBeam("b1")).toEqual([2, 2]); // at the barline: each side a beam of its own
+    expect([spans(), beams()]).toEqual([[], 8]);
+    s.undo();
+    expect(spans()).toEqual(["a7 a8 b1 b2"]);
+    s.enterEvent("b6", { kind: "note", pname: "e", oct: 5, dur: "8" }); // a rhythm edit in the SECOND measure
+    expect([spans(), beams()]).toEqual([[], 5]); // its beams are lifted as ever; the first measure keeps (a1-4) (a5 a6) and gains (a7 a8)
+    s.undo();
+    expect(spans()).toEqual(["a7 a8 b1 b2"]);
+    // the session unbeams the TARGET's measure only (measuresOf). An entry on a note of it that would run over the
+    // barline is refused, as ever — and the unbeam rolls back with it: the beam over the barline is where it was
+    const joined = s.saveDocument();
+    expect(() => s.enterEvent("a7", { kind: "note", pname: "e", oct: 5, dur: "2" })).toThrow(/crosses a beam\/tuplet\/measure boundary/);
+    expect(s.saveDocument()).toBe(joined);
+    // a half note from a5 fills the measure over a7 a8: the beam goes with the first measure's, and the two notes
+    // after the barline — in a measure the session did not unbeam — keep a beam of their own
+    s.enterEvent("a5", { kind: "note", pname: "e", oct: 5, dur: "2" });
+    const entered = s.saveDocument();
+    expect([spans(), /xml:id="a7"/.test(entered), /<beam\b[^>]*>\s*<note[^>]*xml:id="b1"[^>]*\/>\s*<note[^>]*xml:id="b2"[^>]*\/>\s*<\/beam>/.test(entered)]).toEqual([[], false, true]);
+    s.undo();
+    expect(s.saveDocument()).toBe(joined);
+    s.redo();
+    expect(s.saveDocument()).toBe(entered);
+    s.undo();
+    s.autoBeam([0]); // by the meter again
+    expect([spans(), beams()]).toEqual([[], 7]); // (a1-4) (a5-8) | (b1 b2) (b3 b4) (b5-8) | two
+    expect(() => s.joinBeam(["a8", "c1"])).toThrow(/in one measure or over one barline/);
   });
 
   it("refused from a note to a note of its own staff's other voice, and nothing changes", () => {

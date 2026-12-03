@@ -141,16 +141,29 @@ export function idsUnder(els: readonly CoreElement[]): Set<string> {
   return ids;
 }
 
+/** The marks that speak of the PART — how loud, and words — and not of one notehead. */
+const OF_THE_PART = new Set(["dynam", "hairpin", "dir", "tempo", "harm"]);
+
 /**
- * The staff a mark is DRAWN on, given the staff its note is drawn on. A
- * mark stands by its note — but a PEDAL sign stands under the lower staff
- * of a braced pair, whichever hand's note says when it goes down (the
- * Album campaign, 2026-11-27: pedals entered on right-hand notes, where
- * they sit in time, were drawn under the upper staff; the print has them
- * under the left hand's). Everything that writes a mark's `@staff` from
- * its note asks here, so that an edit does not move the sign back.
+ * The staff a mark names, given its note: the staff the note is written in
+ * (`staffN`) and the one it is drawn on (`drawnStaffN` — another, for a
+ * cross-staff note). Everything that writes a mark's `@staff` from its note
+ * asks here, so that an edit does not move the sign back.
+ *
+ *  - A sign that stands at the NOTEHEAD — a fingering, a fermata, an
+ *    ornament, a slur's end — goes where the note is drawn.
+ *  - A dynamic, a hairpin and words speak of the part: they stay by the
+ *    staff the note is WRITTEN in (the second round, 2026-12-02: on a
+ *    right hand drawn in the bass staff they went under the bass staff or
+ *    across the system, silently — Leçons 8, 24, 25, 26, 50).
+ *  - A PEDAL sign stands under the lower staff of a braced pair, whichever
+ *    hand's note says when it goes down (the Album campaign, 2026-11-27:
+ *    pedals entered on right-hand notes, where they sit in time, were drawn
+ *    under the upper staff; the print has them under the left hand's).
  */
-export function staffForMark(score: CoreScore, tag: string, drawnStaffN: number): number {
+export function staffForMark(score: CoreScore, tag: string, at: { staffN: number; drawnStaffN: number }): number {
+  if (OF_THE_PART.has(tag)) return at.staffN;
+  const drawnStaffN = at.drawnStaffN;
   if (tag !== "pedal") return drawnStaffN;
   const lowest = (grp: CoreElement): number | null => {
     for (const c of childElements(grp)) {

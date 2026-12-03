@@ -10,7 +10,7 @@ import {
   buildEventIndex, serialize, childElements, ensureIds, CommandStack,
   PedalSignCommand, TogglePedalCommand, WithNothingStranded, WithGesturalAccidentals,
   OpenArcCommand, DeleteToRestsCommand, resolveContexts, synthesizeTile,
-  HairpinAloneCommand, hairpinAloneOf, FlipPlaceCommand, MergeEventsCommand, frac, ShortMeasureCommand, BarlineFermataCommand,
+  AddChordNoteCommand, HairpinAloneCommand, HairpinMidCommand, hairpinInsideAt as hairpinMidAt, midBeat, insideBeats, insideOf, swellPartner, CycleHairpinCommand, InsertMeasuresCommand, flippableAt, hairpinAloneOf, FlipPlaceCommand, MergeEventsCommand, frac, ShortMeasureCommand, BarlineFermataCommand,
   RemoveControlCommand, MakeOssiaCommand, SwapOssiaCommand, withOssias, RemoveStaffCommand, ReplaceEntryCommand,
   DirExtenderCommand, SetWordsCommand, DeleteMeasuresCommand, RemoveVoiceCommand, DuplicateMeasuresCommand, PasteReplaceMeasuresCommand, copyBlock,
   type Command, type CommandContext, type CoreScore,
@@ -558,5 +558,476 @@ describe("a direction's dashed line", () => {
     expect(d.snapshot()).toBe(before);
     d.run(new SetWordsCommand("b", "Etwas langsamer.", "tempo"));
     expect(() => d.run(new DirExtenderCommand("b", "nc"))).toThrow(/a tempo word's dashed line is not drawn/);
+  });
+});
+
+// The second round, 2026-12-02 (Concone: 44 places, 14 lessons). An end inside a note is written by TIME — at the
+// beat the note's middle falls on — and the other end keeps its note. Each form was rendered in Verovio, in
+// one-measure tiles and in a slice of three, before it was written.
+describe("a hairpin that starts or ends at the middle of a note", () => {
+  // m1: a whole note. m2: two halves. m3: two halves.
+  const WHOLE = `<note xml:id="a" pname="e" oct="5" dur="1"/>`;
+  const two = (x: string, y: string) => `<note xml:id="${x}" pname="e" oct="5" dur="2"/><note xml:id="${y}" pname="d" oct="5" dur="2"/>`;
+  const three = () => open(doc([WHOLE, two("b", "c"), two("d", "e")]));
+  const hp = (score: CoreScore, m = 0) => marks(score, "hairpin", ["form", "startid", "tstamp", "endid", "tstamp2"], m).map((x) => x.replace(/\b\w+=/g, "")).join(" | ");
+  const tileHairpins = (score: CoreScore, m: number) => (synthesizeTile(score, resolveContexts(score), m).xml.match(/<hairpin [^>]*>/g) ?? []).map((h) => h.replace(/\s(xml:id|staff)="[^"]*"/g, "").replace(/^<hairpin\s+|\/>$/g, "").trim());
+
+  it("from the middle: the hairpin that starts on the note starts at the beat its middle falls on — the same again puts it back, to the byte", () => {
+    const d = three();
+    d.run(new CycleHairpinCommand("a", "c"));
+    d.run(new CycleHairpinCommand("a", "c")); // a decrescendo
+    const onTheNote = d.snapshot();
+    expect(hp(d.score)).toBe("dim #a - #c -");
+    expect(midBeat(d.score, d.ctx().index.byId.get("a")!)).toBe("3");
+    expect(d.run(new HairpinMidCommand("a", "from")).made).toEqual({ beat: "3", middle: true, next: "2" });
+    expect(hp(d.score)).toBe("dim - 3 #c -");
+    // the beat stands where the note's name stood: the file keeps its order
+    expect(d.snapshot()).toBe(onTheNote.replace('startid="#a"', 'tstamp="3"'));
+    expect(hairpinMidAt(d.score, d.ctx().index.byId.get("a")!, "from")?.el.attrs["endid"]).toBe("#c");
+    expect(hairpinMidAt(d.score, d.ctx().index.byId.get("a")!, "to")).toBeNull();
+    // the same again (2026-12-02, later): the beats of the measure inside the note, in the order they sound — then the note
+    expect(insideBeats(d.score, d.ctx().index.byId.get("a")!)).toEqual(["3", "2", "4"]);
+    expect(d.run(new HairpinMidCommand("a", "from")).made).toEqual({ beat: "2", middle: false, next: "4" });
+    expect(d.run(new HairpinMidCommand("a", "from")).made).toEqual({ beat: "4", middle: false, next: null });
+    expect(hp(d.score)).toBe("dim - 4 #c -");
+    expect(d.run(new HairpinMidCommand("a", "from")).made).toEqual({ beat: null, middle: false, next: "3" });
+    expect(d.snapshot()).toBe(onTheNote);
+    d.undo();
+    expect(hp(d.score)).toBe("dim - 4 #c -");
+    d.undo(); d.undo(); d.undo();
+    expect(d.snapshot()).toBe(onTheNote);
+    d.redo();
+    expect(hp(d.score)).toBe("dim - 3 #c -");
+  });
+
+  it("where inside: the middle first, then the measure's beats inside the note — a half has its middle and no more, a dotted half in 3/4 has 2.5, 2 and 3", () => {
+    const d = three();
+    const places = (id: string) => insideBeats(d.score, d.ctx().index.byId.get(id)!);
+    expect([places("a"), places("b"), places("c")]).toEqual([["3", "2", "4"], ["2"], ["4"]]);
+    const w = open(doc([`<note xml:id="h" pname="e" oct="5" dur="2" dots="1"/>`], [3, 4]));
+    expect(insideBeats(w.score, w.ctx().index.byId.get("h")!)).toEqual(["2.5", "2", "3"]);
+    const q = open(doc([`<note xml:id="q1" pname="e" oct="5" dur="4"/><note xml:id="q2" pname="e" oct="5" dur="4" dots="1"/><note xml:id="q3" pname="e" oct="5" dur="8"/><rest xml:id="q4" dur="4"/>`]));
+    const at = (id: string) => insideBeats(q.score, q.ctx().index.byId.get(id)!);
+    expect([at("q1"), at("q2"), at("q3"), at("q4")]).toEqual([["1.5"], ["2.75", "3"], ["3.75"], ["4.5"]]);
+  });
+
+  it("to the middle: the hairpin that ends on the note ends at the beat its middle falls on, a measure on — and back", () => {
+    const d = three();
+    d.run(new CycleHairpinCommand("a", "c")); // c: the second half of m2, its middle on beat 4
+    const onTheNote = d.snapshot();
+    expect(d.run(new HairpinMidCommand("c", "to")).made).toEqual({ beat: "4", middle: true, next: null });
+    expect(hp(d.score)).toBe("cres #a - - 1m+4");
+    expect(d.snapshot()).toBe(onTheNote.replace('endid="#c"', 'tstamp2="1m+4"'));
+    expect(hairpinMidAt(d.score, d.ctx().index.byId.get("c")!, "to")?.el.attrs["startid"]).toBe("#a");
+    // a half note has its middle and no other place: the same again is the note, as it was before the beats
+    expect(d.run(new HairpinMidCommand("c", "to")).made).toEqual({ beat: null, middle: false, next: "4" });
+    expect(d.snapshot()).toBe(onTheNote);
+    d.undo(); d.undo();
+    expect(d.snapshot()).toBe(onTheNote);
+  });
+
+  it("the turn inside a held note, as Concone prints it: the < ends at its middle and the > starts there", () => {
+    const d = open(doc([two("p", "q"), WHOLE, two("d", "e")]));
+    d.run(new CycleHairpinCommand("q", "a"));
+    d.run(new CycleHairpinCommand("a", "d"));
+    d.run(new CycleHairpinCommand("a", "d"));
+    d.run(new HairpinMidCommand("a", "to"));
+    d.run(new HairpinMidCommand("a", "from"));
+    expect(hp(d.score, 0)).toBe("cres #q - - 1m+3");
+    expect(hp(d.score, 1)).toBe("dim - 3 #d -");
+    const ref = d.ctx().index.byId.get("a")!;
+    expect([!!hairpinMidAt(d.score, ref, "from"), !!hairpinMidAt(d.score, ref, "to")]).toEqual([true, true]);
+  });
+
+  it("under one note: the hairpin stops at the note's middle — the same again runs it to the note's end; a swell turns there already", () => {
+    const d = three();
+    d.run(new HairpinAloneCommand("a", "cres"));
+    expect(hp(d.score)).toBe("cres #a - - 0m+5");
+    expect(d.run(new HairpinMidCommand("a", "to")).made?.beat).toBe("3");
+    expect(hp(d.score)).toBe("cres #a - - 0m+3");
+    expect(hairpinAloneOf(d.score.measures[0]!, "a")?.form).toBe("cres"); // the grid's < still takes it off
+    // "the < is printed under the first beat of the dotted half only" (Concone): the same again, beat 2 — then 4, then the note's end
+    expect(d.run(new HairpinMidCommand("a", "to")).made).toEqual({ beat: "2", middle: false, next: "4" });
+    expect(hp(d.score)).toBe("cres #a - - 0m+2");
+    d.run(new HairpinMidCommand("a", "to"));
+    expect(hp(d.score)).toBe("cres #a - - 0m+4");
+    expect(d.run(new HairpinMidCommand("a", "to")).made?.beat).toBeNull();
+    expect(hp(d.score)).toBe("cres #a - - 0m+5");
+    d.run(new HairpinAloneCommand("a", "swell"));
+    expect(() => d.run(new HairpinMidCommand("a", "to"))).toThrow(/a swell turns at the middle of its note already/);
+  });
+
+  it("refuses what it cannot write, and changes nothing: no hairpin there, a swell, a note with no length", () => {
+    const d = three();
+    const empty = d.snapshot();
+    expect(() => d.run(new HairpinMidCommand("a", "from"))).toThrow(/no hairpin starts on this note/);
+    expect(() => d.run(new HairpinMidCommand("a", "to"))).toThrow(/no hairpin ends on this note/);
+    expect(d.snapshot()).toBe(empty);
+    d.run(new HairpinAloneCommand("a", "swell"));
+    const swell = d.snapshot();
+    expect(() => d.run(new HairpinMidCommand("a", "from"))).toThrow(/a swell turns at the middle of its note already/);
+    expect(() => d.run(new HairpinMidCommand("a", "to"))).toThrow(/a swell turns at the middle of its note already/);
+    expect(d.snapshot()).toBe(swell);
+    const g = open(doc([`<note xml:id="g" pname="d" oct="5" dur="8" grace="unacc"/>${FOUR}`, FOUR.replace(/xml:id="(\w)"/g, 'xml:id="$1$1"')]));
+    g.run(new CycleHairpinCommand("g", "aa"));
+    expect(() => g.run(new HairpinMidCommand("g", "from"))).toThrow(/only a note, a chord or a rest with a written length has a middle/);
+  });
+
+  // The same day, later: "one end stays on a note" was the first build's refusal. By time at both ends the hairpin
+  // names no note where a reader draws from — so it names its two notes in @plist, and is found by them.
+  describe("both ends inside notes", () => {
+    const full = (score: CoreScore, m = 0) => marks(score, "hairpin", ["form", "startid", "tstamp", "endid", "tstamp2", "plist"], m).map((x) => x.replace(/\b\w+=/g, "")).join(" | ");
+    const both = () => {
+      const d = three();
+      d.run(new CycleHairpinCommand("a", "c"));
+      d.run(new HairpinMidCommand("a", "from"));
+      d.run(new HairpinMidCommand("c", "to"));
+      return d;
+    };
+
+    it("the second end goes inside too: by time at both ends, and the two notes named — either order of the two cells writes the same hairpin", () => {
+      const d = both();
+      expect(full(d.score)).toBe("cres - 3 - 1m+4 #a #c");
+      const ref = (id: string) => d.ctx().index.byId.get(id)!;
+      expect([hairpinMidAt(d.score, ref("a"), "from")?.el, hairpinMidAt(d.score, ref("c"), "to")?.el].map((el) => el && insideOf(el))).toEqual([["a", "c"], ["a", "c"]]);
+      expect([hairpinMidAt(d.score, ref("a"), "to"), hairpinMidAt(d.score, ref("c"), "from"), hairpinMidAt(d.score, ref("b"), "to")]).toEqual([null, null, null]);
+      const other = three();
+      other.run(new CycleHairpinCommand("a", "c"));
+      other.run(new HairpinMidCommand("c", "to"));
+      other.run(new HairpinMidCommand("a", "from"));
+      expect(full(other.score)).toBe("cres - 3 - 1m+4 #a #c");
+      // undone to the byte, one step each
+      d.undo(); d.undo();
+      expect(full(d.score)).toBe("cres #a - #c - -");
+      d.redo(); d.redo();
+      expect(full(d.score)).toBe("cres - 3 - 1m+4 #a #c");
+    });
+
+    it("each end goes on stepping, and comes back to its note: the hairpin names that note again, and the other end stays where it was", () => {
+      const d = both();
+      expect(d.run(new HairpinMidCommand("a", "from")).made).toEqual({ beat: "2", middle: false, next: "4" });
+      expect(full(d.score)).toBe("cres - 2 - 1m+4 #a #c");
+      d.run(new HairpinMidCommand("a", "from"));
+      expect(d.run(new HairpinMidCommand("a", "from")).made?.beat).toBeNull();
+      expect(full(d.score)).toBe("cres #a - - 1m+4 -"); // as "to" alone writes it: no @plist
+      d.run(new HairpinMidCommand("a", "from"));
+      expect(full(d.score)).toBe("cres - 3 - 1m+4 #a #c");
+      expect(d.run(new HairpinMidCommand("c", "to")).made?.beat).toBeNull(); // a half: its middle, then the note
+      expect(full(d.score)).toBe("cres - 3 #c - -");
+    });
+
+    it("the hairpin key on its two notes finds it — a decrescendo, then gone, never a second over it — and the flip key turns it from the note it starts inside", () => {
+      const d = both();
+      d.run(new CycleHairpinCommand("a", "c"));
+      expect(full(d.score)).toBe("dim - 3 - 1m+4 #a #c");
+      expect(flippableAt(d.score, d.ctx().index, "a").map((f) => f.kind)).toContain("hairpin");
+      d.run(new FlipPlaceCommand("a", "hairpin"));
+      expect(marks(d.score, "hairpin", ["place"])).toEqual(["place=above"]);
+      d.undo();
+      d.run(new CycleHairpinCommand("a", "c"));
+      expect(full(d.score)).toBe("");
+      d.undo();
+      expect(full(d.score)).toBe("dim - 3 - 1m+4 #a #c");
+    });
+
+    it("inside ONE note: the grid's hairpin with both ends moved in — bounded by each other, lit and taken off by the grid's cell", () => {
+      const d = three();
+      d.run(new HairpinAloneCommand("a", "dim"));
+      expect(d.run(new HairpinMidCommand("a", "from")).made).toEqual({ beat: "3", middle: true, next: "2" });
+      expect(full(d.score)).toBe("dim - 3 - 0m+5 #a");
+      expect(hairpinAloneOf(d.score.measures[0]!, "a")).toMatchObject({ form: "dim" });
+      // its end comes in: only the places after its start
+      expect(d.run(new HairpinMidCommand("a", "to")).made).toEqual({ beat: "4", middle: false, next: null });
+      expect(full(d.score)).toBe("dim - 3 - 0m+4 #a");
+      // and its start now has only the places before its end
+      expect(d.run(new HairpinMidCommand("a", "from")).made).toEqual({ beat: "2", middle: false, next: null });
+      expect(full(d.score)).toBe("dim - 2 - 0m+4 #a");
+      expect(d.run(new HairpinMidCommand("a", "to")).made?.beat).toBeNull(); // past its last place: to the note's end
+      expect(full(d.score)).toBe("dim - 2 - 0m+5 #a");
+      expect(d.run(new HairpinMidCommand("a", "from")).made?.beat).toBe("4"); // its end out of the way, the last place is open again
+      expect(d.run(new HairpinMidCommand("a", "from")).made?.beat).toBeNull();
+      expect(full(d.score)).toBe("dim #a - - 0m+5 -"); // the grid's own again
+      d.run(new HairpinMidCommand("a", "from"));
+      d.run(new HairpinAloneCommand("a", "dim")); // the cell it is lit under takes it off
+      expect(full(d.score)).toBe("");
+    });
+
+    it("Concone's turn with BOTH hairpins by time is no swell: the < that ends inside the held note is still found there, and each is taken off by itself", () => {
+      // p: a half, then the held half q. The < runs from p to the middle of q; the > lies inside q from its middle on.
+      const d = open(doc([two("p", "q"), WHOLE]));
+      d.run(new CycleHairpinCommand("p", "q"));
+      d.run(new HairpinMidCommand("q", "to"));
+      d.run(new HairpinAloneCommand("q", "dim"));
+      d.run(new HairpinMidCommand("q", "from"));
+      expect(full(d.score)).toBe("cres #p - - 0m+4 - | dim - 4 - 0m+5 #q");
+      const m = d.score.measures[0]!;
+      const [first, second] = childElements(m).filter((c) => c.tag === "hairpin");
+      // the same shape a swell under p would have, but for the note the second one names
+      expect(swellPartner(m, first!)).toBeNull();
+      expect(hairpinAloneOf(m, "p")).toMatchObject({ form: "cres", els: [first] });
+      expect(hairpinAloneOf(m, "q")).toMatchObject({ form: "dim", els: [second] });
+      expect(hairpinMidAt(d.score, d.ctx().index.byId.get("q")!, "to")?.el).toBe(first);
+      // the hairpin key on p–q changes the <, and writes no second one over it
+      d.run(new CycleHairpinCommand("p", "q"));
+      expect(full(d.score)).toBe("dim #p - - 0m+4 - | dim - 4 - 0m+5 #q");
+      d.run(new CycleHairpinCommand("p", "q"));
+      expect(full(d.score)).toBe("dim - 4 - 0m+5 #q");
+      d.undo(); d.undo();
+      // the > goes by the grid's cell on q, and the < stays
+      d.run(new HairpinAloneCommand("q", "dim"));
+      expect(full(d.score)).toBe("cres #p - - 0m+4 -");
+    });
+
+    it("a note under an end is deleted: the rest in its place is named, and the hairpin is found from it; the measure it ends in deleted, it goes", () => {
+      const d = both();
+      const before = d.snapshot();
+      d.run(new DeleteToRestsCommand(["c"]));
+      const rest = d.ctx().index.eventsAt(1, 1, 1)[1]!;
+      expect(full(d.score)).toBe(`cres - 3 - 1m+4 #a #${rest}`);
+      expect(hairpinMidAt(d.score, d.ctx().index.byId.get(rest)!, "to")).not.toBeNull();
+      d.run(new CycleHairpinCommand("a", rest));
+      d.run(new CycleHairpinCommand("a", rest));
+      expect(full(d.score)).toBe("");
+      d.undo(); d.undo(); d.undo();
+      expect(d.snapshot()).toBe(before);
+      d.run(new InsertMeasuresCommand(1, 1));
+      expect(full(d.score)).toBe("cres - 3 - 2m+4 #a #c");
+      d.undo();
+      d.run(new DeleteMeasuresCommand(1, 1));
+      expect(full(d.score)).toBe("");
+      d.undo();
+      expect(d.snapshot()).toBe(before);
+    });
+
+    it("copied with both its notes, under their copies' names — and left behind by a copy of one", () => {
+      const d = both();
+      const contexts = resolveContexts(d.score);
+      expect(copyBlock(d.score, contexts, { measureFrom: 0, measureTo: 0, staffFrom: 1, staffTo: 1 })!.controls).toHaveLength(0);
+      expect(copyBlock(d.score, contexts, { measureFrom: 1, measureTo: 1, staffFrom: 1, staffTo: 1 })!.controls).toHaveLength(0);
+      expect(copyBlock(d.score, contexts, { measureFrom: 0, measureTo: 1, staffFrom: 1, staffTo: 1 })!.controls.map((c) => c.el.attrs["plist"])).toEqual(["#a #c"]);
+      d.run(new DuplicateMeasuresCommand(0, 2));
+      const copy = marks(d.score, "hairpin", ["tstamp", "tstamp2", "plist"], 2)[0]!;
+      const [a2, c2] = [d.ctx().index.eventsAt(2, 1, 1)[0]!, d.ctx().index.eventsAt(3, 1, 1)[1]!];
+      expect(copy).toBe(`tstamp=3 tstamp2=1m+4 plist=#${a2} #${c2}`);
+      expect(full(d.score)).toBe("cres - 3 - 1m+4 #a #c");
+      // …and each is the one its own two notes' key reaches: the copy turned, the original as it was — no second one written over either
+      d.run(new CycleHairpinCommand(a2, c2));
+      expect([full(d.score, 0), marks(d.score, "hairpin", ["form", "plist"], 2)]).toEqual(["cres - 3 - 1m+4 #a #c", [`form=dim plist=#${a2} #${c2}`]]);
+      d.run(new CycleHairpinCommand("a", "c"));
+      expect([marks(d.score, "hairpin", ["form", "plist"], 0), marks(d.score, "hairpin", ["form", "plist"], 2)]).toEqual([["form=dim plist=#a #c"], [`form=dim plist=#${a2} #${c2}`]]);
+      d.undo(); d.undo();
+      d.undo();
+      d.run(new DuplicateMeasuresCommand(0, 1)); // one of its notes: the copy has none, and the original still ends where it did
+      expect([full(d.score, 0), full(d.score, 1)]).toEqual(["cres - 3 - 2m+4 #a #c", ""]);
+    });
+
+    it("pasted with both its notes: the paste's hairpin names the pasted notes, and their key reaches it", () => {
+      const d = both();
+      const frag = copyBlock(d.score, resolveContexts(d.score), { measureFrom: 0, measureTo: 1, staffFrom: 1, staffTo: 1 })!;
+      d.run(new DuplicateMeasuresCommand(1, 2)); // room after the two: measures 2 and 3 to paste over
+      expect(marks(d.score, "hairpin", ["plist"], 2)).toEqual([]);
+      d.run(new PasteReplaceMeasuresCommand(frag, 2, 1));
+      const [a2, c2] = [d.ctx().index.eventsAt(2, 1, 1)[0]!, d.ctx().index.eventsAt(3, 1, 1)[1]!];
+      expect([a2, c2].some((id) => id === "a" || id === "c")).toBe(false);
+      expect(marks(d.score, "hairpin", ["form", "tstamp", "tstamp2", "plist"], 2)).toEqual([`form=cres tstamp=3 tstamp2=1m+4 plist=#${a2} #${c2}`]);
+      const ref = (id: string) => d.ctx().index.byId.get(id)!;
+      expect([hairpinMidAt(d.score, ref(a2), "from"), hairpinMidAt(d.score, ref(c2), "to")].every((h) => h !== null)).toBe(true);
+      d.run(new CycleHairpinCommand(a2, c2));
+      expect([full(d.score, 0), marks(d.score, "hairpin", ["form"], 2)]).toEqual(["cres - 3 - 1m+4 #a #c", ["form=dim"]]);
+    });
+
+    it("two staves, each with a hairpin that ends by time at the same beat: each note's cell finds its own (found by the property pool)", () => {
+      // the upper staff: a hairpin from a quarter to the middle of a half note (beat 4); the lower: both ends inside its two half notes
+      const upper = `<note xml:id="u1" pname="c" oct="5" dur="4"/><note xml:id="u2" pname="d" oct="5" dur="4"/><note xml:id="u3" pname="e" oct="5" dur="2"/>`;
+      const lower = `<note xml:id="l1" pname="c" oct="3" dur="2"/><note xml:id="l2" pname="d" oct="3" dur="2"/>`;
+      const d = open(`<?xml version="1.0" encoding="UTF-8"?>
+<mei xmlns="http://www.music-encoding.org/ns/mei" meiversion="5.0"><music><body><mdiv><score>
+<scoreDef meter.count="4" meter.unit="4" keysig="0"><staffGrp><staffDef n="1" lines="5" clef.shape="G" clef.line="2"/><staffDef n="2" lines="5" clef.shape="F" clef.line="4"/></staffGrp></scoreDef>
+<section><measure n="1" xml:id="m1"><staff n="1"><layer n="1">${upper}</layer></staff><staff n="2"><layer n="1">${lower}</layer></staff></measure></section></score></mdiv></body></music></mei>`);
+      d.run(new CycleHairpinCommand("l1", "l2"));
+      d.run(new HairpinMidCommand("l1", "from"));
+      d.run(new HairpinMidCommand("l2", "to"));
+      d.run(new CycleHairpinCommand("u2", "u3")); // the upper staff's is written first in the measure's order below only if it came first: here it comes second…
+      d.run(new HairpinMidCommand("u3", "to"));
+      const ref = (id: string) => d.ctx().index.byId.get(id)!;
+      const staffOf = (id: string, end: "from" | "to") => hairpinMidAt(d.score, ref(id), end)?.el.attrs["staff"] ?? null;
+      expect([staffOf("u3", "to"), staffOf("l2", "to"), staffOf("l1", "from")]).toEqual(["1", "2", "2"]);
+      // …and the other order in the file: the upper staff's hairpin first among the measure's marks, as the pool had it
+      const m = d.score.measures[0]!;
+      const pins = m.children.filter((c): c is CoreElement => typeof c !== "string" && c.tag === "hairpin");
+      expect(pins.map((h) => h.attrs["staff"])).toEqual(["2", "1"]);
+      m.children = [...m.children.filter((c) => !pins.includes(c as CoreElement)), pins[1]!, pins[0]!];
+      expect([staffOf("u3", "to"), staffOf("l2", "to"), staffOf("l1", "from")]).toEqual(["1", "2", "2"]);
+      // the hairpin key on the lower staff's two notes turns the lower staff's, and leaves the upper one
+      d.run(new CycleHairpinCommand("l1", "l2"));
+      expect(marks(d.score, "hairpin", ["staff", "form"]).sort()).toEqual(["staff=1 form=cres", "staff=2 form=dim"]);
+    });
+
+    it("inside ONE note, duplicated: the copy's hairpin names the copy's note, and the grid's cell under that note takes it off", () => {
+      const d = three();
+      d.run(new HairpinAloneCommand("a", "cres"));
+      d.run(new HairpinMidCommand("a", "from"));
+      d.run(new HairpinMidCommand("a", "to"));
+      const one = marks(d.score, "hairpin", ["form", "tstamp", "tstamp2", "plist"], 0);
+      expect(one).toHaveLength(1);
+      expect(one[0]).toMatch(/plist=#a$/);
+      d.run(new DuplicateMeasuresCommand(0, 1));
+      const a2 = d.ctx().index.eventsAt(1, 1, 1)[0]!;
+      expect(marks(d.score, "hairpin", ["form", "tstamp", "tstamp2", "plist"], 1)).toEqual([one[0]!.replace("#a", `#${a2}`)]);
+      expect(hairpinAloneOf(d.score.measures[1]!, a2)?.form).toBe("cres");
+      expect(d.run(new HairpinAloneCommand(a2, "cres")).made).toBe("removed");
+      expect([marks(d.score, "hairpin", ["form"], 0), marks(d.score, "hairpin", ["form"], 1)]).toEqual([["form=cres"], []]);
+    });
+  });
+
+  it("a note a hairpin names is made a chord afterwards: the chord is the event, and the keys still find the hairpin (found by the property pool)", () => {
+    // by time at both ends: named in @plist
+    const d = three();
+    d.run(new CycleHairpinCommand("a", "c"));
+    d.run(new HairpinMidCommand("a", "from"));
+    d.run(new HairpinMidCommand("c", "to"));
+    d.run(new AddChordNoteCommand("a", "c", 5));
+    const chord = d.ctx().index.eventsAt(0, 1, 1)[0]!;
+    expect(chord).not.toBe("a");
+    expect(hairpinMidAt(d.score, d.ctx().index.byId.get(chord)!, "from")).not.toBeNull();
+    d.run(new CycleHairpinCommand(chord, "c"));
+    expect(marks(d.score, "hairpin", ["form", "plist"])).toEqual(["form=dim plist=#a #c"]);
+    d.run(new CycleHairpinCommand(chord, "c"));
+    expect(marks(d.score, "hairpin", ["form"])).toEqual([]);
+    // on its two notes: the key wrote a second hairpin over such a one until this day
+    const e = three();
+    e.run(new CycleHairpinCommand("a", "c"));
+    e.run(new AddChordNoteCommand("a", "c", 5));
+    const ch = e.ctx().index.eventsAt(0, 1, 1)[0]!;
+    e.run(new CycleHairpinCommand(ch, "c"));
+    expect(marks(e.score, "hairpin", ["form", "startid", "endid"])).toEqual(["form=dim startid=#a endid=#c"]);
+    // under one note alone: the grid's cell on the chord takes it off
+    const f = three();
+    f.run(new HairpinAloneCommand("a", "cres"));
+    f.run(new AddChordNoteCommand("a", "c", 5));
+    const fc = f.ctx().index.eventsAt(0, 1, 1)[0]!;
+    expect(hairpinAloneOf(f.score.measures[0]!, fc)?.form).toBe("cres");
+    f.run(new HairpinAloneCommand(fc, "cres"));
+    expect(marks(f.score, "hairpin", ["form"])).toEqual([]);
+  });
+
+  it("the note under an end is changed afterwards: the end stays at its beat, and is still that note's while the note sounds there", () => {
+    // a: a whole note, its hairpin starting at beat 3 (its middle). Made a dotted half, beat 3 is no longer its middle — it is still inside it.
+    const d = three();
+    d.run(new CycleHairpinCommand("a", "c"));
+    d.run(new HairpinMidCommand("a", "from"));
+    d.run(new ReplaceEntryCommand("a", { kind: "note", pname: "e", oct: 5, dur: "2", dots: 1 }));
+    expect(hp(d.score)).toBe("cres - 3 #c -");
+    const a = d.ctx().index.eventsAt(0, 1, 1)[0]!;
+    expect(midBeat(d.score, d.ctx().index.byId.get(a)!)).toBe("2.5");
+    expect(hairpinMidAt(d.score, d.ctx().index.byId.get(a)!, "from")).not.toBeNull();
+    // the hairpin key still finds it — a decrescendo, never a second one over it
+    d.run(new CycleHairpinCommand(a, "c"));
+    expect(hp(d.score)).toBe("dim - 3 #c -");
+    // and the cell moves it on from where it is: beat 3 is the dotted half's last place
+    expect(d.run(new HairpinMidCommand(a, "from")).made?.beat).toBeNull();
+    expect(hp(d.score)).toBe(`dim #${a} - #c -`);
+  });
+
+  it("the hairpin key on the same two notes finds it: a decrescendo, then gone — never a second hairpin over it", () => {
+    for (const [end, at] of [["from", "a"], ["to", "c"]] as const) {
+      const d = three();
+      d.run(new CycleHairpinCommand("a", "c"));
+      d.run(new HairpinMidCommand(at, end));
+      d.run(new CycleHairpinCommand("a", "c"));
+      expect(hp(d.score), end).toBe(end === "from" ? "dim - 3 #c -" : "dim #a - - 1m+4");
+      d.run(new CycleHairpinCommand("a", "c"));
+      expect(hp(d.score), end).toBe("");
+      d.undo();
+      expect(hp(d.score), end).toBe(end === "from" ? "dim - 3 #c -" : "dim #a - - 1m+4");
+    }
+  });
+
+  it("in the tiles: one that ends by time a measure on stops at the edge of its own tile, and arrives in the tile it ends in up to its beat", () => {
+    const d = three();
+    d.run(new CycleHairpinCommand("a", "c"));
+    d.run(new HairpinMidCommand("c", "to"));
+    expect(tileHairpins(d.score, 0)).toEqual(['form="cres" startid="#a" tstamp2="0m+5"']);
+    expect(tileHairpins(d.score, 1)).toEqual(['form="cres" tstamp2="0m+4" tstamp="0"']);
+    expect(tileHairpins(d.score, 2)).toEqual([]);
+    // a slice that holds both measures has it whole, as the file does
+    expect((synthesizeTile(d.score, resolveContexts(d.score), 0, 2).xml.match(/<hairpin [^>]*>/g) ?? []).join("")).toContain('tstamp2="1m+4"');
+    // and one that starts by time: from its beat to the tile's edge, and in from the barline to its note
+    d.run(new HairpinMidCommand("c", "to"));
+    d.run(new HairpinMidCommand("a", "from"));
+    expect(tileHairpins(d.score, 0)).toEqual(['form="cres" tstamp="3" tstamp2="0m+5"']);
+    expect(tileHairpins(d.score, 1)).toEqual(['form="cres" tstamp="0" endid="#c"']);
+  });
+
+  it("measures put between its ends, or taken out: it still ends in the measure it ended in — and goes with that measure", () => {
+    const d = three();
+    d.run(new CycleHairpinCommand("a", "c"));
+    d.run(new HairpinMidCommand("c", "to"));
+    const before = d.snapshot();
+    d.run(new InsertMeasuresCommand(1, 2));
+    expect(hp(d.score)).toBe("cres #a - - 3m+4");
+    expect(tileHairpins(d.score, 3)).toEqual(['form="cres" tstamp2="0m+4" tstamp="0"']);
+    d.run(new DeleteMeasuresCommand(1, 1));
+    expect(hp(d.score)).toBe("cres #a - - 2m+4");
+    d.undo(); d.undo();
+    expect(d.snapshot()).toBe(before);
+    d.redo();
+    expect(hp(d.score)).toBe("cres #a - - 3m+4");
+    d.undo();
+    // the measure it ends in is deleted: the hairpin goes, as one does whose last note went
+    d.run(new DeleteMeasuresCommand(1, 1));
+    expect(hp(d.score)).toBe("");
+    d.undo();
+    expect(d.snapshot()).toBe(before);
+    // a measure put BEFORE both, or after both, changes nothing of it
+    d.run(new InsertMeasuresCommand(0, 1));
+    expect(hp(d.score, 1)).toBe("cres #a - - 1m+4");
+    d.run(new InsertMeasuresCommand(4, 1));
+    expect(hp(d.score, 1)).toBe("cres #a - - 1m+4");
+  });
+
+  it("a copy that leaves the measure it ends in behind leaves it behind too; a copy of both measures has it", () => {
+    const d = three();
+    d.run(new CycleHairpinCommand("a", "c"));
+    d.run(new HairpinMidCommand("c", "to"));
+    const contexts = resolveContexts(d.score);
+    expect(copyBlock(d.score, contexts, { measureFrom: 0, measureTo: 0, staffFrom: 1, staffTo: 1 })!.controls).toHaveLength(0);
+    expect(copyBlock(d.score, contexts, { measureFrom: 0, measureTo: 1, staffFrom: 1, staffTo: 1 })!.controls.map((c) => c.el.attrs["tstamp2"])).toEqual(["1m+4"]);
+    d.run(new DuplicateMeasuresCommand(0, 1)); // m1 alone: its copy has no hairpin, and the original still ends in what was m2
+    expect([hp(d.score, 0), hp(d.score, 1)]).toEqual(["cres #a - - 2m+4", ""]);
+    d.undo();
+    d.run(new DuplicateMeasuresCommand(0, 2)); // both: the copy has one of its own, a measure on
+    expect(hp(d.score, 0)).toBe("cres #a - - 1m+4");
+    expect(marks(d.score, "hairpin", ["tstamp2"], 2)).toEqual(["tstamp2=1m+4"]);
+  });
+
+  it("the measure it ends in is cut to an upbeat: its end moves with that measure's time", () => {
+    // m2: a quarter rest, then a dotted half — its middle on beat 3.5; the rest cut, on beat 2.5
+    const d = open(doc([WHOLE, `<rest xml:id="r" dur="4"/><note xml:id="h" pname="d" oct="5" dur="2" dots="1"/>`]));
+    d.run(new CycleHairpinCommand("a", "h"));
+    d.run(new HairpinMidCommand("h", "to"));
+    expect(hp(d.score)).toBe("cres #a - - 1m+3.5");
+    const full = d.snapshot();
+    d.run(new ShortMeasureCommand(1, () => frac(1, 1)));
+    expect(hp(d.score)).toBe("cres #a - - 1m+2.5");
+    expect(hairpinMidAt(d.score, d.ctx().index.byId.get("h")!, "to")).not.toBeNull();
+    d.undo();
+    expect(d.snapshot()).toBe(full);
+  });
+
+  it("what goes with its notes: the note it names taken away takes it or hands it on, and the flip key turns it from the note it starts inside", () => {
+    const d = three();
+    d.run(new CycleHairpinCommand("a", "c"));
+    d.run(new HairpinMidCommand("a", "from"));
+    expect(flippableAt(d.score, d.ctx().index, "a").map((f) => f.kind)).toContain("hairpin");
+    d.run(new FlipPlaceCommand("a", "hairpin"));
+    expect(marks(d.score, "hairpin", ["place"])).toEqual(["place=above"]);
+    d.undo();
+    // the note it ENDS on becomes a rest: the hairpin is of the moment, and ends on the rest
+    d.run(new DeleteToRestsCommand(["c"]));
+    const rest = d.ctx().index.eventsAt(1, 1, 1)[1]!;
+    expect(hp(d.score)).toBe(`dim - 3 #${rest} -`.replace("dim", "cres"));
+    d.undo();
+    expect(hp(d.score)).toBe("cres - 3 #c -");
   });
 });

@@ -57,6 +57,22 @@ The same key makes a **short close**: when the voices share no rests at the star
 of the measure, the ones they share at its **end** go — the last bar that
 completes an upbeat, or a first ending cut short. Its number stays.
 
+**A rest the print has.** The key cannot tell a rest that is printed from one
+that is only filling the bar — so say it with the caret. With the caret on a rest
+that stands **before** the voice's notes, the cut stops in front of it: that rest
+is the measure's first event. On a rest **after** the notes, the cut starts
+behind it. With the caret on a note, every shared rest at that edge goes, as
+before.
+
+**A bar split in two.** A repeat sign in the middle of a bar leaves two short
+measures: the close before the sign and the upbeat after it. When the two
+together fill one measure of the meter, they are **one bar** and share its
+number, so the numbers after them match the print. Two short measures that each
+stand in an ending of their own are not one bar. The numbers are counted again
+whenever a measure is cut or filled, inserted, deleted, duplicated or pasted,
+when an ending is set, and when the meter changes — not when a file is merely
+opened.
+
 Press the key again on a short measure to fill it out: the rests come back (at
 the start of the first measure, at the end of any other), and a measure 0 is 1
 again.
@@ -184,8 +200,9 @@ one, for every voice of that staff together.
 - **Remove it**: **remove the ossia** in the voices box drops the small one. The
   measure's own text is never touched by adding or removing.
 
-The page view, playback and the exports show the measure's text only: the ossia
-lives in the edit view and in the saved file, where it is a standard MEI
+The **page view draws the ossia** as the print does, a small staff above the
+measure. Playback and the exports have the measure's text only. In the saved
+file it is a standard MEI
 `<ossia>` holding both texts — in the form other programs draw, the alternative
 as a small staff above the main one. (Files saved before December 2026 have the
 other MEI form, which other programs draw as an empty staff: open and save them
@@ -227,6 +244,15 @@ caret's note is under. To take such a change away, put the caret on the note aft
 it and pick the clef that was in force before. A beam runs across a clef change;
 a note cannot be lengthened or merged across one (remove the change first), a tie
 can cross it. The pen reads its pitches under the clef where it lands.
+
+**A clef before the piece's first note.** Some prints set the staff's clef and
+then, before the first note, another — the staff "is" a bass staff, and the piece
+begins in the treble. With the caret on the **first note of measure 1**, the clef
+select has a second group, **before the 1st note**: pick the clef there and it is
+written after the staff's own, in front of the first note; both are drawn. Pick
+the staff's own clef in that group to take it away. (The first group still
+changes the staff's own clef, as it always did.) The group is only there with
+the caret on a staff's first note of the piece.
 
 The clef is the **staff's**, whichever voice you put it in: every voice of the
 staff reads it from that moment, and one clef is drawn. (In the saved file the
@@ -271,3 +297,21 @@ sets under the title. <kbd>Tab</kbd> goes from one to the other and
 <kbd>Enter</kbd> in either writes both, as one undo step; empty the subtitle box
 to take the subtitle off. Page view prints it under the title. In the file it is
 a second `<title type="subordinate">`.
+
+Three more boxes follow, written with the same <kbd>Enter</kbd>:
+
+- the **dedication** — printed under the title and the subtitle, in the
+  subtitle's size: "(Gruß an Niels W. Gade.)". In the file it is one more title of the
+  title statement, `<title type="dedication">`. Give the piece a title first:
+  with no title at all, the dedication is the first line the header finds and is
+  printed at the title's size;
+- the **composer** — printed at the right, under the title (`<composer>` in the
+  file's title statement);
+- a **footnote** — printed small at the foot of the **first page** and nowhere
+  else: "*) The small notes may be left out." It is the first page's footer in
+  the file (`<pgFoot func="first">`). Where a file brings a page footer of
+  another make, the box refuses rather than write over it.
+
+Empty a box to take its text away. A text printed *over the music* — a heading
+between two pieces, a note over a measure — is not one of these: use
+[words](../marks/#words-directions-and-tempo) on a note.

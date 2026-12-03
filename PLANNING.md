@@ -139,9 +139,9 @@ cut, the user's to lift.
 | Bug 1, MIDI onto a rest · bug 2, extra accidentals · tied note's accidental | built (slices 1, 5) |
 | Bug 3, another voice's pitch | built (slice 2) — every edit, a key change included |
 | Bug 4, the voice's double barline | built |
-| Bug 5, a tuplet ending a measure · mixed values | built; ratios other than 3:2 and 6:4: not built, none met |
+| Bug 5, a tuplet ending a measure · mixed values | built; ratios other than 3:2 and 6:4: not built — none met in the first round, listed by the second; it waits (the table of 2026-12-02, slice 16) |
 | Bug 6, grace notes | built; small notes after a note, at a measure's end too: built (slice 15) — shift+M |
-| Bug 7, one chord note respelled · letter chords | built; one chord note by an octave: built (slice 15) — shift+J; one chord note on the OTHER STAFF: not built (the pitch pass reads one staff for a chord) |
+| Bug 7, one chord note respelled · letter chords | built; one chord note by an octave: built (slice 15) — shift+J; one chord note on the OTHER STAFF: built (slice 16) — `s` in shift+J's box, in a braced pair |
 | Bug 8, finger change on a stack | built — the last of the stack |
 | Bug 9, the last ending's double barline | built — with the barline key |
 | Bug 10, two slurs | not the editor's (the user: two voices) |
@@ -153,24 +153,24 @@ cut, the user's to lift.
 | *Not in the report — found beside it, 2026-11-27:* marks and ties left on a note an edit took away · a duplicated measure's marks naming the original's notes | built (slice 11) |
 | Double and final barlines · C and ¢ · pickups and short measures | built (slices 6, 3) |
 | Invisible rests in a partial voice (36 pieces) | built (slice 5) — `u`; a whole measure: the voice's ranges |
-| A clef inside a measure (21) | built (slice 6) — the clef select, where the caret is |
+| A clef inside a measure (21) | built (slice 6) — the clef select, where the caret is; before the piece's FIRST note: built (slice 16) — the select's second group, at a staff's first event of measure 1; a clef for one ending only: waits |
 | Placement below the staff (43) · a hairpin above · breath marks and caesuras (10) | built (slice 7) — a default for fingerings, `k`, `y` |
 | Dynamics beyond p mp mf f (31) | built (slice 7) — a grid on alt+p, the user's design |
 | Finger sequences over one note · a pedal on a note of the other staff | built (slice 15) — shift+K puts a note's fingers in a row; a pedal sign is drawn under the lower staff of a brace, whichever hand's note it is on |
 | Text directions and tempo words (43) | built (slice 8) — two lanes, `@battuta/plugin-words`, api 1.3.13 |
-| A tempo unit other than the quarter (19) · a tempo that changes | the unit: built (slice 15) — the tempo box takes `2=66`, `4.=54`; a tempo that CHANGES (2 times): not built — it needs a gesture of its own, the user's to choose |
-| Cross-staff notes, chords and beams (16) | built (slice 9) — the user's gesture: a selection across two staves, then alt+b; nothing moves between voices |
+| A tempo unit other than the quarter (19) · a tempo that changes | the unit: built (slice 15) — the tempo box takes `2=66`, `4.=54`; a tempo that CHANGES: built (slice 16) — the + beside the tempo button, the user's design; one the print gives no number for: the speed in parentheses in that box, `(72)`, played and not printed (slice 16); a GRADUAL change: not built, and said so to the transcribers |
+| Cross-staff notes, chords and beams (16) | built (slice 9) — the user's gesture: a selection across two staves, then alt+b; nothing moves between voices; the rests between the run's notes go along, and loudness and words stay with the hand (slice 16) |
 | *The Held list — lifted by the user, 2026-11-27 ("yes": every bug includes it). Each was rendered ONCE in Verovio from the MEI it would be: the file was accepted and the element's class emitted — not that the attribute changed the drawing (a delayed turn, a fermata at a barline), and for the dynamic's parentheses not even that. None has a key or a design yet:* | |
 | Editorial parentheses (13) · ties across voices (9) · an arpeggio across voices or staves (8) · glide and voice-leading lines | built (slice 12) — `)`, `t` and `w` on two events of different voices, shift+L; parentheses round a HAIRPIN (eleven of the campaign's) are not drawn by Verovio: the editor's hairpin is written DASHED instead (the user, 2026-11-27: "we can use the classical lform=\"dashed\"") — `)` on a hairpin selected from end to end |
 | A double barline inside a measure (2) · a delayed turn · an accidental on an ornament · a fermata over a barline · finger and hand brackets | built (slice 12) — alt+l's one cycle, `w`'s last step, shift+W, shift+H, `z` |
 | Slurs and ties into an ending | built (slice 14) — an arc open at one end, alt+s and alt+t on one note; not the true link, which Verovio draws across the whole first ending |
 | Two dynamics on one note | decided (the user: "the last to come") — a note has one dynamic, and the last written replaces it, by any way in |
 | D.C. qualifiers · dedications · m.d./m.s. · dashed extenders | words: with slice 8's lane; a direction's dashed line: built (slice 15) — `q` on a run from the words' note; a tempo word has none (Verovio draws none) |
-| Footnotes and subtitles — the page head | the subtitle: built (slice 15) — a second box beside the title, MEI's subordinate title; dedications and footnote TEXT: not built — an encoded page header and a footer change every score's page, the user's to decide (a footnote's marker is a direction) |
+| Footnotes and subtitles — the page head | the subtitle: built (slice 15) — a second box beside the title, MEI's subordinate title; the composer line and ONE footnote's text, at the foot of the first page: built (slice 16) — two more boxes; a file that brings a footer of its own is refused; a dedication: built (slice 16) — a fifth box, printed under the title and the subtitle; a heading inside a piece: not built, said to be impossible to the transcribers (a footnote's marker is a direction) |
 | One notehead for two voices | not a gap (the user, 2026-11-27: "you have the note in every voice I think this is already possible") — the note is entered in each voice; rendered once: a quarter G in each of two voices, Verovio sets both heads at one place, and one is seen |
 | A substitution drawn as an arc | built as text (the user: "normarlly is a '-' like 1-2") — the finger-change key writes it (bug 8) |
 | Voice-leading lines | built (slice 12) — a `<gliss>` from note to note on shift+L (a `<line>` is not drawn by Verovio; the user chose the gliss) |
-| An ossia | built (slice 12) — per staff and per measure, for every voice of it; made, swapped and removed from the voices box; drawn small at the top of its measure and swapped in by a click; in the file as MEI's `<ossia>`, never in what Verovio is given |
+| An ossia | built (slice 12) — per staff and per measure, for every voice of it; made, swapped and removed from the voices box; drawn small at the top of its measure and swapped in by a click; in the file as MEI's `<ossia>` — the measure-level form since slice 16 — and given to Verovio for the page view only (slice 16) |
 
 ### Slice 1 — The pitch played is the pitch saved
 
@@ -1239,15 +1239,147 @@ flip grid, which makes a fingered note `k` `k`; that the memory of the
 app's own signs is not in the file; a file in the old ossia form being
 rewritten on its first save.
 
-**Open, the user's:** join and break for beams (a key each); a hairpin
-that ends inside a held note; a tie's and an articulation's side (each
-needs an element of its own in the file); the ossia in page view, which
-the new form makes possible; and, from before, a tempo change inside a
-piece and text over the piece.
+**Open then, the user's** (all decided the same day, below): join and
+break for beams (a key each); a hairpin that ends inside a held note; a
+tie's and an articulation's side (each needs an element of its own in
+the file); the ossia in page view, which the new form makes possible;
+and, from before, a tempo change inside a piece and text over the piece.
 
-**Not done:** the tablets have none of this round; the stale-naturals
-rule rests on a mechanism I reproduced, not on a replay of the
-transcribers' driver.
+**Then, the same day — the user: "for the tempo I think we can add a
+small + in the side of tempo that will add a tempo where the caret is".**
+Built: the + writes a printed metronome mark at the caret's event, on
+the same element as its tempo words when it has some. *Mine, to veto:*
+that it is always printed (the campaign's No. 40 has words and a printed
+M.M. on one note, which a silent speed could not write); that it is
+refused at the piece's first note. *What it leaves open, the user's:* a
+speed for tempo words whose print gives no number, and a gradual change.
+
+**Then the gaps — the user: "Ok for the proposal, let's also add the no
+rule proposed to the fixes to see if we can find a workaround with the
+transcribers".** The proposal was a table of thirteen things the reports
+could not write, one rule each. Built, all thirteen (the changelog has
+each with its file form and its limits): the side of a tie and of an
+articulation in `k`'s grid; the composer and a footnote in the title
+box; beams by hand; rests going across the staves with their run;
+loudness and words on a cross-staff note staying with the hand; one
+note of a chord on the other staff; a hairpin between voices or staves;
+a hairpin from or to the middle of a note; alt+c keeping the caret's
+rest; a tuplet's number hidden; `rf`, a third dot and the double flat;
+two short measures that fill one counting as one bar; the ossia in page
+view. The six kinds with no rule went to the transcribers as
+workarounds to try.
+
+*Mine, to veto* — where I built less, or other, than the table's line:
+- the break key is alt+shift+B, and alt+b on a selection in one voice of
+  one measure now joins where it beamed by the meter;
+- "a mark on a cross-staff note" is built for dynamics, hairpins, words,
+  tempo words and chord symbols only — a fingering, a fermata, an
+  ornament, a slur and a tie stay with the notehead;
+- "text over the piece" is the composer and one footnote, nothing else;
+- the hairpin's middle is two tapped cells (`½→` `→½`), is kept at its
+  beat, and leaves one end on a note;
+- a hidden tuplet number takes its bracket with it;
+- two measures of one bar carry the same number, and a file is counted
+  again only by its next edit of the measures (a cut, an insert, a
+  delete, a duplicate, a paste, an ending, a meter), not on opening;
+- `k`'s cells are in a new order.
+
+*What it left open* (taken up next): a hairpin with both ends inside
+notes, or an end elsewhere than the middle; a beam over a rest or a
+barline; No. 40's numbers; headings and dedications; a tempo change the
+print gives no number for; the one-slash tremolo; tuplets other than 3:2
+and 6:4; a clef before the first note, or for one volta; a fingering
+stack split above and below, fingers beside a chord. And the startup
+bundle stood at 499.2 kB of 500.
+
+**Then what the gaps left — the user: "Ok let's try to fix this, every
+row looks reasonable, and yes let's see if we can move some parts to
+late loading and increase the start budget if needed".** The rows were
+that list as a table of thirteen, each with a verdict: build, wait, or
+tell the transcribers it cannot be done. Built, seven (the changelog
+has each with its file form, what was rendered first, and its limits):
+a hairpin's end at the middle or a beat inside its note, and both ends
+inside notes; a rest between the notes under a hand beam; a dedication;
+a tempo change played and not printed, `(72)`; a tremolo's slashes; a
+clef before the piece's first note; one finger of a stack turned by
+itself. Waiting, as the table said: tuplets other than 3:2 and 6:4; a
+clef for one ending. Said to be impossible, to the transcribers, each
+with what to write instead: a heading inside a piece, a gradual tempo
+change, fingers beside a chord.
+
+*The startup bundle was at 487.8 kB of 500 after these seven (491.6
+with the beam over a barline, below); the ceiling was not raised.*
+Tuplets, the measure and beat repeats, the breath mark, an ending's
+bracket and adding or removing a staff moved to the part of core that
+loads after startup (484.6 kB with them out; the seven rows took 3.2
+back). There were 12.2 kB of room; 8.4 now.
+
+*Mine, to veto* — what the table's line did not say and I chose:
+- a hairpin with both ends by time names its two notes in `@plist`
+  (how the editor finds it, and tells it from a swell's second half);
+- the places inside a note are its middle and the measure's beats, and
+  the same cell STEPS through them — it no longer puts the end back at
+  once;
+- `(72)` is for the + box only: the piece's own tempo is always
+  printed; nothing on the page shows an unprinted speed, only the +
+  button with the caret on its note; and emptying a note's tempo words
+  takes its unprinted speed with them;
+- a tremolo's slashes are on shift+W, the ornament's accidental key —
+  "♯♭ orn/trem" under the panel's shift latch;
+- the clef before the first note is a second group in the clef select,
+  shown only at a staff's first event of measure 1;
+- `k`'s grid has a cell per finger right after the stack's own, which
+  moves the numbers of the later cells on such a note;
+- under a hand beam only the rests BETWEEN notes go along;
+- the dedication is `<title type="dedication">`, and prints at the
+  title's size in a piece that has no title.
+
+**A beam over a barline: decided and built.** It was left open — the
+table said "page view only" and named no gesture, and each candidate
+changed something settled the same day. The user (2026-12-02): "Ok for
+A" — alt+b on a one-voice selection that reaches into the next measure.
+Built 2026-12-03: the same join, over ONE barline, written as a
+`<beamSpan>` in the measure the beam starts in that names every note
+under it (`@plist`); the notes' own `<beam>`s are lifted. It is as
+short-lived as any hand beam — whatever lifts the beams of either
+measure takes it — and it is of its notes: gone with any of them, or
+when a measure comes between its two. This REVERSES what the round's
+second group wrote and checked (such a selection beamed both measures
+by the meter); three measures or more, or several voices, still do.
+The startup bundle took the lift rule: 491.6 kB of 500, 8.4 kB of room,
+the ceiling where it was.
+
+*Mine, to veto* — what "A" did not say and I chose:
+- edit view draws each measure's PART of the beam (a pair at the
+  barline beamed, one note alone with its flag) where the table had
+  flags only; the one beam across the barline is the page view's, and
+  the notice says so;
+- what a lifted beam over a barline leaves in the measure that was NOT
+  edited is beamed when two notes are left there — so a rhythm edit in
+  one measure writes a `<beam>` in its neighbour;
+- the break key ends it too: at the barline two plain beams are left,
+  elsewhere the side that still crosses stays over the barline;
+- when the stranded pass takes it (a note of it gone or made a grace
+  note, a measure put between) its notes are left unbeamed;
+- it is copied with both its measures, and not with one;
+- not built: a beam over more than one barline, and one that begins or
+  ends inside a tuplet it does not hold whole.
+
+**The transcribers' two open questions: answered.** Unprinted speeds
+for "Più lento" and the like, and stepped speeds for a ritardando — the
+user: "yes to both for the transcribers to keep logging I'm going to
+try new transcription later so we can added as we found them". Nothing
+is built for either; the transcribers' file tells them to write the
+words, keep logging, and add no speeds for now.
+
+**Not done:** the tablets have none of this round — they are tested
+once, with the phase's fixes written; every action of it has a button,
+a cell or a select to tap, and one row has no touch equivalent yet — a
+hairpin between two voices or two staves needs the same two-note pick
+as the four gestures named above. Neither the stale-naturals rule nor
+the rows were checked against a replay of the transcribers' driver —
+the first rests on a mechanism I reproduced, the rows on their own
+tests and pages.
 
 ### Exit criteria
 

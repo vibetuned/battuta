@@ -8,6 +8,8 @@ import { CoreElement, childElements, deepClone, hashString, serialize } from "./
 import { CoreScore } from "./score.js";
 import { MeasureContext, contextHash } from "./context.js";
 import { addClefCopies } from "./clefs.js";
+import { reachOf } from "./swell.js";
+import { spanNotes } from "./beam.js";
 
 const MEI_NS = "http://www.music-encoding.org/ns/mei";
 const STRIP_TAGS = new Set(["label", "labelAbbr", "pgHead", "pgHead2", "pgFoot", "pgFoot2", "grpSym"]);
@@ -140,6 +142,8 @@ interface SpanEnd {
   el: CoreElement;
   measureIndex: number;
   endRef: string;
+  /** A span that ends by TIME in a later measure (`tstamp2` "1m+2" — a hairpin that ends inside a note): that measure, and the beat. */
+  far?: [number, string];
 }
 
 /**
@@ -159,7 +163,9 @@ function getSpanEndIndex(score: CoreScore): SpanEnd[] {
     for (const child of childElements(measure)) {
       if (!SPAN_TAGS.has(child.tag)) continue;
       const endRef = stripHash(child.attrs["endid"]);
+      const far = reachOf(child.attrs["tstamp2"]);
       if (endRef) index.push({ el: child, measureIndex, endRef });
+      else if (far && far[0] > 0) index.push({ el: child, measureIndex, endRef: "", far: [measureIndex + far[0], far[1]] });
     }
   });
   spanEndIndexCache.set(score.measures, index);
@@ -175,7 +181,23 @@ function getSpanEndIndex(score: CoreScore): SpanEnd[] {
  * pass entirely over the slice are not drawn (accepted, like system breaks).
  * Mutates the (cloned) measures in place.
  */
-function segmentControlEvents(measures: CoreElement[], beatsPerMeasure: number, incomingCandidates: SpanEnd[]): void {
+/**
+ * A beam over a barline (`<beamSpan>`, handbeam.ts) in a slice: the beam is
+ * drawn over the notes it names, and only those in the slice can be — so
+ * each slice shows its part, a beam when two notes are there (rendered
+ * 2026-12-02: Verovio beams exactly the notes of the list; one note alone
+ * keeps its flag). The one beam across the barline is the page view's.
+ */
+function clipBeamSpan(span: CoreElement, ids: ReadonlySet<string>): boolean {
+  const all = spanNotes(span);
+  const here = all.filter((id) => ids.has(id));
+  if (here.length === all.length) return true;
+  if (here.length < 2 || span.attrs["plist"] === undefined) return false;
+  Object.assign(span.attrs, { startid: `#${here[0]}`, endid: `#${here[here.length - 1]}`, plist: here.map((id) => `#${id}`).join(" ") });
+  return true;
+}
+
+function segmentControlEvents(measures: CoreElement[], beatsPerMeasure: number, incomingCandidates: SpanEnd[], from: number, before?: CoreElement): void {
   const ids = new Set<string>();
   const staffOf = new Map<string, string>();
   const perMeasureIds: Set<string>[] = measures.map((m) => {
@@ -196,11 +218,17 @@ function segmentControlEvents(measures: CoreElement[], beatsPerMeasure: number, 
   measures.forEach((measure, k) => {
     measure.children = measure.children.filter((child) => {
       if (typeof child === "string" || child.tag === "staff") return true;
+      if (child.tag === "beamSpan") return clipBeamSpan(child, ids);
       const start = stripHash(child.attrs["startid"]);
       const end = stripHash(child.attrs["endid"]);
       const startIn = start === undefined || ids.has(start);
       const endIn = end === undefined || ids.has(end);
-      if (startIn && endIn) return true;
+      if (startIn && endIn) {
+        // a span that ends by time PAST the slice ("1m+2") ends, here, where the slice does — as one that names a note past it
+        const far = SPAN_TAGS.has(child.tag) && end === undefined ? reachOf(child.attrs["tstamp2"]) : null;
+        if (far && k + far[0] >= measures.length) child.attrs["tstamp2"] = `${measures.length - 1 - k}m+${beatsPerMeasure + 1}`;
+        return true;
+      }
       // point events: keep only if anchored — and so are words, unless they have a line to a later note; even
       // then the element is kept only where it STARTS (its line arrives in a later tile as a stub without them)
       if (!SPAN_TAGS.has(child.tag) || (WORDED_SPANS.has(child.tag) && (end === undefined || !startIn))) return startIn;
@@ -221,15 +249,25 @@ function segmentControlEvents(measures: CoreElement[], beatsPerMeasure: number, 
   // Inject incoming continuations: events living BEFORE the slice whose end
   // note is inside it. The stub is anchored at tstamp 0 of the end's measure.
   for (const candidate of incomingCandidates) {
-    const k = perMeasureIds.findIndex((set) => set.has(candidate.endRef));
-    if (k < 0) continue;
+    const k = candidate.far ? candidate.far[0] - from : perMeasureIds.findIndex((set) => set.has(candidate.endRef));
+    if (k < 0 || k >= measures.length) continue;
     const stub = deepClone(candidate.el);
     delete stub.attrs["startid"];
     delete stub.attrs["xml:id"]; // avoid duplicating the original event's id
     stub.attrs["tstamp"] = "0";
+    if (candidate.far) stub.attrs["tstamp2"] = `0m+${candidate.far[1]}`; // it ends by time: at its beat of this measure
     if (WORDED_SPANS.has(stub.tag)) stub.children = []; // "cresc." is printed once, where it starts: here only its dashes arrive
     ensureStaff(stub, candidate.endRef);
     measures[k]!.children.push(stub);
+  }
+
+  // a beam over the barline INTO the slice is written in the measure before it: its part here
+  for (const span of before ? childElements(before) : []) {
+    if (span.tag !== "beamSpan") continue;
+    const stub = deepClone(span);
+    delete stub.attrs["xml:id"];
+    const k = clipBeamSpan(stub, ids) ? perMeasureIds.findIndex((set) => set.has(stripHash(stub.attrs["startid"]) ?? "")) : -1;
+    if (k >= 0) measures[k]!.children.push(stub);
   }
 
   stubEdgeTies(measures, beatsPerMeasure);
@@ -326,7 +364,7 @@ export function synthesizeTile(score: CoreScore, contexts: MeasureContext[], fro
   for (const m of measures) addClefCopies(m); // a clef inside a measure is every voice's (clefs.ts): the clone carries the copies
   const firstStaff = ctx.values().next().value;
   const incoming = getSpanEndIndex(score).filter((s) => s.measureIndex < from);
-  segmentControlEvents(measures, Number(firstStaff?.meter.count ?? "4") || 4, incoming);
+  segmentControlEvents(measures, Number(firstStaff?.meter.count ?? "4") || 4, incoming, from, score.measures[from - 1]);
   // Measures living inside an <ending> keep their volta bracket in the
   // slice (per-measure tiles show a bracket segment, like other spans).
   const sliced = measures.map((m, i) => {

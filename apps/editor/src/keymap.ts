@@ -37,11 +37,11 @@ export const defaultKeymap = (layout: Layout): Record<string, KeyBinding> => {
     inputMode: { keys: ["i"], label: "toggle note input (also Insert)", group: "entry" },
     rest: { keys: ["r"], label: "enter a rest (also numpad 0)", group: "entry", when: "input mode" },
     // "u", unseen: free in both layouts and in every plugin, and no pitch letter.
-    hideRest: { keys: ["u"], label: "hide / show a rest (an invisible rest: the silence of a partial voice)", group: "entry" },
+    hideRest: { keys: ["u"], label: "hide / show a rest (an invisible rest: the silence of a partial voice) · on a note of a tuplet: its number", group: "entry" },
     durations: { keys: ["1–7"], label: "duration (7=whole … 1=64th)", group: "entry", when: "input mode · physical digit row/numpad", locked: true },
     pitches: { keys: ["a–g"], label: "enter pitch", group: "entry", when: "input mode · shift+A–G adds chord notes", locked: true },
     // AZERTY has no unshifted "." — ":" is; the bare "." stays for the numpad.
-    dot: { keys: az ? [":", "."] : ["."], shift: false, label: "augmentation dot", group: "entry" },
+    dot: { keys: az ? [":", "."] : ["."], shift: false, label: "augmentation dot: one → two → three → none", group: "entry" },
     sharp: { keys: ["s"], label: "sharp ♯", group: "accidentals" },
     flat: { keys: ["v", "f"], label: "flat ♭", group: "accidentals" },
     natural: { keys: ["n"], label: "natural ♮", group: "accidentals" },
@@ -49,8 +49,10 @@ export const defaultKeymap = (layout: Layout): Record<string, KeyBinding> => {
     respell: { keys: ["j"], label: "respell: the same pitch under its other name (G♯ ↔ A♭)", group: "accidentals" },
     // One note of a chord by an octave (the Album campaign's bug 7, its last part, 2026-11-27): shift + the key that
     // renames one chord note asks which note, and the arrows move it.
-    chordNoteOctave: { keys: ["J"], label: "one note of a chord by an octave: ←/→ which · ↑/↓ move it", group: "accidentals" },
+    chordNoteOctave: { keys: ["J"], label: "one note of a chord: ←/→ which · ↑/↓ by an octave · s on the other staff", group: "accidentals" },
     slurDoubleSharp: { keys: ["S"], label: "slur (selection) / double sharp 𝄪", group: "accidentals" },
+    // shift+V beside shift+S (2026-12-02): the double flat, on the flat's own key. Not a pitch letter, and no plugin's.
+    doubleFlat: { keys: ["V"], label: "double flat 𝄫", group: "accidentals" },
     tie: { keys: ["t"], label: "tie · tie chain (selection)", group: "marks" },
     // An arc open at one end, on one note (the user, 2026-11-27): the half of a slur or a tie that print
     // sets where a repeat or an ending cuts it — alt + the span's letter.
@@ -68,7 +70,7 @@ export const defaultKeymap = (layout: Layout): Record<string, KeyBinding> => {
     tenuto: { keys: ["="], label: "tenuto", group: "marks" },
     fermata: { keys: ["h"], label: "fermata", group: "marks" },
     // "k" and "y": free in both layouts and in every plugin; ctrl+y is redo, the plain key was nobody's.
-    flipPlace: { keys: ["k"], label: "flip to the other side of the staff (fingering · fermata · dynamic · hairpin · words · slur · tuplet number · stem — asks which, when several)", group: "marks" },
+    flipPlace: { keys: ["k"], label: "flip to the other side of the staff (fingering · fermata · dynamic · hairpin · words · articulation · slur · tie · tuplet number · stem — asks which, when several)", group: "marks" },
     // Fingers in a row over one note — "131" over a mordent (the Album campaign, 2026-11-27): shift + the key that
     // turns a fingering over turns a stack of them into a row, and back.
     fingerRow: { keys: ["K"], label: "fingers in a row ↔ stacked (in a row, alt+shift+1–5 adds at its end)", group: "marks" },
@@ -84,7 +86,7 @@ export const defaultKeymap = (layout: Layout): Record<string, KeyBinding> => {
     parentheses: { keys: [")"], label: "editorial parentheses (accidental · dynamic) · a hairpin dashed", group: "marks" },
     // shift+W, shift+H: the ornament key's and the fermata key's shifted neighbours. "z": the bracket — the user,
     // 2026-11-27: "we need to find a free key … is not really important which one it is if is documented".
-    ornamentAccid: { keys: ["W"], label: "the ornament's accidental: ♯ ♭ ♮ above (then below)", group: "marks" },
+    ornamentAccid: { keys: ["W"], label: "the ornament's accidental: ♯ ♭ ♮ above (then below) — on a tremolo: its slashes, 1 · 2 · 3", group: "marks" },
     barlineFermata: { keys: ["H"], label: "fermata over the barline (on the measure's last note)", group: "marks" },
     bracket: { keys: ["z"], label: "bracket beside a chord: whole → two neighbours → none", group: "marks" },
     coda: { keys: ["o"], label: "coda → To Coda → segno → fine → D.S. → D.C.", group: "marks" },
@@ -93,7 +95,7 @@ export const defaultKeymap = (layout: Layout): Record<string, KeyBinding> => {
     intensity: { keys: ["I"], label: "attack intensity: sf → sfz → rinf → rfz", group: "marks" },
     // alt+p (the user, 2026-11-27: "alt+p to open a grid selection"). Until then alt+p wrote a p in input
     // mode, by a rule with no row here; that binding is this one now, in both modes. alt+f still writes f.
-    dynamicsGrid: { keys: ["p"], alt: true, label: "dynamics grid: pp … fff · fp · sfp · sf · sfz · fz · rinf · rfz · a hairpin under one note: < > <>", group: "marks" },
+    dynamicsGrid: { keys: ["p"], alt: true, label: "dynamics grid: pp … fff · fp · sfp · sf · sfz · fz · rf · rinf · rfz · a hairpin under one note: < > <> · a hairpin from / to the middle of a note: ½→ →½", group: "marks" },
     pedal: { keys: ["P"], label: "pedal (selection) · one note: Ped. → ✱Ped. → ✱", group: "marks" },
     simile: { keys: az ? ["ù"] : ["'"], label: "simile slash (one beat)", group: "repeats" },
     measureRepeat: { keys: az ? ["%"] : ['"'], label: "measure repeat % → %%", group: "repeats" },
@@ -116,7 +118,8 @@ export const defaultKeymap = (layout: Layout): Record<string, KeyBinding> => {
     afterNote: { keys: ["M"], label: "small note AFTER a note (2 selected): plain → slashed → none", group: "rhythm" },
     split: { keys: ["x"], label: "split in half", group: "rhythm" },
     tuplet: { keys: ["T"], label: "triplet at the caret · 3:2 / 6:4 of a selection", group: "rhythm" },
-    beam: { keys: ["b"], alt: true, label: "auto-beam measure · cross-staff (a selection across two staves)", group: "rhythm" },
+    beam: { keys: ["b"], alt: true, shift: false, label: "auto-beam measure · one beam (a selection in one voice, in a measure or over one barline) · cross-staff (a selection across two staves)", group: "rhythm" },
+    breakBeam: { keys: ["b"], alt: true, shift: true, label: "break the beam before the caret's note", group: "rhythm" },
     fingering: { keys: ["⌥1–5"], label: "fingering (shift adds)", group: "marks", locked: true },
     fingerChange: { keys: ["⌥6–0"], label: "finger change 3-1 (6–0 = new finger 1–5)", group: "marks", locked: true },
     durationStep: { keys: ["⌥←/→"], label: "shorten / lengthen duration", group: "rhythm", locked: true },

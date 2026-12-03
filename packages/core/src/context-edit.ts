@@ -21,6 +21,7 @@ import { EVENT_TAGS, type EventIndex } from "./events.js";
 import { Command, CommandContext, DirtyRegion } from "./commands.js";
 import { validateMeasureDurations } from "./durations.js";
 import { ensureIds, MintedIds } from "./ids.js";
+import { recountMeasures, restoreNumbers, type NumberMemento } from "./arrange.js";
 
 export interface ClefSpec {
   shape: string;
@@ -102,6 +103,7 @@ export class ChangeContextCommand implements Command {
   private attrMementos: AttrMemento[] = [];
   private removedChildren: RemovedChild[] = [];
   private insertedDefs: InsertedDef[] = [];
+  private renumbered: NumberMemento = null;
 
   constructor(
     private readonly measureIndex: number,
@@ -245,6 +247,8 @@ export class ChangeContextCommand implements Command {
     }
     // Inserted defs must enter the score's item walk for the resolver.
     if (this.insertedDefs.length) refreshScore(ctx.score);
+    // two short measures are one bar when they fill a measure OF THE METER IN FORCE: a new meter counts again
+    if (spec.meter) this.renumbered = recountMeasures(ctx.score);
     // Context propagates downstream; an inline clef also touches the
     // PREVIOUS measure's content (the glyph before the barline).
     const from = Math.max(0, this.spec.clef && this.measureIndex > 0 ? this.measureIndex - 1 : this.measureIndex);
@@ -252,6 +256,8 @@ export class ChangeContextCommand implements Command {
   }
 
   revert(ctx: CommandContext): DirtyRegion[] {
+    restoreNumbers(this.renumbered);
+    this.renumbered = null;
     for (const d of this.insertedDefs) {
       const i = d.parent.children.indexOf(d.el);
       if (i >= 0) d.parent.children.splice(i, 1);

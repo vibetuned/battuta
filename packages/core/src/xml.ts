@@ -245,3 +245,10 @@ export function hashString(s: string): string {
   for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0;
   return (h >>> 0).toString(36);
 }
+
+/**
+ * Where an event's articulations are written: its own @artic — or, once a
+ * side of the staff is written for them (flip.ts, 2026-12-02), its <artic>
+ * child, which then holds both the marks and the side.
+ */
+export const articHome = (el: CoreElement): CoreElement => childElements(el).find((c) => c.tag === "artic") ?? el;

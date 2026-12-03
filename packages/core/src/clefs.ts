@@ -38,6 +38,8 @@ interface Timed {
   el: CoreElement;
   parent: CoreElement;
   onset: Fraction;
+  /** When it ends: its onset and its written length, as its tuplets scale it. */
+  end: Fraction;
 }
 interface ClefAt {
   el: CoreElement;
@@ -60,8 +62,9 @@ function timesIn(layer: CoreElement): { events: Timed[]; clefs: ClefAt[] } {
       } else if (TIMED.has(c.tag)) {
         for (const p of pending) p.moment = onset;
         pending = [];
-        events.push({ el: c, parent: el, onset });
-        onset = fAdd(onset, fMul(eventDuration(c) ?? F0, scale));
+        const end = fAdd(onset, fMul(eventDuration(c) ?? F0, scale));
+        events.push({ el: c, parent: el, onset, end });
+        onset = end;
       } else if (c.tag === "tuplet") {
         walk(c, fMul(scale, frac(Number(c.attrs["numbase"] ?? "2") || 2, Number(c.attrs["num"] ?? "3") || 3)));
       } else {
@@ -72,6 +75,21 @@ function timesIn(layer: CoreElement): { events: Timed[]; clefs: ClefAt[] } {
   walk(layer, frac(1, 1));
   return { events, clefs };
 }
+
+/** An event of a measure with when it starts and ends, whichever staff and voice it is in — null when it is not in the measure. */
+export function timedIn(measure: CoreElement, id: string): { onset: Fraction; end: Fraction } | null {
+  for (const staff of childElements(measure)) {
+    if (staff.tag !== "staff") continue;
+    for (const layer of childElements(staff)) {
+      const hit = layer.tag === "layer" && timesIn(layer).events.find((e) => e.el.attrs["xml:id"] === id);
+      if (hit) return hit;
+    }
+  }
+  return null;
+}
+
+/** When an event of a measure starts — null when it is not in the measure. */
+export const onsetIn = (measure: CoreElement, id: string): Fraction | null => timedIn(measure, id)?.onset ?? null;
 
 const layersOf = (staff: CoreElement): CoreElement[] => childElements(staff).filter((c) => c.tag === "layer");
 

@@ -9,7 +9,7 @@
  * system clipboard.
  */
 import { CoreElement, childElements, deepClone, serialize } from "./xml.js";
-import { swellPartner } from "./swell.js";
+import { swellPartner, reachOf, insideOf } from "./swell.js";
 import { CoreScore } from "./score.js";
 import { MeasureContext, MeterContext } from "./context.js";
 import { newId, type Mint } from "./ids.js";
@@ -56,9 +56,13 @@ export interface ClipboardFragment {
 const REF_ATTRS = ["startid", "endid"] as const;
 export const derefId = (v: string | undefined): string | undefined => (v ? v.replace(/^#/, "") : undefined);
 
-/** All id-refs of a measure-level control event. */
+/**
+ * All id-refs of a measure-level control event: its two anchors — or, for a hairpin written by time at both
+ * ends, the two notes it names in their place (swell.ts: `insideOf`): it is carried and copied by them.
+ */
 export function controlRefs(el: CoreElement): string[] {
-  return REF_ATTRS.map((a) => derefId(el.attrs[a])).filter((r): r is string => r !== undefined);
+  const refs = REF_ATTRS.map((a) => derefId(el.attrs[a])).filter((r): r is string => r !== undefined);
+  return refs.length ? refs : (insideOf(el) ?? []);
 }
 
 export function findStaffInMeasure(measure: CoreElement, staffN: number): CoreElement | null {
@@ -107,6 +111,8 @@ export function copyBlock(score: CoreScore, contexts: MeasureContext[], block: B
       if (child.tag === "staff") continue;
       const refs = controlRefs(child);
       if (refs.length === 0 || !refs.every((r) => staffOfId.has(r))) continue;
+      // one that ends by time in a measure that is not copied stays behind, as one that names a note there does
+      if (child.attrs["endid"] === undefined && m + (reachOf(child.attrs["tstamp2"])?.[0] ?? 0) > block.measureTo) continue;
       controls.push({ atMeasure: m - block.measureFrom, staffOffset: staffOfId.get(refs[0]!)! - block.staffFrom, el: deepClone(child) });
       // a swell under one note is two hairpins and the second names no note (swell.ts): it travels with the first
       const half = swellPartner(measure, child);

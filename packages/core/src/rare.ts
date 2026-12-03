@@ -7,13 +7,17 @@
  * it lazy is that the editor's startup code imports none of it by name.
  *
  * To keep it so: a file listed here must not be imported by a file that is
- * not (cross.ts, signs.ts, ossia.ts, repair.ts import the rest of core, never
+ * not (cross.ts, signs.ts, ossia.ts, repair.ts, pickup.ts, tuplet.ts, seldom.ts import the rest of core, never
  * the other way), and a command the host's message table runs — it is
  * synchronous — cannot live here.
  */
-export { CrossStaffCommand, crossStaffRun, CycleLineCommand, ToggleVoiceTieCommand, ToggleArpegAcrossCommand } from "./cross.js";
-export { OrnamentAccidCycleCommand, BarlineFermataCommand, BracketCycleCommand, InlineBarlineCommand, CycleBarlinesCommand, ToggleEncloseCommand, EditorialHairpinCommand, FingerRowCommand, AfterGraceCommand, ChordNoteOctaveCommand, InlineClefCommand } from "./signs.js";
+export { JoinBeamCommand, BreakBeamCommand } from "./handbeam.js";
+export { CrossStaffCommand, crossStaffRun, CycleLineCommand, ToggleVoiceTieCommand, ToggleArpegAcrossCommand, ChordNoteStaffCommand } from "./cross.js";
+export { OrnamentAccidCycleCommand, BarlineFermataCommand, BracketCycleCommand, InlineBarlineCommand, CycleBarlinesCommand, ToggleEncloseCommand, EditorialHairpinCommand, FingerRowCommand, AfterGraceCommand, ChordNoteOctaveCommand, TupletNumberCommand, SetScoreTextCommand, SetTempoAtCommand, InlineClefCommand } from "./signs.js";
 export { MakeOssiaCommand, RemoveOssiaCommand, SwapOssiaCommand, synthesizeOssiaTile } from "./ossia.js";
 export { RemoveStrandedMarksCommand } from "./repair.js";
-export { PedalSignCommand, OpenArcCommand, HairpinAloneCommand, DirExtenderCommand } from "./alone.js";
+export { PedalSignCommand, OpenArcCommand, HairpinAloneCommand, HairpinMidCommand, DirExtenderCommand } from "./alone.js";
 export { FlipPlaceCommand, flippableAt } from "./flip.js";
+export { ShortMeasureCommand } from "./pickup.js";
+export { TupletCommand } from "./tuplet.js";
+export { MeasureRepeatCycleCommand, BeatRepeatCommand, BreathCycleCommand, ToggleVoltaCommand, AddStaffCommand, RemoveStaffCommand } from "./seldom.js";

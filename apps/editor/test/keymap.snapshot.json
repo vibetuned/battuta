@@ -37,12 +37,20 @@
       "keys": [
         "b"
       ],
+      "shift": false,
       "alt": true
     },
     "bracket": {
       "keys": [
         "z"
       ]
+    },
+    "breakBeam": {
+      "keys": [
+        "b"
+      ],
+      "shift": true,
+      "alt": true
     },
     "breath": {
       "keys": [
@@ -69,6 +77,11 @@
         "."
       ],
       "shift": false
+    },
+    "doubleFlat": {
+      "keys": [
+        "V"
+      ]
     },
     "durations": {
       "keys": [
@@ -352,12 +365,20 @@
       "keys": [
         "b"
       ],
+      "shift": false,
       "alt": true
     },
     "bracket": {
       "keys": [
         "z"
       ]
+    },
+    "breakBeam": {
+      "keys": [
+        "b"
+      ],
+      "shift": true,
+      "alt": true
     },
     "breath": {
       "keys": [
@@ -385,6 +406,11 @@
         "."
       ],
       "shift": false
+    },
+    "doubleFlat": {
+      "keys": [
+        "V"
+      ]
     },
     "durations": {
       "keys": [

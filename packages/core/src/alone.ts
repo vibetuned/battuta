@@ -21,7 +21,9 @@ import { resolveContexts } from "./context.js";
 import { refreshScore, staffForMark } from "./score.js";
 import { fCmp, F0, type Fraction } from "./durations.js";
 import { spansIn } from "./cross.js";
-import { hairpinAloneOf } from "./swell.js";
+import { hairpinAloneOf, beatAt, insideOf, reachOf, swellPartner, namesEvent } from "./swell.js";
+import { insideBeats, hairpinInsideAt } from "./entry.js";
+import { timedIn } from "./clefs.js";
 import { fAdd, frac, fMul } from "./durations.js";
 
 type AttrMemento = { el: CoreElement; before: Record<string, string> };
@@ -94,7 +96,7 @@ export class PedalSignCommand implements Command {
       drop(up);
       this.made = null;
     } else {
-      const el: CoreElement = { tag: "pedal", attrs: { "xml:id": this.minted.next(), staff: String(staffForMark(ctx.score, "pedal", ref.drawnStaffN)), startid: `#${ref.id}`, dir: "down" }, children: [] };
+      const el: CoreElement = { tag: "pedal", attrs: { "xml:id": this.minted.next(), staff: String(staffForMark(ctx.score, "pedal", ref)), startid: `#${ref.id}`, dir: "down" }, children: [] };
       measure.children.push(el);
       this.added.push({ measure, el });
       this.made = "down";
@@ -112,11 +114,6 @@ export class PedalSignCommand implements Command {
     for (const r of [...this.removed].reverse()) r.measure.children.splice(r.at, 0, r.el);
     return this.region;
   }
-}
-
-/** A beat as MEI writes one, from a time counted in whole notes from the measure's start: 1 is its first beat. */
-function beatAt(time: Fraction, unit: number): string {
-  return String(Math.round((1 + (time.num / time.den) * unit) * 10000) / 10000);
 }
 
 /** How long the measure is as it is WRITTEN — its longest voice — and the meter's unit there. A short measure counts what it holds. */
@@ -193,7 +190,7 @@ export class OpenArcCommand implements Command {
       this.removed.push({ measure, at, el });
     }
     if (this.made) {
-      const staff = String(ref.drawnStaffN);
+      const staff = String(staffForMark(ctx.score, this.kind, ref));
       const { end, unit } = measureEnd(ctx, ref.measureIndex, ref.staffN);
       for (const id of anchors) {
         const attrs: Record<string, string> = this.made === "out"
@@ -281,7 +278,7 @@ export class HairpinAloneCommand implements Command {
       this.made = "removed";
     } else {
       const unit = Number(resolveContexts(ctx.score)[ref.measureIndex]?.get(ref.staffN)?.meter.unit ?? "4") || 4;
-      const staff = String(ref.drawnStaffN);
+      const staff = String(staffForMark(ctx.score, "hairpin", ref));
       const end = beatAt(span!.to, unit);
       const add = (attrs: Record<string, string>) => {
         const el: CoreElement = { tag: "hairpin", attrs: { "xml:id": this.minted.next(), staff, ...attrs }, children: [] };
@@ -307,6 +304,167 @@ export class HairpinAloneCommand implements Command {
       if (i >= 0) ad.measure.children.splice(i, 1);
     }
     for (const r of [...this.removed].reverse()) r.measure.children.splice(r.at, 0, r.el);
+    return this.region;
+  }
+}
+
+/**
+ * A hairpin that starts or ends INSIDE a note (the second round, 2026-12-02: 44 places in Concone — "the < runs
+ * on into the next bar and ends inside the held note, where the > starts"; until then each end stood on a note's
+ * start, or under one note alone).
+ *
+ * The hairpin is written first, between two notes (`p` on a selection) or under one (the grid's < and >). Then,
+ * on the note:
+ *
+ *  - "from": the hairpin that STARTS on it starts inside it;
+ *  - "to": the hairpin that ENDS on it — or the one under it alone — ends inside it.
+ *
+ * WHERE inside (entry.ts: `insideBeats`): the note's MIDDLE first, then — the same again — each beat of the
+ * measure that falls inside the note, in the order they sound, and after the last the end is back on the note.
+ * (The first build had the middle and no more; "the < is printed under the first beat of the dotted half only"
+ * was logged against it.) A half note in 4/4 still goes note → middle → note.
+ *
+ * In the file the end inside the note is written by TIME, at that beat, and the other end keeps its note:
+ * `tstamp` + `endid` for a start, `startid` + `tstamp2` for an end ("1m+2": one measure on, beat 2). MEI has no
+ * way to say "inside THIS note", and a hairpin that names a note at an end is drawn from the note's start,
+ * whatever beat stands beside it. So that end is found again by where it falls (entry.ts: `hairpinInsideAt`), and
+ * it stays at its beat when the note under it is changed.
+ *
+ * BOTH ends inside notes (the same day, later; refused until then — "one end stays on a note"): `tstamp` +
+ * `tstamp2`, and the two notes named in `@plist`, which no reader draws from (swell.ts: `insideOf`; rendered,
+ * Verovio 6.2, the same wedge with and without it). By its notes it is found, turned, taken and copied, as a
+ * hairpin is whose ends name them. Inside ONE note — the grid's < or >, then both cells — its `@plist` is that
+ * note alone, and the grid's cell takes it off.
+ *
+ * Outside: a place inside a note that is neither its middle nor a beat of the measure.
+ */
+export class HairpinMidCommand implements Command {
+  readonly label = "hairpin end inside a note";
+  /**
+   * Where the last apply left that end: at `beat`, inside the note — null: on the note again — whether that is
+   * the note's middle, and where the same again would put it (null: on the note).
+   */
+  made: { beat: string | null; middle: boolean; next: string | null } | null = null;
+  private memento: { el: CoreElement; before: Record<string, string> } | null = null;
+  private region: DirtyRegion[] = [];
+
+  constructor(
+    private readonly targetId: string,
+    private readonly end: "from" | "to",
+  ) {}
+
+  apply(ctx: CommandContext): DirtyRegion[] {
+    this.memento = null;
+    const ref = ctx.index.byId.get(this.targetId);
+    const here = ref && ctx.score.measures[ref.measureIndex];
+    const places = ref ? insideBeats(ctx.score, ref) : [];
+    if (!ref || !here || places.length === 0) throw new Error("only a note, a chord or a rest with a written length has a middle — this has none");
+    const me = `#${ref.id}`;
+    /** Does it name this event — or a note of it (entry.ts: namesEvent)? */
+    const mine = (v: string | undefined): boolean => namesEvent(here, ref.id, v?.slice(1));
+    const near = (a: number, b: number): boolean => Math.abs(a - b) < 1e-6;
+    /**
+     * One attribute becomes another, where it stood: the file keeps its order, and undo is to the byte. `plist`:
+     * the notes a hairpin by time at both ends names — given, it is written last; null takes it away.
+     */
+    const write = (el: CoreElement, was: string, key: string, value: string, plist?: string | null): void => {
+      const before = { ...el.attrs };
+      this.memento = { el, before };
+      for (const k of Object.keys(before)) delete el.attrs[k];
+      for (const [k, v] of Object.entries(before)) if (k !== "plist" || plist === undefined) el.attrs[k === was ? key : k] = k === was ? value : v;
+      if (plist) el.attrs["plist"] = plist;
+    };
+    /** The beat this note ends on: where a hairpin under it alone ends. */
+    const endBeat = beatAt(timedIn(here, ref.id)!.end, Number(resolveContexts(ctx.score)[ref.measureIndex]?.get(ref.staffN)?.meter.unit ?? "4") || 4);
+    /** The event a hairpin's end by time is inside ("to"), or its start ("from") — the first there is, in the file's order. */
+    const holder = (el: CoreElement, measureIndex: number, end: "from" | "to") => [...ctx.index.byId.values()].find((r) => r.measureIndex === measureIndex && hairpinInsideAt(ctx.score, r, end)?.el === el);
+    let found = hairpinInsideAt(ctx.score, ref, this.end);
+    /** The places this end may take — the other end, when it is inside this note too, bounds them — and the one it is left at (null: the note). */
+    let open = places;
+    let at: string | null;
+    if (found && this.end === "from") {
+      const [el, both] = [found.el, insideOf(found.el)];
+      if (both && mine(`#${both[1]}`)) open = places.filter((p) => Number(p) < Number(reachOf(el.attrs["tstamp2"])?.[1]) - 1e-6);
+      at = open[open.findIndex((p) => near(Number(p), Number(el.attrs["tstamp"]))) + 1] ?? null;
+      // past the last place: back on the note — and a hairpin that named two notes for want of one names this one again
+      if (at !== null) write(el, "tstamp", "tstamp", at);
+      else write(el, "tstamp", "startid", me, both ? null : undefined);
+    } else if (found) {
+      const [el, both, reach] = [found.el, insideOf(found.el), reachOf(found.el.attrs["tstamp2"])!];
+      const under = mine(el.attrs["startid"]) || (both !== null && mine(`#${both[0]}`)); // it lies under this note alone
+      if (both && mine(`#${both[0]}`)) open = places.filter((p) => Number(p) > Number(el.attrs["tstamp"]) + 1e-6);
+      at = open[open.findIndex((p) => near(Number(p), Number(reach[1]))) + 1] ?? null;
+      if (at !== null) write(el, "tstamp2", "tstamp2", `${reach[0]}m+${at}`);
+      else if (under) write(el, "tstamp2", "tstamp2", `0m+${endBeat}`);
+      else write(el, "tstamp2", "endid", me, both ? null : undefined);
+    } else if (this.end === "from") {
+      // the one that starts ON this note: between two notes first, else the one under it alone
+      const starts = childElements(here).filter((c) => c.tag === "hairpin" && mine(c.attrs["startid"]));
+      const el = starts.find((c) => c.attrs["endid"] !== undefined) ?? starts[0];
+      if (!el) throw new Error("no hairpin starts on this note — p on a selection writes one from it to a later note, the grid's < and > one under it alone");
+      let plist: string | undefined;
+      if (el.attrs["endid"] === undefined) {
+        if (swellPartner(here, el)) throw new Error("a swell turns at the middle of its note already");
+        // it ends by time, and will start by time: the note its end is inside is named beside this one
+        const reach = reachOf(el.attrs["tstamp2"]);
+        const own = !!reach && reach[0] === 0 && Number(reach[1]) <= Number(endBeat) + 1e-6;
+        const other = own ? ref : reach ? holder(el, ref.measureIndex + reach[0], "to") : undefined;
+        if (!other) throw new Error("this hairpin ends by time under no note — take it off and write it again");
+        plist = other.id === ref.id ? me : `${me} #${other.id}`;
+        if (own) open = places.filter((p) => Number(p) < Number(reach![1]) - 1e-6);
+      }
+      if (open.length === 0) throw new Error("this hairpin ends before any place inside the note");
+      at = open[0]!;
+      write(el, "startid", "tstamp", at, plist);
+      found = { el, measure: here };
+    } else {
+      // the hairpin that ends ON this note, wherever it starts — else the one under this note alone
+      for (let m = ref.measureIndex; m >= 0 && !found; m--) {
+        const measure = ctx.score.measures[m]!;
+        const el = childElements(measure).find((c) => c.tag === "hairpin" && mine(c.attrs["endid"]));
+        if (el) found = { el, measure };
+      }
+      if (found) {
+        const from = ctx.score.measures.indexOf(found.measure);
+        let plist: string | undefined;
+        if (found.el.attrs["startid"] === undefined) {
+          // it starts by time, and will end by time: the note its start is inside is named before this one
+          const other = holder(found.el, from, "from");
+          if (!other) throw new Error("this hairpin starts by time under no note — take it off and write it again");
+          plist = `#${other.id} ${me}`;
+        }
+        at = places[0]!;
+        write(found.el, "endid", "tstamp2", `${ref.measureIndex - from}m+${at}`, plist);
+      } else {
+        const alone = hairpinAloneOf(here, ref.id);
+        if (alone?.form === "swell") throw new Error("a swell turns at the middle of its note already");
+        if (!alone) throw new Error("no hairpin ends on this note — p on a selection writes one to it, the grid's < and > one under it alone");
+        const el = alone.els[0]!;
+        if (el.attrs["startid"] === undefined) open = places.filter((p) => Number(p) > Number(el.attrs["tstamp"]) + 1e-6);
+        if (open.length === 0) throw new Error("this hairpin starts after every place inside the note");
+        at = open[0]!;
+        write(el, "tstamp2", "tstamp2", `0m+${at}`);
+        found = { el, measure: here };
+      }
+    }
+    this.made = { beat: at, middle: at !== null && at === places[0], next: at === null ? open[0] ?? null : open[open.indexOf(at) + 1] ?? null };
+    // its end is in the tiles' span index by what it names: built again (the slur lesson)
+    refreshScore(ctx.score);
+    const first = ctx.score.measures.indexOf(found.measure);
+    const last = Math.max(ref.measureIndex, first + (reachOf(found.el.attrs["tstamp2"])?.[0] ?? 0), ctx.index.byId.get((found.el.attrs["endid"] ?? "").slice(1))?.measureIndex ?? 0);
+    this.region = [];
+    for (let m = first; m <= last; m++) {
+      for (const staffN of new Set([Number(found.el.attrs["staff"]) || ref.staffN, ref.staffN])) this.region.push({ measureIndex: m, staffN });
+    }
+    return this.region;
+  }
+
+  revert(ctx: CommandContext): DirtyRegion[] {
+    const m = this.memento;
+    if (!m) return [];
+    for (const k of Object.keys(m.el.attrs)) delete m.el.attrs[k];
+    Object.assign(m.el.attrs, m.before);
+    refreshScore(ctx.score);
     return this.region;
   }
 }

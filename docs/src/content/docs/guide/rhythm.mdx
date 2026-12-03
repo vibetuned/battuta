@@ -80,6 +80,11 @@ only rests **folds** back into the rest it fills, wherever it stands — so to t
 away a triplet that has no rests after it, delete its notes and press the keys
 once more.
 
+**Hiding the number.** A print often shows the 3 over the first triplets and
+leaves it off the rest. <kbd>u</kbd> on any note of a tuplet hides its number —
+and the bracket with it; <kbd>u</kbd> again shows them. With several notes
+selected it is one switch for every tuplet among them.
+
 It refuses, with a reason, when: the one event is dotted (it divides in three by
 itself), a measure rest or a grace note; the count is neither 1, 3 nor 6; the
 notes aren't consecutive; the durations are mixed in a way whose freed time can't
@@ -88,8 +93,10 @@ rests after it.
 
 ## Auto-beaming
 
-<kbd>alt</kbd> + <kbd>b</kbd> beams the caret's measure — or every measure your
-selection touches, in one press.
+<kbd>alt</kbd> + <kbd>b</kbd> beams the caret's measure — or, with a selection
+that runs over several voices or more than two measures, every measure it
+touches, in one press. (A selection in one voice, in a measure or over one
+barline, is [one beam](#one-beam-and-a-break) instead.)
 
 <Figure name="beam-before" caption="Before." />
 <Figure name="beam-after" caption="After alt+b in 4/4: two groups, one per half measure." />
@@ -105,8 +112,68 @@ unbeamed. Running it again is harmless — existing beams are lifted and regroup
 | 3/8 | the whole measure | three eighths under one beam |
 | 2/4, 4/4, 2/2, 5/8, 7/8 | half the measure | 4+4 eighths in 4/4 |
 
-This is a default. A print that beams differently — six eighths of a 3/4 bar
-under one beam — cannot be matched yet: there is no key to join or break a beam.
+This is a default; where the print beams differently, beam by hand.
+
+### One beam, and a break
+
+<KeymapTable ids={["beam", "breakBeam"]} />
+
+**Join.** Select the notes — two or more, in **one voice**, in one measure or
+reaching [over one barline](#a-beam-over-a-barline) into the next — and
+press <kbd>alt</kbd> + <kbd>b</kbd>: they go under one beam, from the first
+selected to the last. Six eighths of a 3/4 bar under one beam is that. The beams
+those notes were under are lifted, and what is left of them on either side stays
+beamed when two notes are left there.
+
+A **rest between** the notes goes under the beam with them — an eighth rest or a
+shorter one — as a print draws it. A beam begins and ends on a note, so rests at
+the edges of the selection are left outside it; a longer rest among the notes is
+refused, as a longer note is.
+
+**Break.** Put the caret on the note the **next** beam should begin with and
+press <kbd>alt</kbd> + <kbd>shift</kbd> + <kbd>b</kbd>: the beam ends before
+that note, and each side stays a beam when it has two notes.
+
+A beam made by hand is a beam like any other: it is lost when the measure's
+rhythm is edited ([beams are formatting](#beams-are-formatting)), and
+<kbd>alt</kbd> + <kbd>b</kbd> with nothing selected beams the measure by the
+meter again. So beam by hand last.
+
+Refused, with the reason: a rest or a note longer than an eighth among the
+selected; a beam that would begin or end inside a tuplet (select the tuplet
+whole, or only notes inside it); a break before a beam's first note, or inside
+a tuplet.
+
+### A beam over a barline
+
+Select notes of one voice on **both sides of a barline** — the last eighths of
+a measure and the first of the next — and press <kbd>alt</kbd> + <kbd>b</kbd>:
+one beam joins them over the barline. Everything from the first selected note
+to the last goes under it, as inside a measure, and the same selections are
+refused. Over a barline a tuplet is taken whole or not at all.
+
+**Edit view** draws one measure at a time, so there each measure shows *its
+part* of the beam: the notes before the barline beamed together, the notes
+after it beamed together, and a note that stands alone on its side with its
+flag. **Page view** draws the one beam across the barline — or its two halves,
+when a line of the page ends between the two measures. The notice says so when
+the beam is made.
+
+It lasts as long as any beam made by hand. A rhythm edit in **either** measure
+takes it off, and so does <kbd>alt</kbd> + <kbd>b</kbd> with nothing selected
+in either one; the notes it leaves in the *other* measure keep a beam of their
+own when there are two. <kbd>alt</kbd> + <kbd>shift</kbd> + <kbd>b</kbd> on the
+first note after the barline ends it there and leaves two ordinary beams; on
+another of its notes, the side that still crosses the barline stays over it. It
+also goes when one of its notes is deleted or made a grace note, and when a
+measure is put between its two — its notes are then unbeamed until you beam
+them again.
+
+In the file it is a `<beamSpan>` in the measure the beam starts in: its first
+and last note, and in `plist` every note and chord under it.
+
+A selection that runs over **more than one** barline is not one beam: it beams
+those measures by the meter, as described above.
 
 ### Beams are formatting
 
@@ -132,18 +199,28 @@ to**, as usual. Then:
 3. Press <kbd>alt</kbd> + <kbd>b</kbd>.
 
 Those notes are now drawn on the other staff and beamed with their neighbours
-across the gap. Nothing moves between voices: the caret, the selection and every
+across the gap — and the **rests** among them go along, drawn on the other staff
+too. Nothing moves between voices: the caret, the selection and every
 key still treat them as notes of the voice you typed them in, and the other
 staff's own notes are not touched. The same three steps on notes that are all
 drawn across bring them home.
 
-What follows a note across: the fingering, dynamic or fermata on it is drawn by
-the staff the note is drawn on, and its accidentals are read there — if sending
-it across would change what it sounds, the accidental it needs is written, so no
-pitch moves.
+What follows a note across: its fingering, its fermata, its ornament and its
+slurs are drawn by the staff the note is drawn on, and its accidentals are read
+there — if sending it across would change what it sounds, the accidental it needs
+is written, so no pitch moves. What speaks of the **part** stays with the staff
+the note is written in: a dynamic, a hairpin, words, a tempo word and a chord
+symbol on a note of the left hand are the left hand's, wherever the note is
+drawn. The pedal stays under the lower staff.
 
-<kbd>alt</kbd> + <kbd>b</kbd> with a selection on *one* staff, or with no
-selection, is the auto-beam described above, for every staff of those measures.
+For **one note of a chord** on the other staff — a chord split between the
+hands, one stem through both staves — see
+[one note of a chord](../note-entry/#one-note-of-a-chord-an-octave-or-the-other-staff).
+
+<kbd>alt</kbd> + <kbd>b</kbd> with a selection in one voice — in one measure,
+or over one barline — is [one beam](#one-beam-and-a-break); with a selection
+that runs over several voices of a staff or more than two measures, or with
+none, it is the auto-beam described above, for every staff of those measures.
 
 ## Grace notes
 

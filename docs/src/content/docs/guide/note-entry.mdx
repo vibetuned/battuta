@@ -71,7 +71,7 @@ then the note.
 In input mode use <kbd>s</kbd> sharp, <kbd>v</kbd> flat, <kbd>n</kbd> natural.
 Outside input mode <kbd>f</kbd> also flattens, since no pitch letters are needed
 there. <kbd>shift</kbd> + <kbd>s</kbd> writes a double sharp when nothing is
-selected.
+selected, and <kbd>shift</kbd> + <kbd>v</kbd> a double flat.
 
 Pressing the same accidental twice removes it; a different one replaces it.
 
@@ -105,7 +105,7 @@ time. D, G and A have no second name without a double accidental and are
 refused, and so is a tied note — a tie holds one name on both sides: untie,
 respell, tie again.
 
-### One note of a chord by an octave
+### One note of a chord: an octave, or the other staff
 
 <KeymapTable ids={["chordNoteOctave"]} />
 
@@ -117,6 +117,14 @@ or the note's letter, its number, or a tap on it — choose the note;
 octave, each press one undo step; <kbd>Esc</kbd> or **done** closes the box. The note keeps
 its pitch: its accidental is written where the new octave needs it. A move onto a
 note the chord already has is refused.
+
+In the same box, <kbd>s</kbd> — or the **other staff** button — draws the chosen
+note on the **other staff of the brace**: a chord split between the hands, one
+stem joining both staves. The note stays a note of its chord and of its voice;
+its button shows the staff it is drawn on. The same again brings it back. It
+works on a staff that is one of a braced pair, and it refuses a chord's last
+note at home — the whole chord on the other staff is
+[alt+b's](../rhythm/#across-the-staves).
 
 ### On a chord, battuta asks which note
 
@@ -132,10 +140,10 @@ leaves the chord as it is.
 
 <kbd>.</kbd> adds or removes an augmentation dot (on AZERTY, <kbd>:</kbd> is the
 unshifted key, and the keypad's <kbd>.</kbd> works too). Press it again for a
-second dot, and once more to take them off. The second dot is added only when
-rests follow the note — as they do while you are entering; where a note follows,
-or the barline, the second press takes the dot off instead, so un-dotting a note
-never costs its neighbour.
+second dot, again for a third, and once more to take them off. A second or third
+dot is added only when rests follow the note — as they do while you are
+entering; where a note follows, or the barline, that press takes the dots off
+instead, so un-dotting a note never costs its neighbour.
 
 The dot always applies to a real event: the note you just entered, or — once the
 caret has moved — the note or rest under the caret. It works outside input mode

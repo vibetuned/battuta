@@ -229,9 +229,17 @@ describe("modifier variants: latching on the base button reaches the variant", (
 
   it("a latch with no variant does nothing — as a shifted press did in 0.0.3", () => {
     const keymap = union("qwerty");
+    // the natural: the flat was this test's example until 2026-12-02, when shift on it became the double flat
+    const natural = generatedKeys(keymap).find((s) => s.id === "natural")!;
+    expect(actionFor(natural, S, keymap, ALL)).toBeNull();
+    expect(displayLabel(natural, S, keymap, ALL)).toBe(natural.label);
+  });
+
+  it("shift on the flat is the double flat, as shift on the sharp is the double sharp", () => {
+    const keymap = union("qwerty");
     const flat = generatedKeys(keymap).find((s) => s.id === "flat")!;
-    expect(actionFor(flat, S, keymap, ALL)).toBeNull();
-    expect(displayLabel(flat, S, keymap, ALL)).toBe(flat.label);
+    expect(actionFor(flat, S, keymap, ALL)).toBe("doubleFlat");
+    expect(displayLabel(flat, S, keymap, ALL)).toBe("𝄫");
   });
 });
 
@@ -261,7 +269,7 @@ describe("live relabelling under latches", () => {
     expect(displayLabel(spec("navigation", "ArrowRight"), A, keymap, ALL)).toBe("dur +");
     expect(displayLabel(spec("navigation", "ArrowLeft"), A, keymap, ALL)).toBe("dur −");
     expect(displayLabel(spec("navigation", "ArrowUp"), A, keymap, ALL)).toBe("↑");
-    expect(displayLabel(spec("flat"), S, keymap, ALL)).toBe("♭");
+    expect(displayLabel(spec("natural"), S, keymap, ALL)).toBe("♮");
   });
 
   it("a variant the live keymap does not carry keeps its base caption", () => {

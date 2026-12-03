@@ -13,6 +13,11 @@
  *    edit — re-beam with alt+b when the rhythm settles.
  * Event ids never change: beams only wrap/unwrap, so the caret, selection,
  * and the event index (which walks through beams) are unaffected.
+ *
+ * A beam over a BARLINE is another element — a `<beamSpan>` in the measure
+ * it starts in, naming its notes (handbeam.ts) — and the same formatting:
+ * whatever lifts a measure's beams takes off the one that has notes there
+ * (`takeSpans`), or its notes would be beamed twice (rendered: both drawn).
  */
 import { CoreElement, childElements } from "./xml.js";
 import { CoreScore } from "./score.js";
@@ -21,7 +26,7 @@ import { Command, CommandContext, DirtyRegion } from "./commands.js";
 import { Fraction, F0, fAdd, fMul, fCmp, frac, eventDuration, meterCapacity } from "./durations.js";
 import { MintedIds, type Mint } from "./ids.js";
 
-interface BeamSlot {
+export interface BeamSlot {
   parent: CoreElement;
   at: number;
   beam: CoreElement;
@@ -58,6 +63,83 @@ function liftBeams(el: CoreElement, out: BeamSlot[]): void {
     }
   }
 }
+
+/** A beam over a barline taken out of the measure it is written in. */
+export interface SpanSlot {
+  measure: CoreElement;
+  at: number;
+  el: CoreElement;
+}
+
+const under = (el: CoreElement, test: (e: CoreElement) => boolean): boolean => test(el) || childElements(el).some((c) => under(c, test));
+
+/** The notes and chords a `<beamSpan>` beams, in order: its `@plist` — its two ends, when a file came with no list. */
+export const spanNotes = (span: CoreElement): string[] =>
+  (span.attrs["plist"] ?? `${span.attrs["startid"] ?? ""} ${span.attrs["endid"] ?? ""}`).split(/\s+/).filter((t) => t.startsWith("#")).map((t) => t.slice(1));
+
+/**
+ * A `<beam>` round the notes with these ids — in order, in one voice of
+ * `measure` — when there are two: the voice's children from the one that
+ * holds the first to the one that holds the last (the rests between them,
+ * a whole tuplet). Nothing when a beam is already among them, or a note
+ * that is not one of these.
+ */
+export function beamNotes(measure: CoreElement, ids: string[], mint: Mint): BeamSlot | null {
+  if (ids.length < 2) return null;
+  for (const staff of childElements(measure)) {
+    for (const layer of staff.tag === "staff" ? childElements(staff) : []) {
+      const at = (id: string): number => layer.children.findIndex((c) => typeof c !== "string" && under(c, (e) => e.attrs["xml:id"] === id));
+      const [from, to] = [at(ids[0]!), at(ids[ids.length - 1]!)];
+      if (layer.tag !== "layer" || from < 0 || to < from) continue;
+      const children = layer.children.slice(from, to + 1);
+      // …nor when a note that is not one of these would come under it: part of a tuplet (found by the property pool)
+      const others = (el: CoreElement): boolean => (el.tag === "note" || el.tag === "chord" ? !el.attrs["grace"] && !ids.includes(el.attrs["xml:id"] ?? "") : childElements(el).some(others));
+      if (children.some((c) => typeof c !== "string" && (under(c, (e) => e.tag === "beam") || others(c)))) return null;
+      const beam: CoreElement = { tag: "beam", attrs: { "xml:id": mint() }, children };
+      layer.children.splice(from, children.length, beam);
+      return { parent: layer, at: from, beam };
+    }
+  }
+  return null;
+}
+
+/**
+ * Take off every beam over a barline that has a note in one of these
+ * measures. What it leaves in a measure that is NOT among them stays
+ * beamed, when two notes are left there — the rule a hand beam follows
+ * (handbeam.ts). Returns the measures to draw again.
+ */
+function takeSpans(score: CoreScore, measureIndexes: number[], taken: SpanSlot[], created: BeamSlot[], mint: Mint): number[] {
+  const touched = new Set<number>();
+  score.measures.forEach((measure, m) => {
+    for (let i = measure.children.length - 1; i >= 0; i--) {
+      const span = measure.children[i];
+      if (span === undefined || typeof span === "string" || span.tag !== "beamSpan") continue;
+      // where each of its notes is: its own measure, then the ones after it
+      const names = spanNotes(span);
+      const home = names.map((id) => {
+        for (let k = m; k < score.measures.length; k++) if (under(score.measures[k]!, (e) => e.attrs["xml:id"] === id)) return k;
+        return -1;
+      });
+      if (!home.some((k) => measureIndexes.includes(k))) continue;
+      measure.children.splice(i, 1);
+      taken.push({ measure, at: i, el: span });
+      for (const k of new Set(home)) {
+        if (k < 0) continue;
+        touched.add(k);
+        if (measureIndexes.includes(k)) continue;
+        const beam = beamNotes(score.measures[k]!, names.filter((_, j) => home[j] === k), mint);
+        if (beam) created.push(beam);
+      }
+      touched.add(m);
+    }
+  });
+  return [...touched];
+}
+
+const putSpans = (taken: SpanSlot[]): void => {
+  for (const s of [...taken].reverse()) s.measure.children.splice(s.at, 0, s.el);
+};
 
 /**
  * Wrap half-measure runs in fresh beams. Two passes per container: plan the
@@ -120,26 +202,37 @@ function beamContainer(container: CoreElement, onset: { v: Fraction }, scale: Fr
 /** Lift every beam in the given measures (the "edits break beams" half). */
 export class UnbeamMeasuresCommand implements Command {
   readonly label = "unbeam";
+  /** The ids this command mints, the same on every apply (ids.ts): a beam round what a beam over a barline left. */
+  private readonly minted = new MintedIds();
   private lifted: BeamSlot[] = [];
+  private spans: SpanSlot[] = [];
+  private created: BeamSlot[] = [];
+  private touched: number[] = [];
 
   constructor(private readonly measureIndexes: number[]) {}
 
   apply(ctx: CommandContext): DirtyRegion[] {
+    this.minted.rewind();
     this.lifted = [];
-    const out: DirtyRegion[] = [];
+    this.spans = [];
+    this.created = [];
+    this.touched = takeSpans(ctx.score, this.measureIndexes, this.spans, this.created, this.minted.next);
+    const out: DirtyRegion[] = this.touched.map((m) => ({ measureIndex: m, staffN: 0 }));
     for (const m of this.measureIndexes) {
       const measure = ctx.score.measures[m];
       if (!measure) continue;
       const before = this.lifted.length;
       for (const staff of childElements(measure).filter((c) => c.tag === "staff")) liftBeams(staff, this.lifted);
-      if (this.lifted.length > before) out.push({ measureIndex: m, staffN: 0 });
+      if (this.lifted.length > before && !this.touched.includes(m)) out.push({ measureIndex: m, staffN: 0 });
     }
     return out;
   }
 
   revert(_ctx: CommandContext): DirtyRegion[] {
     for (const s of [...this.lifted].reverse()) s.parent.children.splice(s.at, s.beam.children.length, s.beam);
-    return this.measureIndexes.map((m) => ({ measureIndex: m, staffN: 0 }));
+    for (const s of [...this.created].reverse()) s.parent.children.splice(s.at, 1, ...s.beam.children);
+    putSpans(this.spans);
+    return [...new Set([...this.measureIndexes, ...this.touched])].map((m) => ({ measureIndex: m, staffN: 0 }));
   }
 }
 
@@ -176,6 +269,8 @@ export class AutoBeamCommand implements Command {
   readonly label = "auto-beam";
   private lifted: BeamSlot[] = [];
   private created: BeamSlot[] = [];
+  private spans: SpanSlot[] = [];
+  private touched: number[] = [];
 
   constructor(private readonly measureIndexes: number[]) {}
 
@@ -183,6 +278,9 @@ export class AutoBeamCommand implements Command {
     this.minted.rewind();
     this.lifted = [];
     this.created = [];
+    this.spans = [];
+    // a beam over a barline into or out of these measures goes first: by the meter, no beam crosses one
+    this.touched = takeSpans(ctx.score, this.measureIndexes, this.spans, this.created, this.minted.next);
     const contexts = resolveContexts(ctx.score);
     for (const m of this.measureIndexes) {
       const measure = ctx.score.measures[m];
@@ -199,13 +297,18 @@ export class AutoBeamCommand implements Command {
         }
       }
     }
-    return this.measureIndexes.map((m) => ({ measureIndex: m, staffN: 0 }));
+    return this.region();
   }
 
   revert(_ctx: CommandContext): DirtyRegion[] {
     for (const s of [...this.created].reverse()) s.parent.children.splice(s.at, 1, ...s.beam.children);
     for (const s of [...this.lifted].reverse()) s.parent.children.splice(s.at, s.beam.children.length, s.beam);
-    return this.measureIndexes.map((m) => ({ measureIndex: m, staffN: 0 }));
+    putSpans(this.spans);
+    return this.region();
+  }
+
+  private region(): DirtyRegion[] {
+    return [...new Set([...this.measureIndexes, ...this.touched])].map((m) => ({ measureIndex: m, staffN: 0 }));
   }
 }
 

@@ -80,10 +80,12 @@ describe("InlineClefCommand: the clef from an event on", () => {
     expect(layer1(score)).toBe("a [C3] b c d");
   });
 
+  // (the piece's FIRST measure is the one exception since 2026-12-02 — a clef after the staff's own, before the
+  // first note: test/clef-voices.test.ts — so the measure here is the second)
   it("refused at the first event of a measure: there the clef is the measure's", () => {
     const { score } = scoreFrom(doc(FOUR));
     const before = serialize(score.scoreEl);
-    expect(() => new InlineClefCommand("a", F4).apply(ctxOf(score))).toThrow(/the measure's/);
+    expect(() => new InlineClefCommand("z", F4).apply(ctxOf(score))).toThrow(/the measure's/);
     expect(serialize(score.scoreEl)).toBe(before);
   });
 

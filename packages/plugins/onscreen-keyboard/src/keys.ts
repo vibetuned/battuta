@@ -119,6 +119,7 @@ export interface ModVariant {
 
 export const MOD_VARIANTS: Record<string, ModVariant> = {
   slurDoubleSharp: { of: "sharp", mods: { shift: true } },
+  doubleFlat: { of: "flat", mods: { shift: true } },
   intensity: { of: "inputMode", mods: { shift: true } },
   tuplet: { of: "tie", mods: { shift: true } },
   // Contributed by @battuta/plugin-reflection: the row id is that plugin's
@@ -131,6 +132,7 @@ export const MOD_VARIANTS: Record<string, ModVariant> = {
   staccatissimo: { of: "staccato", mods: { shift: true } },
   marcato: { of: "accent", mods: { shift: true } },
   measureRepeat: { of: "simile", mods: { shift: true } },
+  breakBeam: { of: "beam", mods: { shift: true } },
   // A locked row covering two actions: alt+← shortens, alt+→ lengthens.
   durationStep: {
     of: "navigation",
@@ -159,6 +161,7 @@ const SHORT: Record<string, string> = {
   flat: "♭",
   natural: "♮",
   slurDoubleSharp: "slur 𝄪",
+  doubleFlat: "𝄫",
   tie: "tie",
   staccato: "stacc ·",
   accent: "acc >",
@@ -185,11 +188,12 @@ const SHORT: Record<string, string> = {
   tuplet: "tuplet",
   "battuta.reflection.cycle": "reflect",
   beam: "beam",
+  breakBeam: "break beam",
   "file.saveAs": "save as",
   // The Album phase (2026-11-27): what each does, in the panel's own shorthand.
-  hideRest: "hide rest",
+  hideRest: "hide",
   respell: "respell",
-  chordNoteOctave: "note 8va",
+  chordNoteOctave: "chord note",
   openSlur: "open slur",
   openTie: "open tie",
   flipPlace: "flip ↕",
@@ -198,7 +202,7 @@ const SHORT: Record<string, string> = {
   extender: "- - -",
   line: "line",
   parentheses: "( )",
-  ornamentAccid: "orn ♯♭",
+  ornamentAccid: "♯♭ orn/trem", // …and, on a tremolo, its slashes (2026-12-02): a tablet has no other way to them
   barlineFermata: "𝄐 barline",
   bracket: "bracket [",
   dynamicsGrid: "dyn grid",

@@ -98,6 +98,9 @@ self.onmessage = async (e: MessageEvent) => {
     }
   } else if (msg.type === "renderPages") {
     ensureMode("page", msg.optionsJson ?? "{}");
+    // A footer only where the score brings one — a footnote (core's SetScoreTextCommand, 2026-12-02): with
+    // "auto" and no <pgFoot>, Verovio prints a footer of its own on every page.
+    toolkit!.setOptions({ footer: String(msg.xml).includes("<pgFoot") ? "auto" : "none" });
     toolkit!.loadData(msg.xml);
     const pageCount = toolkit!.getPageCount();
     for (let p = 1; p <= pageCount; p++) {

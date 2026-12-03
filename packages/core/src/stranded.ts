@@ -40,7 +40,11 @@
  *
  *  - of the NOTE, and gone with it: a fingering, an ornament (trill,
  *    mordent, turn, arpeggio), and what joins two notes — a slur, a <tie>,
- *    a line from note to note (<gliss>, <line>);
+ *    a line from note to note (<gliss>, <line>), a beam over a barline
+ *    (<beamSpan>, handbeam.ts: it names every note under it, and goes when
+ *    any of them does — and when an edit puts a measure between its ends,
+ *    for it would be drawn across that measure, or makes one of them a
+ *    note no beam joins, a grace note or a longer one);
  *  - of the MOMENT, every other kind, whoever wrote it: a dynamic, a
  *    hairpin, a pedal mark, a fermata, a breath mark, a chord symbol, a
  *    repeat mark, a word, a tempo, and whatever else a file from elsewhere
@@ -56,7 +60,7 @@
  * moment goes with the note too.
  */
 import { CoreElement, childElements } from "./xml.js";
-import { swellPartner } from "./swell.js";
+import { swellPartner, reachOf, insideOf } from "./swell.js";
 import { CoreScore, refreshScore, staffForMark } from "./score.js";
 import type { Command, CommandContext, DirtyRegion } from "./commands.js";
 import { controlRefs } from "./clipboard.js";
@@ -80,6 +84,19 @@ function idsOf(score: CoreScore): { at: Map<string, number>; anyTie: boolean } {
   };
   walk(score.scoreEl, -1);
   return { at, anyTie };
+}
+
+/**
+ * Do the notes a beam over a barline names all still take a beam — notes and chords, an eighth or shorter, none
+ * a grace note? One made a grace note, or longer, by an edit that lifts no beams leaves the beam drawn over it.
+ */
+function takesBeam(score: CoreScore, at: ReadonlyMap<string, number>, refs: string[]): boolean {
+  const find = (el: CoreElement, id: string): CoreElement | undefined => (el.attrs["xml:id"] === id ? el : childElements(el).reduce<CoreElement | undefined>((hit, c) => hit ?? find(c, id), undefined));
+  return refs.every((r) => {
+    const measure = score.measures[at.get(r) ?? -1];
+    const el = measure && find(measure, r);
+    return !!el && (el.tag === "note" || el.tag === "chord") && !el.attrs["grace"] && Number(el.attrs["dur"]) >= 8;
+  });
 }
 
 interface TiedNote {
@@ -155,7 +172,7 @@ function tieHalves(score: CoreScore): { partner: Map<string, string>; tied: Map<
 const refsOf = (c: CoreElement): string[] => [...controlRefs(c), ...(c.attrs["plist"] ?? "").split(/\s+/).filter((t) => t.startsWith("#")).map((t) => t.slice(1))];
 
 /** The marks that are about the note itself, or join two notes (see the top of this file): they go with it. Every other kind is of the moment. */
-const OF_THE_NOTE: ReadonlySet<string> = new Set(["fing", "trill", "mordent", "turn", "arpeg", "slur", "tie", "gliss", "line"]);
+const OF_THE_NOTE: ReadonlySet<string> = new Set(["fing", "trill", "mordent", "turn", "arpeg", "slur", "tie", "gliss", "line", "beamSpan"]);
 const ofTheMoment = (tag: string): boolean => !OF_THE_NOTE.has(tag);
 /** What such a mark can be hung on: something that sounds or rests for a written time. */
 const CARRIES: ReadonlySet<string> = new Set(["note", "chord", "rest", "space"]);
@@ -207,6 +224,10 @@ export interface StrandedBefore {
   ties: Map<string, string> | null;
   /** Where each event stands that a mark of the moment names, by the event's id. */
   moments: Map<string, Moment>;
+  /** The beams over a barline whose notes all took a beam (see takesBeam). */
+  beams: Set<CoreElement>;
+  /** The spans that end by TIME in a later measure (`tstamp2` "1m+2": swell.ts) — each with its own measure and the one it ends in. */
+  far: { el: CoreElement; from: CoreElement; to: CoreElement }[];
 }
 
 export function strandedBefore(score: CoreScore): StrandedBefore {
@@ -215,13 +236,18 @@ export function strandedBefore(score: CoreScore): StrandedBefore {
   const anchoredById = new Map<string, number>();
   /** The measures that hold what a mark of the moment names → the ids named there. */
   const named = new Map<number, Set<string>>();
+  const far: StrandedBefore["far"] = [];
+  const beams = new Set<CoreElement>();
   score.measures.forEach((measure, m) => {
     for (const c of measure.children) {
       if (typeof c === "string" || c.tag === "staff") continue;
+      const to = c.attrs["endid"] === undefined ? score.measures[m + (reachOf(c.attrs["tstamp2"])?.[0] || NaN)] : undefined;
+      if (to) far.push({ el: c, from: measure, to });
       const refs = refsOf(c);
       if (refs.length === 0 || !refs.every((r) => at.has(r))) continue;
       const reach = Math.max(0, ...refs.map((r) => at.get(r)! - m));
       anchored.set(c, reach);
+      if (c.tag === "beamSpan" && takesBeam(score, at, refs)) beams.add(c);
       const id = c.attrs["xml:id"];
       if (id !== undefined) anchoredById.set(id, reach);
       if (!ofTheMoment(c.tag)) continue;
@@ -241,7 +267,7 @@ export function strandedBefore(score: CoreScore): StrandedBefore {
       if (id !== undefined && ids.has(id) && !moments.has(id)) moments.set(id, { measure, voice, onset });
     });
   }
-  return { anchored, anchoredById, ties: anyTie ? tieHalves(score).partner : null, moments };
+  return { anchored, anchoredById, ties: anyTie ? tieHalves(score).partner : null, moments, far, beams };
 }
 
 /** What was taken, to put back by. */
@@ -261,7 +287,7 @@ const NOTHING: Stranded = { marks: [], ties: [], carried: [], region: [] };
  * draw again — every measure a taken span crossed.
  */
 export function takeStranded(score: CoreScore, before: StrandedBefore): Stranded {
-  if (before.anchored.size === 0 && (before.ties === null || before.ties.size === 0)) return NOTHING;
+  if (before.anchored.size === 0 && before.far.length === 0 && (before.ties === null || before.ties.size === 0)) return NOTHING;
   const ids = idsOf(score).at;
   const taken: Stranded = { marks: [], ties: [], carried: [], region: [] };
   const seen = new Set<string>();
@@ -272,10 +298,31 @@ export function takeStranded(score: CoreScore, before: StrandedBefore): Stranded
     taken.region.push({ measureIndex, staffN });
   };
 
+  // A span that ends by time in a later measure COUNTS measures ("2m+3"), where one that names a note does not.
+  // When the edit put measures between its ends, or took some out, it still ends in the measure it ended in —
+  // and when that measure is gone it goes, as a span does whose last note went (2026-12-02: the hairpins that
+  // end inside a note are written this way, and a measure inserted under one moved its end a bar).
+  for (const f of before.far) {
+    const [m, to] = [score.measures.indexOf(f.from), score.measures.indexOf(f.to)];
+    const at = f.from.children.indexOf(f.el);
+    const reach = reachOf(f.el.attrs["tstamp2"]);
+    if (m < 0 || at < 0 || !reach || reach[0] === to - m) continue;
+    const staffN = Number(f.el.attrs["staff"]) || 1;
+    dirty(m, staffN);
+    if (to > m) {
+      taken.carried.push({ el: f.el, attrs: { ...f.el.attrs } });
+      f.el.attrs["tstamp2"] = `${to - m}m+${reach[1]}`;
+      dirty(to, staffN);
+    } else {
+      f.from.children.splice(at, 1);
+      taken.marks.push({ measure: f.from, at, el: f.el });
+    }
+  }
+
   /** The event that now starts where a note that is gone started, in its voice: the last one there (a grace note comes before its main note). */
   const standing = new Map<CoreElement, Map<string, string>>();
-  /** The staff each heir is DRAWN on (its own @staff, else its voice's): a carried mark names that staff. */
-  const heirStaff = new Map<string, string>();
+  /** The staff each heir is written in (its voice's) and DRAWN on (its own @staff, else the same): a carried mark's staff is decided by both. */
+  const heirStaff = new Map<string, { staffN: number; drawnStaffN: number }>();
   const heirOf = (was: Moment | undefined): string | undefined => {
     if (!was || !score.measures.includes(was.measure)) return undefined;
     let there = standing.get(was.measure);
@@ -286,7 +333,8 @@ export function takeStranded(score: CoreScore, before: StrandedBefore): Stranded
         const id = el.attrs["xml:id"];
         if (id !== undefined && !inChord && CARRIES.has(el.tag)) {
           found.set(`${voice}@${onset}`, id);
-          heirStaff.set(id, el.attrs["staff"] ?? voice.slice(0, voice.indexOf("/")));
+          const staffN = Number(voice.slice(0, voice.indexOf("/")));
+          heirStaff.set(id, { staffN, drawnStaffN: Number(el.attrs["staff"] ?? staffN) });
         }
       });
       standing.set(was.measure, there);
@@ -299,15 +347,24 @@ export function takeStranded(score: CoreScore, before: StrandedBefore): Stranded
       const c = measure.children[i];
       if (c === undefined || typeof c === "string" || c.tag === "staff") continue;
       const refs = refsOf(c);
-      if (refs.length === 0 || refs.every((r) => ids.has(r))) continue;
+      const stands = refs.every((r) => ids.has(r));
+      // a beam over a barline whose notes all stand, but further apart than they did: a measure was put between them
+      const now = c.tag === "beamSpan" && stands ? Math.max(0, ...refs.map((r) => ids.get(r)! - m)) : 0;
+      // …or one of them takes no beam any more: made a grace note, or a longer one, by an edit that lifts no beams
+      const off = stands && before.beams.has(c) && !takesBeam(score, ids, refs);
+      if (refs.length === 0 || (stands && !off && now <= (before.anchored.get(c) ?? now))) continue;
       const id = c.attrs["xml:id"];
-      const reach = before.anchored.get(c) ?? (id !== undefined ? before.anchoredById.get(id) : undefined);
-      if (reach === undefined) continue; // it named nothing before this edit: not this edit's to take
+      const was = before.anchored.get(c) ?? (id !== undefined ? before.anchoredById.get(id) : undefined);
+      if (was === undefined) continue; // it named nothing before this edit: not this edit's to take
+      const reach = Math.max(was, now);
       if (ofTheMoment(c.tag)) {
         // it belongs to the moment: hung on whatever starts there now — every dead anchor, or it goes
         const next: Record<string, string> = {};
-        // an event named in a @plist cannot be given an heir: the mark goes
-        let whole = (c.attrs["plist"] ?? "").split(/\s+/).filter((t) => t.startsWith("#")).every((t) => ids.has(t.slice(1)));
+        // an event named in a @plist cannot be given an heir: the mark goes — but for the two notes a hairpin by
+        // time at both ends names (swell.ts: insideOf): they are its ends, and are handed on as ends are
+        const listed = (c.attrs["plist"] ?? "").split(/\s+/).filter((t) => t.startsWith("#")).map((t) => t.slice(1));
+        const heirs = insideOf(c) ? listed.map((r) => (ids.has(r) ? r : heirOf(before.moments.get(r)))) : null;
+        let whole = heirs ? heirs.every((h) => h !== undefined) : listed.every((t) => ids.has(t));
         // a direction with a dashed line (alone.ts) is words AND a line: when the note the line ends on goes
         // with nothing in its place, the line goes — the words stay where they stand
         let lineGoes = false;
@@ -324,14 +381,15 @@ export function takeStranded(score: CoreScore, before: StrandedBefore): Stranded
           const second = swellPartner(measure, c);
           taken.carried.push({ el: c, attrs: { ...c.attrs } });
           Object.assign(c.attrs, next);
+          if (heirs) c.attrs["plist"] = heirs.map((h) => `#${h}`).join(" ");
           if (lineGoes) {
             delete c.attrs["endid"];
             delete c.attrs["extender"];
           }
           // the note that went may have been drawn on another staff (cross.ts) and its heir is not: a mark
-          // that names one staff names the one its start is drawn on now
+          // that names one staff names the one its start now gives it (score.ts: staffForMark)
           const on = next["startid"] ? heirStaff.get(next["startid"].slice(1)) : undefined;
-          if (on !== undefined && c.attrs["staff"] !== undefined && !/\s/.test(c.attrs["staff"])) c.attrs["staff"] = String(staffForMark(score, c.tag, Number(on)));
+          if (on !== undefined && c.attrs["staff"] !== undefined && !/\s/.test(c.attrs["staff"])) c.attrs["staff"] = String(staffForMark(score, c.tag, on));
           if (second && second.attrs["staff"] !== c.attrs["staff"] && c.attrs["staff"] !== undefined) {
             taken.carried.push({ el: second, attrs: { ...second.attrs } });
             second.attrs["staff"] = c.attrs["staff"];

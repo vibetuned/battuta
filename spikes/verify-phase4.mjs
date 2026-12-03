@@ -195,7 +195,7 @@ await page.waitForFunction((before) => {
 const afterDot = await dotState();
 check(`postfix dot dots the entered note (${afterDot.join(" ")})`, afterDot.some((x) => x.startsWith("g") && x.includes(".")));
 check("HUD inherits the dot for subsequent entries", (await page.evaluate(() => document.querySelector("main").dataset.entry)) === "4.");
-// The dot key goes none → one → two → none (2026-11-26, the Album campaign's
+// The dot key goes none → one → two → three → none (2026-11-26, the Album campaign's
 // bug 11: the guide said a second press adds a second dot; it un-dotted).
 await page.keyboard.press("."); // postfix again: a second dot
 await page.waitForFunction(() => document.querySelector("main").dataset.entry === "4..", null, { timeout: 10000 });
@@ -208,10 +208,22 @@ check("second postfix dot adds a second dot, in the score and in the HUD", await
   walk(window.__SESSION__.score.measures[1].children.find((c) => typeof c !== "string" && c.tag === "staff"));
   return dots[0] === "2";
 }));
-await page.keyboard.press("."); // a third: un-dot
+// …and a third (2026-12-02, the second round: Concone prints triple-dotted notes), then none.
+await page.keyboard.press("."); // a third dot
+await page.waitForFunction(() => document.querySelector("main").dataset.entry === "4...", null, { timeout: 10000 });
+check("third postfix dot adds a third dot, in the score and in the HUD", await page.evaluate(() => {
+  const dots = [];
+  const walk = (el) => {
+    if (el.tag === "note" && el.attrs.pname === "g") dots.push(el.attrs.dots);
+    for (const c of el.children) if (typeof c !== "string") walk(c);
+  };
+  walk(window.__SESSION__.score.measures[1].children.find((c) => typeof c !== "string" && c.tag === "staff"));
+  return dots[0] === "3";
+}));
+await page.keyboard.press("."); // a fourth: un-dot
 await page.waitForFunction(() => document.querySelector("main").dataset.entry === "4", null, { timeout: 10000 });
 const unDot = await dotState();
-check(`third postfix dot un-dots it (${unDot.join(" ")})`, !unDot.some((x) => x.startsWith("g") && x.includes(".")));
+check(`fourth postfix dot un-dots it (${unDot.join(" ")})`, !unDot.some((x) => x.startsWith("g") && x.includes(".")));
 
 // --- 2b. AZERTY layout: physical digits and the dot work without Shift ---
 // The default layout follows the browser locale (fr → azerty), so pick it explicitly.

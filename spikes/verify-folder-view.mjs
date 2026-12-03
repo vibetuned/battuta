@@ -145,6 +145,10 @@ try {
   await toggle().click();
   await page.waitForSelector("[data-folder-view] [data-folder-pick]", { timeout: 5000 });
   await page.locator("[data-folder-view] [data-folder-pick]").first().click();
+  // the pointer is still where the pick button was, and the rows are drawn under it: off the panel, or the row
+  // that lands there is hovered as soon as the browser looks again (seen 2026-12-02: the ✎ of "Melodie.mei" was
+  // there before any pointer had been moved onto a row, in some runs and not in others)
+  await page.mouse.move(900, 500);
   await page.waitForSelector('[data-folder-entry="Melodie.mei"]', { timeout: 5000 });
   const renames = () => page.evaluate(() => window.__RENAMES__);
   const rowNames = () => page.evaluate(() => [...document.querySelectorAll("[data-folder-entry]")].map((b) => b.dataset.folderEntry));

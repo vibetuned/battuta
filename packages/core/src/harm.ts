@@ -18,6 +18,7 @@
 import { CoreElement, childElements } from "./xml.js";
 import { Command, CommandContext, DirtyRegion } from "./commands.js";
 import { MintedIds } from "./ids.js";
+import { staffForMark } from "./score.js";
 
 /** The discriminator of the element: `<harm>` plain and above, or `type="rna"` and below. Re-exported to plugins by `@battuta/api`. */
 export type HarmKind = "chord" | "rna";
@@ -90,7 +91,7 @@ export class SetHarmCommand implements Command {
     } else if (this.text !== "") {
       const attrs: Record<string, string> = {
         "xml:id": this.minted.next(),
-        staff: String(ref.drawnStaffN),
+        staff: String(staffForMark(ctx.score, "harm", ref)),
         startid: `#${this.targetId}`,
         place: this.kind === "rna" ? "below" : "above",
       };

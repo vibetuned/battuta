@@ -20,7 +20,11 @@ import { CycleBarlineCommand } from "./arrange.js";
 import { writtenAccid, accidChild } from "./accidentals.js";
 import { inlineClef } from "./context.js";
 import { clefInForceAt } from "./clefs.js";
+import { tempoMarkOf, tempoMarkText, quarterBpm, metronomeText, composerOf, footnoteOf, isFootnote, dedicationOf, isDedication, type TempoMark } from "./commands.js";
+import { markAt, wordsOf } from "./words.js";
 import { clefsBefore, layerOf, sameClef, setInlineClefAttrs, type ClefSpec } from "./context-edit.js";
+import { staffForMark } from "./score.js";
+import { locateWithParent } from "./entry.js";
 
 type AttrMemento = { el: CoreElement; before: Record<string, string> };
 const restore = (mementos: AttrMemento[]): void => {
@@ -33,10 +37,172 @@ const deref = (v: string | undefined): string | undefined => (v ? v.replace(/^#/
 const SIGN: Record<string, string> = { s: "♯", f: "♭", n: "♮" };
 
 /**
+ * The text that belongs to the piece and to no note of it (the second
+ * transcription round, 2026-12-02: 25 pieces of two albums print a
+ * composer line or a footnote, and the title box had a title and a
+ * subtitle). Both where Verovio's page reads them, probed before they
+ * were written:
+ *
+ *  - the COMPOSER is `<composer>` in the title statement: the page's
+ *    header prints it at the right, under the title;
+ *  - the FOOTNOTE is a page footer for the first page, in the score's
+ *    definition — `<pgFoot func="first">`, one `<rend>` at the left in
+ *    small type — printed at the foot of page one and nowhere else.
+ *
+ *  - the DEDICATION (the same day, later: No. 41 of the Album prints
+ *    "(Gruß an Niels W. Gade.)" under its title) is one more `<title>` of the
+ *    statement, `type="dedication"`, after the others: the header prints
+ *    every title of the statement, each under the one before, so it stands
+ *    under the subtitle — or under the title, where there is no subtitle
+ *    (rendered, 6.2, both; with NO title at all it is the first text the
+ *    header finds and is printed at the title's size). MEI's own
+ *    `<dedication>` belongs in a work's `<creation>` or on a title page —
+ *    rendered in `<creation>`: not printed — and `title/@type` is an open
+ *    list of suggested values.
+ *
+ * `undefined` leaves a text as the file has it, "" takes it away. `first`:
+ * a command to run before this one, as ONE step — the title's own, so the
+ * box that holds all five writes them together.
+ *
+ * Refused: a footnote where the file brings a page footer of another make
+ * (any `<pgFoot>` that is not the one above). It is the file's, and this
+ * would write over it.
+ */
+export class SetScoreTextCommand implements Command {
+  readonly label = "composer · dedication · footnote";
+  private readonly minted = new MintedIds();
+  private before: { el: CoreElement; children: CoreElement["children"] }[] = [];
+
+  constructor(
+    private readonly root: CoreElement,
+    private readonly composer: string | undefined,
+    private readonly footnote: string | undefined,
+    private readonly first: Command | null = null,
+    private readonly dedication?: string,
+  ) {}
+
+  apply(ctx: CommandContext): DirtyRegion[] {
+    this.minted.rewind();
+    this.before = [];
+    const scoreDef = ctx.score.scoreDef;
+    if (this.footnote && childElements(scoreDef).some((c) => (c.tag === "pgFoot" || c.tag === "pgFoot2") && !isFootnote(c))) throw new Error("this file brings a page footer of its own — a footnote would write over it");
+    this.first?.apply(ctx);
+    const keep = (el: CoreElement): void => void this.before.push({ el, children: [...el.children] });
+    // the statement and what holds it, made where the file has none (a title is its first child, even an empty one)
+    const statement = (): CoreElement => {
+      let el = this.root;
+      for (const tag of ["meiHead", "fileDesc", "titleStmt"]) {
+        let next = childElements(el).find((c) => c.tag === tag);
+        if (!next) {
+          keep(el);
+          next = { tag, attrs: {}, children: tag === "titleStmt" ? [{ tag: "title", attrs: {}, children: [] }] : [] };
+          const music = el.children.findIndex((c) => typeof c !== "string" && c.tag === "music");
+          el.children.splice(tag === "meiHead" && music >= 0 ? music : 0, 0, next);
+        }
+        el = next;
+      }
+      keep(el);
+      return el;
+    };
+    /** Where the statement's titles end: what follows them goes there. */
+    const afterTitles = (el: CoreElement): number => el.children.reduce((last, c, i) => (typeof c !== "string" && c.tag === "title" ? i : last), -1) + 1;
+    if (this.dedication !== undefined && this.dedication !== dedicationOf(this.root)) {
+      const el = statement();
+      el.children = el.children.filter((c) => typeof c === "string" || !isDedication(c));
+      if (this.dedication) el.children.splice(afterTitles(el), 0, { tag: "title", attrs: { type: "dedication" }, children: [this.dedication] });
+    }
+    if (this.composer !== undefined && this.composer !== composerOf(this.root)) {
+      const el = statement();
+      el.children = el.children.filter((c) => typeof c === "string" || c.tag !== "composer");
+      if (this.composer) el.children.splice(afterTitles(el), 0, { tag: "composer", attrs: {}, children: [this.composer] });
+    }
+    if (this.footnote !== undefined && this.footnote !== footnoteOf(scoreDef)) {
+      keep(scoreDef);
+      scoreDef.children = scoreDef.children.filter((c) => typeof c === "string" || !isFootnote(c));
+      if (this.footnote) scoreDef.children.unshift({ tag: "pgFoot", attrs: { "xml:id": this.minted.next(), func: "first" }, children: [{ tag: "rend", attrs: { "xml:id": this.minted.next(), halign: "left", fontsize: "small" }, children: [this.footnote] }] });
+    }
+    return [];
+  }
+
+  revert(ctx: CommandContext): DirtyRegion[] {
+    for (const b of [...this.before].reverse()) b.el.children = b.children;
+    this.first?.revert(ctx);
+    return [];
+  }
+}
+
+/**
+ * A tuplet's number, hidden or shown (the second transcription round,
+ * 2026-12-02: eleven of Concone's lessons print the "3" over the first
+ * triplets and leave it off the rest). The key that hides a rest hides
+ * it, from any note of the tuplet: `num.visible="false"`, and with it
+ * `bracket.visible="false"` — a bracket with no number is not a sign, and
+ * Verovio would go on drawing one over notes that are not beamed.
+ *
+ * Several ids are ONE toggle, as for rests: every tuplet a note among them
+ * stands in is hidden while any of them shows its number, and all are
+ * shown when all are hidden. The innermost tuplet of a note is the one.
+ */
+export class TupletNumberCommand implements Command {
+  readonly label = "hide / show a tuplet's number";
+  made: "hidden" | "shown" | null = null;
+  /** How many tuplets the last apply changed. */
+  count = 0;
+  private mementos: AttrMemento[] = [];
+  private region: DirtyRegion[] = [];
+
+  constructor(private readonly ids: string[]) {}
+
+  apply(ctx: CommandContext): DirtyRegion[] {
+    this.mementos = [];
+    this.region = [];
+    this.made = null;
+    const tuplets = new Map<CoreElement, DirtyRegion>();
+    for (const id of this.ids) {
+      const ref = ctx.index.byId.get(id);
+      const measure = ref && ctx.score.measures[ref.measureIndex];
+      const path = measure && pathTo(measure, id);
+      const tuplet = path && [...path].reverse().find((p) => p.tag === "tuplet");
+      if (ref && tuplet && !tuplets.has(tuplet)) tuplets.set(tuplet, { measureIndex: ref.measureIndex, staffN: ref.staffN });
+    }
+    if (tuplets.size === 0) throw new Error("nothing here to hide: a rest, or a note of a tuplet (its number)");
+    const hide = [...tuplets.keys()].some((t) => t.attrs["num.visible"] !== "false");
+    for (const [tuplet, region] of tuplets) {
+      if ((tuplet.attrs["num.visible"] !== "false") !== hide) continue; // already as the run will be
+      this.mementos.push({ el: tuplet, before: { ...tuplet.attrs } });
+      if (hide) {
+        tuplet.attrs["num.visible"] = "false";
+        tuplet.attrs["bracket.visible"] = "false";
+      } else {
+        delete tuplet.attrs["num.visible"];
+        delete tuplet.attrs["bracket.visible"];
+      }
+      this.region.push(region);
+    }
+    this.count = this.mementos.length;
+    this.made = hide ? "hidden" : "shown";
+    return this.region;
+  }
+
+  revert(_ctx: CommandContext): DirtyRegion[] {
+    restore(this.mementos);
+    return this.region;
+  }
+}
+
+/**
  * The accidental of a note's ornament (the user, 2026-11-27: "the cycle"):
  * none → ♯ above → ♭ above → ♮ above, and for a mordent or a turn, which
  * have a lower neighbour too, → ♯ below → ♭ below → ♮ below → none. On the
  * trill, mordent or turn the note carries; with none of them, refused.
+ *
+ * ON A TREMOLO the same key steps its SLASHES (the user, 2026-12-02: the
+ * one-slash tremolo of the second round could not be written): one more
+ * each press, and after three, one. In the file a tremolo is the note in
+ * a `<bTrem unitdur>`, and Verovio draws the beams the unit has MORE than
+ * the note (rendered, 6.2: on a quarter 8 → one slash, 16 → two, 32 →
+ * three; on an eighth 16 → one, 32 → two) — so the unit is counted from
+ * the note's own value and the slashes asked for.
  */
 export class OrnamentAccidCycleCommand implements Command {
   readonly label = "ornament accidental";
@@ -54,7 +220,20 @@ export class OrnamentAccidCycleCommand implements Command {
     const measure = ref && ctx.score.measures[ref.measureIndex];
     if (!ref || !measure) throw new Error("ornament target not found");
     const el = childElements(measure).find((c) => (c.tag === "trill" || c.tag === "mordent" || c.tag === "turn") && deref(c.attrs["startid"]) === this.targetId);
-    if (!el) throw new Error("no trill, mordent or turn on this note to give an accidental to — the ornament key writes one first");
+    this.region = [{ measureIndex: ref.measureIndex, staffN: ref.staffN }];
+    const trem = !el && locateWithParent(measure, this.targetId);
+    if (trem && trem.parent.tag === "bTrem") {
+      // the beams a value has: none down to the quarter, one for the eighth, two for the sixteenth …
+      const beams = (dur: string | undefined) => Math.max(0, Math.log2(Number(dur) || 4) - 2);
+      const own = beams(trem.el.attrs["dur"]);
+      const now = beams(trem.parent.attrs["unitdur"]) - own;
+      const next = now >= 1 && now < 3 ? now + 1 : 1;
+      this.mementos.push({ el: trem.parent, before: { ...trem.parent.attrs } });
+      trem.parent.attrs["unitdur"] = String(4 * 2 ** (own + next));
+      this.said = `tremolo: ${next} slash${next === 1 ? "" : "es"}`;
+      return this.region;
+    }
+    if (!el) throw new Error("no trill, mordent, turn or tremolo on this note — the ornament key writes one first");
     const steps: [("accidupper" | "accidlower") | null, string][] = [[null, ""], ["accidupper", "s"], ["accidupper", "f"], ["accidupper", "n"]];
     if (el.tag !== "trill") steps.push(["accidlower", "s"], ["accidlower", "f"], ["accidlower", "n"]);
     const at = steps.findIndex(([attr, v]) => (attr === null ? el.attrs["accidupper"] === undefined && el.attrs["accidlower"] === undefined : el.attrs[attr] === v && el.attrs[attr === "accidupper" ? "accidlower" : "accidupper"] === undefined));
@@ -65,7 +244,6 @@ export class OrnamentAccidCycleCommand implements Command {
     if (attr) el.attrs[attr] = value;
     const name = el.tag === "turn" && el.attrs["delayed"] === "true" ? "delayed turn" : el.tag;
     this.said = attr ? `${name} ${SIGN[value]} ${attr === "accidupper" ? "above" : "below"}` : `${name}: no accidental`;
-    this.region = [{ measureIndex: ref.measureIndex, staffN: ref.staffN }];
     return this.region;
   }
 
@@ -185,7 +363,7 @@ export class BracketCycleCommand implements Command {
     const state = !existing ? -1 : deref(existing.attrs["startid"]) === this.targetId ? 0 : 1 + pairs.findIndex((p) => existing.attrs["plist"] === `#${p[0]} #${p[1]}`);
     const next = state + 1 > pairs.length ? -1 : state + 1; // past the last pair (or an unknown pair, state 0 + … ): none
     const attrsOf = (): Record<string, string> => {
-      const base = { "xml:id": existing?.attrs["xml:id"] ?? this.minted.next(), staff: String(ref.drawnStaffN), order: "nonarp" };
+      const base = { "xml:id": existing?.attrs["xml:id"] ?? this.minted.next(), staff: String(staffForMark(ctx.score, "arpeg", ref)), order: "nonarp" };
       return next === 0 ? { ...base, startid: `#${this.targetId}` } : { ...base, startid: `#${pairs[next - 1]![0]}`, plist: `#${pairs[next - 1]![0]} #${pairs[next - 1]![1]}` };
     };
     this.region = [{ measureIndex: ref.measureIndex, staffN: ref.staffN }];
@@ -552,7 +730,9 @@ export class ToggleEncloseCommand implements Command {
           if (n.attrs["accid.ges"] !== undefined) child.attrs["accid.ges"] = n.attrs["accid.ges"];
           delete n.attrs["accid"];
           delete n.attrs["accid.ges"];
-          n.children.unshift(child);
+          // a list of its own, not `unshift`: a note made a chord's first shares its children with the note the
+          // chord's undo puts back (entry.ts: AddChordNoteCommand), and the revert below gives this one another list
+          n.children = [child, ...n.children];
         }
         return child;
       });
@@ -572,6 +752,116 @@ export class ToggleEncloseCommand implements Command {
       Object.assign(m.el.attrs, m.before);
     }
     for (const m of [...this.childMementos].reverse()) m.el.children = [...m.before];
+    return this.region;
+  }
+}
+
+/**
+ * A tempo that changes inside the piece (the user, 2026-12-02: "a small +
+ * in the side of tempo that will add a tempo where the caret is"; 18
+ * pieces of two albums had one, and a score had one tempo).
+ *
+ * At the event: a `<tempo>` carrying the speed — @midi.bpm in quarters,
+ * which is what plays, and the print's own number and note value in @mm,
+ * @mm.unit, @mm.dots where that is not the quarter, exactly as the score's
+ * own tempo holds them — and the mark as it is drawn (`metronomeText`).
+ * Where the event already has tempo WORDS it is that element: the words
+ * keep their place and the mark follows them on the same line, as a print
+ * sets "Lebhaft. ♩. = 80". A new one stands above the system's top staff.
+ * `null` takes the mark away and leaves the words.
+ *
+ * A mark typed in PARENTHESES, "(72)", is played and NOT PRINTED (the
+ * user, 2026-12-02 — most of the campaign's tempo changes are words with
+ * no number, "Più lento", and played at the old speed): the element
+ * carries the speed and no mark — its words alone, or nothing at all
+ * (rendered, Verovio 6.2: a `<tempo>` with no text draws nothing, takes no
+ * room, and is played). With words, the speed is theirs: the words taken
+ * away in the lane, the element goes and the speed with it (words.ts — as
+ * a file's own `<tempo midi.bpm>Adagio</tempo>` always went).
+ *
+ * Refused at the score's first event: there the tempo is the score's own
+ * (SetTempoCommand, the tempo button), which the page view prints already.
+ *
+ * WHAT PLAYS: Verovio takes a tempo from the start of the MEASURE it is
+ * written in (measured, 6.2 — a change on the third beat is heard from the
+ * first). The mark is drawn at its note all the same.
+ */
+export class SetTempoAtCommand implements Command {
+  readonly label: string;
+  made: "set" | "changed" | "removed" | null = null;
+  /** The ids this command mints, the same on every apply (ids.ts). */
+  private readonly minted = new MintedIds();
+  private memento: { measure: CoreElement; before: CoreElement["children"]; el: CoreElement | null; attrs: Record<string, string>; children: CoreElement["children"] } | null = null;
+  private region: DirtyRegion[] = [];
+
+  constructor(
+    private readonly eventId: string,
+    private readonly mark: TempoMark | null,
+  ) {
+    this.label = mark ? `tempo ${tempoMarkText(mark)} from an event on` : "tempo change removed";
+  }
+
+  apply(ctx: CommandContext): DirtyRegion[] {
+    this.minted.rewind();
+    this.memento = null;
+    this.made = null;
+    const ref = ctx.index.byId.get(this.eventId);
+    const measure = ref && ctx.score.measures[ref.measureIndex];
+    if (!ref || !measure) throw new Error("tempo target not found");
+    if (ref.measureIndex === 0 && ref.eventIndex === 0) throw new Error("at the piece's first note the tempo is the piece's own — set it with the tempo button");
+    const el = childElements(measure).find((c) => c.tag === "tempo" && c.attrs["startid"] === `#${ref.id}`) ?? null;
+    const had = el ? tempoMarkOf(el) : null;
+    this.memento = { measure, before: [...measure.children], el, attrs: el ? { ...el.attrs } : {}, children: el ? [...el.children] : [] };
+    const SPEED = ["midi.bpm", "mm", "mm.unit", "mm.dots"];
+    if (this.mark === null) {
+      if (!el || !had) {
+        this.memento = null;
+        throw new Error("no tempo change on this note to take away");
+      }
+      for (const k of SPEED) delete el.attrs[k];
+      const at = markAt(el);
+      if (at >= 0) el.children = el.children.slice(0, at);
+      // the words are left as they were written (the space before the mark goes with it)
+      const last = el.children[el.children.length - 1];
+      if (typeof last === "string") el.children[el.children.length - 1] = last.replace(/\s+$/, "");
+      if (wordsOf(el) === "") measure.children = measure.children.filter((c) => c !== el);
+      this.made = "removed";
+    } else {
+      const quarter = this.mark.unit.dur === "4" && this.mark.unit.dots === 0;
+      const speed: Record<string, string> = { "midi.bpm": String(Math.round(quarterBpm(this.mark) * 1000) / 1000) };
+      if (!quarter) {
+        speed["mm"] = String(this.mark.value);
+        speed["mm.unit"] = this.mark.unit.dur;
+        if (this.mark.unit.dots) speed["mm.dots"] = "1";
+      }
+      // the mark's own element is minted here, so a redo writes the id the first apply did (ids.ts); a hidden one draws nothing
+      const drawn = this.mark.hidden ? [] : metronomeText(this.mark);
+      if (drawn[0]) (drawn[0] as CoreElement).attrs["xml:id"] = this.minted.next();
+      if (el) {
+        const words = wordsOf(el);
+        for (const k of SPEED) delete el.attrs[k];
+        Object.assign(el.attrs, speed);
+        el.children = words === "" ? drawn : drawn.length ? [`${words} `, ...drawn] : [words];
+      } else {
+        const top = childElements(measure).find((c) => c.tag === "staff")?.attrs["n"] ?? "1";
+        measure.children.push({ tag: "tempo", attrs: { "xml:id": this.minted.next(), staff: top, startid: `#${ref.id}`, place: "above", ...speed }, children: drawn });
+      }
+      this.made = had ? "changed" : "set";
+    }
+    // the tempo is the system's: every staff of the measure is drawn again — and what plays changes from here on
+    this.region = [{ measureIndex: ref.measureIndex, staffN: 0 }];
+    return this.region;
+  }
+
+  revert(_ctx: CommandContext): DirtyRegion[] {
+    const m = this.memento;
+    if (!m) return [];
+    m.measure.children = [...m.before];
+    if (m.el) {
+      for (const k of Object.keys(m.el.attrs)) delete m.el.attrs[k];
+      Object.assign(m.el.attrs, m.attrs);
+      m.el.children = [...m.children];
+    }
     return this.region;
   }
 }
@@ -686,6 +976,21 @@ export class AfterGraceCommand implements Command {
       }
     }
     if (!main) throw new Error("a small note after a note needs a note before it");
+    // Its time goes to that note as it is WRITTEN — an eighth is an eighth — so both have to be counted alike:
+    // in the same tuplet, or in none. Across a tuplet's edge a written eighth is not the same time on the two
+    // sides, and the measure came out too long or too short (found 2026-12-02 by a longer run of the property
+    // pool: a note, then a triplet's first note made small after it — 49/48 of a measure).
+    const tupletOf = (root: CoreElement, id: string | undefined, inside: CoreElement | null = null): CoreElement | null | undefined => {
+      for (const c of childElements(root)) {
+        if (c.attrs["xml:id"] === id) return inside;
+        const hit = tupletOf(c, id, c.tag === "tuplet" ? c : inside);
+        if (hit !== undefined) return hit;
+      }
+      return undefined;
+    };
+    if (!small.attrs["grace"] && tupletOf(measure, main.attrs["xml:id"]) !== tupletOf(measure, small.attrs["xml:id"])) {
+      throw new Error("a small note and the note it follows are counted in the same time: both in one tuplet, or both outside — at a tuplet's edge its time cannot go to the note before it");
+    }
     this.mementos.push({ el: small, before: { ...small.attrs } }, { el: main, before: { ...main.attrs } });
     const written = (el: CoreElement): Fraction => {
       const base = el.attrs["dur"] === "breve" ? frac(2, 1) : frac(1, Number(el.attrs["dur"]));
@@ -865,6 +1170,13 @@ export class EditorialHairpinCommand implements Command {
  *
  * Refused at the first event of a layer: there the clef is the measure's,
  * and ChangeContextCommand writes it (one way to write each thing).
+ *
+ * EXCEPT IN THE PIECE'S FIRST MEASURE (the user, 2026-12-02; five pieces
+ * of op. 68 begin a staff in one clef and change before its first note —
+ * the bass staff of a brace that starts in the treble). There the
+ * measure's clef is the staff's own, which the print shows first; a clef
+ * before the first event is a change from it, written as any other, and
+ * Verovio draws both (rendered, 6.2). The clef select offers it apart.
  */
 export class InlineClefCommand implements Command {
   /** The ids this command mints, the same on every apply (ids.ts). */
@@ -890,7 +1202,7 @@ export class InlineClefCommand implements Command {
     const layer = layerOf(ctx.score, ref.measureIndex, ref.staffN, ref.layerN);
     const found = layer && clefsBefore(layer, this.eventId);
     if (!found) throw new Error("clef target not in its measure");
-    if (found.eventsBefore === 0) throw new Error("at a measure's first event the clef is the measure's — set it there");
+    if (found.eventsBefore === 0 && ref.measureIndex > 0) throw new Error("at a measure's first event the clef is the measure's — set it there");
     // the clef written right before the event, if one is
     let existing: CoreElement | null = null;
     for (let i = found.at - 1; i >= 0; i--) {

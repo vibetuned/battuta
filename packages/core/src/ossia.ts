@@ -155,6 +155,12 @@ export class RemoveOssiaCommand implements Command {
  */
 export class SwapOssiaCommand implements Command {
   readonly label = "swap the ossia and the main text";
+  /**
+   * What the text that was set aside could not take with it (2026-12-02; the second transcription round: a tie
+   * into the swapped bar went without a word): the ties across the measure's barlines, and the slurs and other
+   * spans that reach from one of its notes to a note outside the measure.
+   */
+  lost: { ties: number; spans: number } = { ties: 0, spans: 0 };
   private memento: {
     staff: CoreElement;
     staffChildren: CoreElement["children"];
@@ -189,6 +195,23 @@ export class SwapOssiaCommand implements Command {
     for (const l of main) l.tag = "oLayer";
     // what is set aside is tied to nothing outside its measure (the neighbour's half goes by the pass)
     this.memento.untied = untieEdges(main);
+    // …and a span from one of its notes to a note of another measure has an end that is not there any more
+    // (the pass every edit runs in takes it out): counted here, so the editor can say so
+    const mine = new Set<string>();
+    const collect = (el: CoreElement): void => {
+      if (el.attrs["xml:id"] !== undefined) mine.add(el.attrs["xml:id"]);
+      for (const c of childElements(el)) collect(c);
+    };
+    for (const l of main) collect(l);
+    let spans = 0;
+    for (const m of ctx.score.measures) {
+      for (const c of childElements(m)) {
+        if (c.tag === "staff") continue;
+        const refs = [c.attrs["startid"], c.attrs["endid"]].filter((r): r is string => r !== undefined).map((r) => r.replace(/^#/, ""));
+        if (refs.length === 2 && refs.some((r) => mine.has(r)) && refs.some((r) => !mine.has(r))) spans++;
+      }
+    }
+    this.lost = { ties: this.memento.untied.length, spans };
     const first = staff.children.findIndex((c) => typeof c !== "string" && main.includes(c));
     const rest = staff.children.filter((c) => typeof c === "string" || !main.includes(c));
     const at = first < 0 ? rest.length : staff.children.slice(0, first).filter((c) => typeof c === "string" || !main.includes(c)).length;

@@ -9,7 +9,7 @@ import {
   OrnamentCycleCommand, OrnamentAccidCycleCommand, BarlineFermataCommand, BracketCycleCommand, InlineBarlineCommand, CycleBarlinesCommand,
   EditorialHairpinCommand, CycleHairpinCommand, ToggleEncloseCommand, resolveContexts, synthesizeTile,
   barlineBefore,
-  FingerRowCommand, ToggleFingCommand, ChangeFingCommand, FlipPlaceCommand, AfterGraceCommand, layerDuration, ChordNoteOctaveCommand, WithGesturalAccidentals,
+  TupletNumberCommand, FingerRowCommand, ToggleFingCommand, ChangeFingCommand, FlipPlaceCommand, AfterGraceCommand, layerDuration, ChordNoteOctaveCommand, WithGesturalAccidentals,
   ShortMeasureCommand, DeleteToRestsCommand, ReplaceEntryCommand, WithNothingStranded, meterCapacity, validateMeasureDurations,
   type Command, type CommandContext, type CoreScore,
 } from "../src/index.js";
@@ -82,6 +82,25 @@ describe("OrnamentAccidCycleCommand: the accidental of a note's ornament", () =>
   it("with no ornament on the note it refuses, and says how to get one", () => {
     const d = open(doc(FOUR));
     expect(() => d.run(new OrnamentAccidCycleCommand("a"))).toThrow(/ornament key writes one first/);
+  });
+
+  it("on a tremolo it steps the slashes: two as written, three, one, two — the unit counted from the note's own value; undone to the byte (2026-12-02)", () => {
+    const d = open(doc(`<note xml:id="a" pname="c" oct="5" dur="4"/><note xml:id="e" pname="d" oct="5" dur="8"/><note xml:id="f" pname="d" oct="5" dur="8"/><note xml:id="h" pname="e" oct="5" dur="2"/>`));
+    const unit = (id: string) => findAll(d.score.measures[0]!, "bTrem").find((t) => findAll(t, "note")[0]!.attrs["xml:id"] === id)!.attrs["unitdur"];
+    d.run(new OrnamentCycleCommand("a", "btrem"));
+    const before = d.snapshot();
+    expect(unit("a")).toBe("16"); // a quarter in sixteenths: two slashes
+    const said = [1, 2, 3].map(() => `${d.run(new OrnamentAccidCycleCommand("a")).said} (${unit("a")})`);
+    expect(said).toEqual(["tremolo: 3 slashes (32)", "tremolo: 1 slash (8)", "tremolo: 2 slashes (16)"]);
+    expect(d.snapshot()).toBe(before);
+    d.undo(); d.undo();
+    expect(unit("a")).toBe("32");
+    // an eighth has a beam of its own: the unit as written draws ONE slash, and one slash more is a unit of 32
+    d.run(new OrnamentCycleCommand("e", "btrem"));
+    expect(unit("e")).toBe("16");
+    expect(`${d.run(new OrnamentAccidCycleCommand("e")).said} (${unit("e")})`).toBe("tremolo: 2 slashes (32)");
+    expect(`${d.run(new OrnamentAccidCycleCommand("e")).said} (${unit("e")})`).toBe("tremolo: 3 slashes (64)");
+    expect(`${d.run(new OrnamentAccidCycleCommand("e")).said} (${unit("e")})`).toBe("tremolo: 1 slash (16)");
   });
 });
 
@@ -427,6 +446,22 @@ describe("a small note AFTER a note", () => {
     expect(() => d.run(new AfterGraceCommand("s", "r"))).toThrow(/are notes or chords/);
     expect(d.snapshot()).toBe(before);
   });
+
+  // Found 2026-12-02 by 3000 runs of the property pool (100 had not met it): the time handed over is the WRITTEN
+  // one, and across a tuplet's edge that is not the same time on both sides — the measure came out 49/48 long.
+  it("refused across a tuplet's edge, either way — the measure keeps its length; inside one tuplet it is the same key", () => {
+    const TRIPLET = `<note xml:id="a" pname="c" oct="5" dur="2"/><note xml:id="b" pname="d" oct="5" dur="8"/><note xml:id="x" pname="d" oct="5" dur="8"/><tuplet xml:id="t" num="3" numbase="2"><note xml:id="t1" pname="e" oct="5" dur="8"/><note xml:id="t2" pname="f" oct="5" dur="8"/><note xml:id="t3" pname="g" oct="5" dur="8"/></tuplet>`;
+    const d = open(doc(TRIPLET));
+    const before = d.snapshot();
+    expect(() => d.run(new AfterGraceCommand("x", "t1"))).toThrow(/both in one tuplet, or both outside/);
+    expect(d.snapshot()).toBe(before);
+    expect(total(d.score)).toBe("1/1");
+    expect(d.run(new AfterGraceCommand("t1", "t2")).made).toBe("plain");
+    expect(total(d.score)).toBe("1/1");
+    const e = open(doc(`<tuplet xml:id="t" num="3" numbase="2"><note xml:id="t1" pname="e" oct="5" dur="8"/><note xml:id="t2" pname="f" oct="5" dur="8"/><note xml:id="t3" pname="g" oct="5" dur="8"/></tuplet><note xml:id="y" pname="d" oct="5" dur="8"/><note xml:id="z" pname="d" oct="5" dur="8"/><note xml:id="a" pname="c" oct="5" dur="2"/>`));
+    expect(() => e.run(new AfterGraceCommand("t3", "y"))).toThrow(/both in one tuplet, or both outside/);
+    expect(total(e.score)).toBe("1/1");
+  });
 });
 
 /** One note of a chord by an octave (the campaign's bug 7, its last part). */
@@ -544,5 +579,94 @@ describe("a barline inside a measure stands in front of a beam or a tuplet, neve
     const twoBefore = two.snapshot();
     expect(() => two.run(new InlineBarlineCommand("e"))).toThrow(/a barline cannot stand inside a tuplet/);
     expect(two.snapshot()).toBe(twoBefore);
+  });
+});
+
+describe("TupletNumberCommand: a tuplet's number hidden, from any note of it (the second round, 2026-12-02)", () => {
+  const TRIPLETS = `<tuplet xml:id="t1" num="3" numbase="2"><note xml:id="a" pname="c" oct="5" dur="8"/><note xml:id="b" pname="d" oct="5" dur="8"/><note xml:id="c" pname="e" oct="5" dur="8"/></tuplet><tuplet xml:id="t2" num="3" numbase="2"><note xml:id="d" pname="f" oct="5" dur="8"/><rest xml:id="r" dur="8"/><note xml:id="e" pname="g" oct="5" dur="8"/></tuplet><note xml:id="q" pname="c" oct="5" dur="2"/>`;
+  const tuplet = (score: CoreScore, id: string) => findAll(score.measures[0]!, "tuplet").find((t) => t.attrs["xml:id"] === id)!;
+
+  it("hidden: the number and its bracket; the same again shows both; undo to the byte", () => {
+    const d = open(doc(TRIPLETS));
+    const opened = d.snapshot();
+    const cmd = d.run(new TupletNumberCommand(["b"]));
+    expect([cmd.made, cmd.count]).toEqual(["hidden", 1]);
+    expect([tuplet(d.score, "t1").attrs["num.visible"], tuplet(d.score, "t1").attrs["bracket.visible"]]).toEqual(["false", "false"]);
+    expect(tuplet(d.score, "t2").attrs["num.visible"]).toBeUndefined();
+    const hidden = d.snapshot();
+    expect(d.run(new TupletNumberCommand(["a"])).made).toBe("shown");
+    expect(d.snapshot()).toBe(opened);
+    d.undo();
+    expect(d.snapshot()).toBe(hidden);
+    d.undo();
+    expect(d.snapshot()).toBe(opened);
+    d.redo();
+    expect(d.snapshot()).toBe(hidden);
+  });
+
+  it("several notes are one toggle: every tuplet among them is hidden while any shows its number", () => {
+    const d = open(doc(TRIPLETS));
+    d.run(new TupletNumberCommand(["a"]));
+    const cmd = d.run(new TupletNumberCommand(["a", "b", "d", "e", "q"])); // t1 is hidden already, t2 is not; q stands in none
+    expect([cmd.made, cmd.count]).toEqual(["hidden", 1]);
+    expect(findAll(d.score.measures[0]!, "tuplet").map((t) => t.attrs["num.visible"])).toEqual(["false", "false"]);
+    expect(d.run(new TupletNumberCommand(["c", "d"])).count).toBe(2); // all hidden: both shown
+    expect(findAll(d.score.measures[0]!, "tuplet").map((t) => t.attrs["num.visible"])).toEqual([undefined, undefined]);
+  });
+
+  it("refused, and nothing changed: a note that stands in no tuplet", () => {
+    const d = open(doc(TRIPLETS));
+    const opened = d.snapshot();
+    expect(() => d.run(new TupletNumberCommand(["q"]))).toThrow(/nothing here to hide: a rest, or a note of a tuplet/);
+    expect(d.snapshot()).toBe(opened);
+  });
+
+  it("what a tile is given carries it: Verovio draws no number and no bracket", () => {
+    const d = open(doc(TRIPLETS));
+    d.run(new TupletNumberCommand(["a"]));
+    const tile = synthesizeTile(d.score, resolveContexts(d.score), 0);
+    expect(tile.xml).toMatch(/<tuplet\b[^>]*xml:id="t1"[^>]*num\.visible="false"[^>]*bracket\.visible="false"/);
+  });
+});
+
+describe("a hairpin across voices or staves (refused until 2026-12-02: \"endpoints must share a staff and layer\")", () => {
+  const VOICES = `<note xml:id="a" pname="c" oct="5" dur="2"/><note xml:id="b" pname="d" oct="5" dur="2"/></layer><layer n="2"><note xml:id="v1" pname="e" oct="4" dur="4"/><note xml:id="v2" pname="f" oct="4" dur="4"/><note xml:id="v3" pname="g" oct="4" dur="2"/>`;
+  const hairpins = (score: CoreScore) => marks(score, "hairpin").map((h) => `${h.attrs["form"]} ${h.attrs["startid"]}→${h.attrs["endid"]} staff ${h.attrs["staff"]}`);
+
+  it("two voices of one staff: from the one that sounds first to the other, whichever was picked first", () => {
+    for (const [x, y] of [["a", "v3"], ["v3", "a"]] as const) {
+      const d = open(doc(VOICES));
+      const opened = d.snapshot();
+      d.run(new CycleHairpinCommand(x, y));
+      expect(hairpins(d.score)).toEqual(["cres #a→#v3 staff 1"]);
+      d.run(new CycleHairpinCommand(x, y));
+      expect(hairpins(d.score)).toEqual(["dim #a→#v3 staff 1"]);
+      d.run(new CycleHairpinCommand(y, x));
+      expect(hairpins(d.score)).toEqual([]);
+      expect(d.snapshot()).toBe(opened);
+    }
+  });
+
+  it("two staves: it is the staff's of the note that sounds first — and a later note of the upper staff is still the END", () => {
+    const d = open(doc(VOICES));
+    d.run(new CycleHairpinCommand("b", "l1")); // l1 starts the measure on staff 2; b is the upper staff's second half
+    expect(hairpins(d.score)).toEqual(["cres #l1→#b staff 2"]);
+    d.undo();
+    d.run(new CycleHairpinCommand("v2", "l2"));
+    expect(hairpins(d.score)).toEqual(["cres #v2→#l2 staff 1"]);
+  });
+
+  it("refused, and nothing changed: two events that start together", () => {
+    const d = open(doc(VOICES));
+    const opened = d.snapshot();
+    expect(() => d.run(new CycleHairpinCommand("a", "v1"))).toThrow(/start at the same moment/);
+    expect(() => d.run(new CycleHairpinCommand("b", "l2"))).toThrow(/start at the same moment/);
+    expect(d.snapshot()).toBe(opened);
+  });
+
+  it("the tile holds it whole: both ends are in the measure it draws", () => {
+    const d = open(doc(VOICES));
+    d.run(new CycleHairpinCommand("v2", "l2"));
+    expect(synthesizeTile(d.score, resolveContexts(d.score), 0).xml).toMatch(/<hairpin\b[^>]*startid="#v2"[^>]*endid="#l2"/);
   });
 });

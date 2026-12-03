@@ -131,6 +131,38 @@ try {
     // with the same notice, and nothing thrown at the page
     await page.keyboard.press("k");
     check(`k — the flip key — is refused with a notice too, and throws nothing (\"${await notice(page)}\", ${pageErrors.length} page error(s))`, (await says(page, /flip refused: this command is still loading/)) && (await star(page)) === false && pageErrors.length === 0);
+    // the + beside the tempo button: its label is read at every render and must wait for nothing; its WRITE is one of those commands
+    const plus = await page.evaluate(() => document.querySelector("[data-tempo-at-button]")?.textContent.trim() ?? null);
+    await page.locator("[data-tempo-at-button]").click();
+    await page.locator("[data-tempo-at-input]").fill("60");
+    await page.keyboard.press("Enter");
+    check(`the tempo + is drawn while the chunk is held ("${plus}"), and its write is refused with a notice ("${await notice(page)}", ${pageErrors.length} page error(s))`, plus === "+" && (await says(page, /tempo refused: this command is still loading/)) && (await star(page)) === false && pageErrors.length === 0);
+    await caretOn(page, "hn2");
+    // alt+c is one of those commands since 2026-12-02 (the short measure moved to the late chunk)
+    await page.keyboard.press("Alt+c");
+    check(`alt+c — the short measure — is refused with a notice ("${await notice(page)}")`, (await says(page, /short measure refused: this command is still loading/)) && (await star(page)) === false && pageErrors.length === 0);
+    // the dynamics grid is drawn without the chunk — the cells that say what the note HAS read the document
+    // themselves — and its cells for a hairpin's end inside a note, which write through it, are refused
+    await page.keyboard.press("Alt+p");
+    await page.waitForFunction(() => document.querySelector("[data-dyn-pick]"), null, { timeout: 5000 }).catch(() => null);
+    const cells = await page.evaluate(() => document.querySelectorAll("[data-dyn-pick] [data-dyn]").length);
+    await page.locator('[data-dyn-pick] [data-dyn="→½"]').click();
+    check(`the dynamics grid opens while the chunk is held (${cells} cells), and its →½ is refused with a notice ("${await notice(page)}", ${pageErrors.length} page error(s))`, cells === 20 && (await says(page, /dynamic refused: this command is still loading/)) && (await star(page)) === false && pageErrors.length === 0);
+    await page.keyboard.press("Escape");
+    // what moved there on 2026-12-02 and is reached by a TAP, as a tablet reaches it — the staves select's "add
+    // staff below", and the title box's dedication (written with the composer and the footnote): refused with a
+    // notice, nothing thrown, no edit
+    const stavesBefore = await page.evaluate(() => document.querySelectorAll('.tile[data-index="0"] svg g.staff').length);
+    await page.locator('select[title^="staves"]').selectOption("add");
+    const stavesSaid = await says(page, /staves: this command is still loading/);
+    const stavesAfter = await page.evaluate(() => document.querySelectorAll('.tile[data-index="0"] svg g.staff').length);
+    check(`the staves select's "add staff below" is refused with a notice while the chunk is held, and adds none ("${await notice(page)}", ${stavesBefore} → ${stavesAfter} staves drawn, ${pageErrors.length} page error(s))`, stavesSaid && stavesBefore === stavesAfter && (await star(page)) === false && pageErrors.length === 0);
+    await page.locator("[data-title-button]").click();
+    await page.locator("[data-dedication-input]").fill("held");
+    await page.keyboard.press("Enter");
+    check(`the title box's dedication is refused with a notice too ("${await notice(page)}", ${pageErrors.length} page error(s))`, (await says(page, /title refused: this command is still loading/)) && (await star(page)) === false && pageErrors.length === 0);
+    await page.keyboard.press("Escape");
+    await caretOn(page, "hn2");
     // the caret is past the measure's first note: the barline key's whole cycle is one of those commands…
     await page.keyboard.press("Alt+l");
     check(`alt+l with the caret past the first note — the cycle that goes on to a barline inside the measure — waits too ("${await notice(page)}")`, (await says(page, /barline refused: this command is still loading/)) && (await star(page)) === false);

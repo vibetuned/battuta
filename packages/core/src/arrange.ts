@@ -5,7 +5,7 @@
  * verdict so the UI can explain refusals; the command itself is mechanical.
  */
 import { CoreElement, childElements, deepClone, findAll } from "./xml.js";
-import { swellPartner } from "./swell.js";
+import { swellPartner, reachOf } from "./swell.js";
 import { CoreScore, refreshScore, staffForMark } from "./score.js";
 import { MeasureContext, resolveContexts } from "./context.js";
 import { Command, CommandContext, DirtyRegion } from "./commands.js";
@@ -112,8 +112,8 @@ export class PasteReplaceMeasuresCommand implements Command {
     this.removedControls = [];
     this.insertedControls = [];
     const idMap = new Map<string, string>();
-    /** The staff each pasted element is drawn on, by its new id (a cross-staff note: not its voice's). */
-    const drawnOf = new Map<string, number>();
+    /** The staff each pasted element is written in and the one it is drawn on (a cross-staff note: not its voice's), by its new id. */
+    const drawnOf = new Map<string, { staffN: number; drawnStaffN: number }>();
     const replacedIds = new Set<string>();
     const collectIds = (e: CoreElement): void => {
       const id = e.attrs["xml:id"];
@@ -143,7 +143,7 @@ export class PasteReplaceMeasuresCommand implements Command {
               else delete c.attrs["staff"];
             }
             // where each pasted thing is drawn, for the marks that come with it (below)
-            if (c.attrs["xml:id"] !== undefined) drawnOf.set(c.attrs["xml:id"], Number(c.attrs["staff"] ?? targetN));
+            if (c.attrs["xml:id"] !== undefined) drawnOf.set(c.attrs["xml:id"], { staffN: targetN, drawnStaffN: Number(c.attrs["staff"] ?? targetN) });
             redraw(c);
           }
         };
@@ -203,8 +203,8 @@ export class PasteReplaceMeasuresCommand implements Command {
         if (ref) el.attrs[a] = `#${idMap.get(ref)!}`;
       }
       if (el.attrs["staff"] !== undefined) {
-        // a mark names the staff its note is DRAWN on (a slur or a line, both ends'): the pasted note's
-        const ends = [el.attrs["startid"], el.tag === "slur" || el.tag === "line" ? el.attrs["endid"] : undefined].map((r) => (r ? drawnOf.get(r.replace(/^#/, "")) : undefined)).filter((n): n is number => n !== undefined);
+        // a mark names the staff its pasted note gives it — drawn or written, by its kind (staffForMark); a slur or a line, both ends'
+        const ends = [el.attrs["startid"], el.tag === "slur" || el.tag === "line" ? el.attrs["endid"] : undefined].map((r) => (r ? drawnOf.get(r.replace(/^#/, "")) : undefined)).filter((n): n is { staffN: number; drawnStaffN: number } => n !== undefined);
         el.attrs["staff"] = ends.length ? [...new Set(ends.map((n) => staffForMark(ctx.score, el.tag, n)))].sort((x, y) => x - y).join(" ") : String(this.staffN + ctl.staffOffset);
       }
       measureEl.children.push(el);
@@ -281,7 +281,7 @@ function insertMeasuresAt(score: CoreScore, at: number, els: CoreElement[]): voi
   refreshScore(score);
 }
 
-type NumberMemento = { el: CoreElement; n: string | undefined }[] | null;
+export type NumberMemento = { el: CoreElement; n: string | undefined }[] | null;
 
 /** Pre-op numbering anchor: capture before mutating (see renumberMeasures). */
 function numberingAnchor(score: CoreScore): { el: CoreElement | undefined; n: string | undefined } {
@@ -300,18 +300,79 @@ function renumberMeasures(score: CoreScore, anchor: { el: CoreElement | undefine
   if (anchor.n !== undefined && anchor.n !== "" && !/^\d+$/.test(anchor.n)) return null;
   const base = anchor.el === score.measures[0] && anchor.n && /^\d+$/.test(anchor.n) ? Number(anchor.n) : 1;
   const memo = score.measures.map((el) => ({ el, n: el.attrs["n"] }));
+  const numbers = measureNumbers(score, base);
   score.measures.forEach((el, i) => {
-    el.attrs["n"] = String(base + i);
+    el.attrs["n"] = numbers[i]!;
   });
   return memo;
 }
 
-function restoreNumbers(memo: NumberMemento): void {
+/**
+ * The measures' numbers, counted from `base` — the one place they are
+ * counted (2026-12-02; until then `base + i` here and in the short
+ * measure's own command, and a bar the print splits in two counted twice:
+ * every number after it ran one ahead of the print — 17 pieces of op. 68).
+ *
+ * One more for each measure, except a short measure that COMPLETES the
+ * short one before it: the two lengths make one whole measure of the meter
+ * in force. That is one bar, split at a repeat sign, a double bar or the
+ * end of a variation, and its second part takes the number of the first.
+ * NOT one bar:
+ *  - a first and a second ending that happen to add up — each in an ending
+ *    of its own, they are alternatives and never follow one another;
+ *  - a short measure after a pair: it starts a new one or stands alone;
+ *  - two that do not add up to a measure (the close of a prelude in 2/4 and
+ *    the upbeat of its fugue in 6/8, op. 68 No. 40): each keeps its number.
+ */
+export function measureNumbers(score: CoreScore, base: number): string[] {
+  const contexts = resolveContexts(score);
+  const endingOf = new Map<CoreElement, CoreElement | null>();
+  (function walk(el: CoreElement, ending: CoreElement | null): void {
+    for (const c of childElements(el)) {
+      if (c.tag === "measure") endingOf.set(c, ending);
+      else walk(c, c.tag === "ending" ? c : ending);
+    }
+  })(score.scoreEl, null);
+  let n = base - 1;
+  let paired = false; // the measure before this one was a bar's second part
+  return score.measures.map((measure, i) => {
+    const before = score.measures[i - 1];
+    const a = before && !paired ? shortLength(before) : null;
+    const b = a ? shortLength(measure) : null;
+    const capacity = a && b ? meterCapacity([...(contexts[i]?.values() ?? [])][0]?.meter ?? {}) : null;
+    const [ea, eb] = [before && endingOf.get(before), endingOf.get(measure)];
+    paired = !!(a && b && capacity && !(ea && eb && ea !== eb) && fEq(fAdd(a, b), capacity));
+    if (!paired) n++;
+    return String(n);
+  });
+}
+
+export function restoreNumbers(memo: NumberMemento): void {
   if (!memo) return;
   for (const { el, n } of memo) {
     if (n === undefined) delete el.attrs["n"];
     else el.attrs["n"] = n;
   }
+}
+
+/**
+ * The numbers counted again after a change to what they depend on besides
+ * the measures themselves — an ending put round a measure or taken off, a
+ * meter — from the number the first measure has. Null, and nothing written,
+ * when they stand as they are or the file's numbers are not plain ones.
+ * (Two halves cut first and given a first and a second ending afterwards
+ * would have kept one number between them.)
+ */
+export function recountMeasures(score: CoreScore): NumberMemento {
+  const first = score.measures[0]?.attrs["n"];
+  if (!first || !/^\d+$/.test(first)) return null;
+  const numbers = measureNumbers(score, Number(first));
+  if (score.measures.every((el, i) => el.attrs["n"] === numbers[i])) return null;
+  const memo = score.measures.map((el) => ({ el, n: el.attrs["n"] }));
+  score.measures.forEach((el, i) => {
+    el.attrs["n"] = numbers[i]!;
+  });
+  return memo;
 }
 
 /** Synthesize an empty measure matching a template's staff AND voice shape
@@ -449,11 +510,11 @@ export class DuplicateMeasuresCommand implements Command {
       reId(clone);
       return clone;
     });
-    for (const clone of this.inserted) {
-      // a mark that reaches out of the copied measures stays behind, as it does on copy (clipboard.ts)
-      clone.children = clone.children.filter((c) => typeof c === "string" || c.tag === "staff" || controlRefs(c).every((r) => copyOf.has(r)));
+    this.inserted.forEach((clone, i) => {
+      // a mark that reaches out of the copied measures — by the note it names, or by time ("1m+2") — stays behind, as it does on copy (clipboard.ts)
+      clone.children = clone.children.filter((c) => typeof c === "string" || c.tag === "staff" || (controlRefs(c).every((r) => copyOf.has(r)) && !(c.attrs["endid"] === undefined && i + (reachOf(c.attrs["tstamp2"])?.[0] ?? 0) >= this.inserted.length)));
       follow(clone);
-    }
+    });
     const anchor = numberingAnchor(ctx.score);
     insertMeasuresAt(ctx.score, this.at + this.count, this.inserted);
     this.renumbered = renumberMeasures(ctx.score, anchor);
@@ -473,184 +534,13 @@ export class DuplicateMeasuresCommand implements Command {
 
 /* ------------------------------------------------------------------ */
 
-interface RemovedChild {
+export interface RemovedChild {
   parent: CoreElement;
   at: number;
   el: CoreElement;
 }
 
-const allDirty = (ctx: CommandContext): DirtyRegion[] => ctx.score.measures.map((_, i) => ({ measureIndex: i, staffN: 0 }));
-
-/**
- * Add a staff below the existing ones: a staffDef (treble, 5 lines) after
- * the last one in the initial defs, and an mRest staff in every measure —
- * duration-invariant under any meter by construction.
- */
-export class AddStaffCommand implements Command {
-  /** The ids this command mints, the same on every apply (ids.ts). */
-  private readonly minted = new MintedIds();
-  readonly label = "add staff";
-  /** The new staff's number, set by apply (max existing + 1). */
-  staffN = 0;
-  private added: RemovedChild[] = [];
-
-  apply(ctx: CommandContext): DirtyRegion[] {
-    this.minted.rewind();
-    this.added = [];
-    const defs = findAll(ctx.score.scoreDef, "staffDef");
-    const last = defs[defs.length - 1];
-    if (!last) throw new Error("no staff definitions to extend");
-    this.staffN = Math.max(...defs.map((d) => Number(d.attrs["n"] ?? "1"))) + 1;
-    const def: CoreElement = { tag: "staffDef", attrs: { n: String(this.staffN), lines: "5", "clef.shape": "G", "clef.line": "2" }, children: [] };
-    ensureIds(def, this.minted.next);
-    const grp = (function findParent(el: CoreElement): CoreElement | null {
-      for (const c of childElements(el)) {
-        if (c === last) return el;
-        const hit = findParent(c);
-        if (hit) return hit;
-      }
-      return null;
-    })(ctx.score.scoreDef);
-    if (!grp) throw new Error("staffDef parent not found");
-    const at = grp.children.indexOf(last) + 1;
-    grp.children.splice(at, 0, def);
-    this.added.push({ parent: grp, at, el: def });
-    for (const measure of ctx.score.measures) {
-      const staff: CoreElement = {
-        tag: "staff",
-        attrs: { n: String(this.staffN) },
-        children: [{ tag: "layer", attrs: { n: "1" }, children: silenceIn(measure) }],
-      };
-      ensureIds(staff, this.minted.next);
-      // After the last staff, before the measure's control events.
-      const staves = measure.children.filter((c) => typeof c !== "string" && c.tag === "staff") as CoreElement[];
-      const lastStaff = staves[staves.length - 1];
-      const staffAt = lastStaff ? measure.children.indexOf(lastStaff) + 1 : 0;
-      measure.children.splice(staffAt, 0, staff);
-      this.added.push({ parent: measure, at: staffAt, el: staff });
-    }
-    return allDirty(ctx);
-  }
-
-  revert(ctx: CommandContext): DirtyRegion[] {
-    for (const a of [...this.added].reverse()) {
-      const i = a.parent.children.indexOf(a.el);
-      if (i >= 0) a.parent.children.splice(i, 1);
-    }
-    return allDirty(ctx);
-  }
-}
-
-/**
- * Remove one staff everywhere: its initial staffDef, interleaved staffDefs,
- * the staff element in every measure, and control events anchored to it
- * (@staff exactly equal). Refuses to remove the last staff. Undo restores
- * every element at its exact position.
- */
-export class RemoveStaffCommand implements Command {
-  readonly label: string;
-  private removed: RemovedChild[] = [];
-  private homed: { el: CoreElement; attrs: Record<string, string> }[] = [];
-
-  constructor(private readonly staffN: number) {
-    this.label = `remove staff ${staffN}`;
-  }
-
-  apply(ctx: CommandContext): DirtyRegion[] {
-    this.removed = [];
-    const n = String(this.staffN);
-    const defs = findAll(ctx.score.scoreDef, "staffDef");
-    if (defs.length <= 1) throw new Error("cannot remove the last staff");
-    const def = defs.find((d) => (d.attrs["n"] ?? "1") === n);
-    if (!def) throw new Error(`no staff ${n} in the score definitions`);
-    const take = (parent: CoreElement, el: CoreElement) => {
-      const at = parent.children.indexOf(el);
-      this.removed.push({ parent, at, el });
-      parent.children.splice(at, 1);
-    };
-    const defParent = (function findParent(el: CoreElement): CoreElement | null {
-      for (const c of childElements(el)) {
-        if (c === def) return el;
-        const hit = findParent(c);
-        if (hit) return hit;
-      }
-      return null;
-    })(ctx.score.scoreDef);
-    if (!defParent) throw new Error("staffDef parent not found");
-    take(defParent, def);
-    // Interleaved per-staff defs (mid-piece clef changes for this staff).
-    for (const item of ctx.score.items) {
-      if (item.kind === "def" && item.el.tag === "staffDef" && (item.el.attrs["n"] ?? "1") === n) {
-        const parent = (function findIn(el: CoreElement): CoreElement | null {
-          for (const c of childElements(el)) {
-            if (c === item.el) return el;
-            const hit = findIn(c);
-            if (hit) return hit;
-          }
-          return null;
-        })(ctx.score.scoreEl);
-        if (parent) take(parent, item.el);
-      }
-    }
-    // Notes of OTHER staves drawn on this one (cross-staff, cross.ts) come home first, their marks
-    // with them: they are not this staff's, and must not go with it or be left drawn on nothing.
-    this.homed = [];
-    for (const measure of ctx.score.measures) {
-      const visitors = new Map<string, string>(); // id -> the staff of its voice
-      for (const staff of childElements(measure)) {
-        if (staff.tag !== "staff" || (staff.attrs["n"] ?? "1") === n) continue;
-        const walk = (el: CoreElement): void => {
-          for (const c of childElements(el)) {
-            if (c.attrs["staff"] === n && (c.tag === "note" || c.tag === "chord")) {
-              this.homed.push({ el: c, attrs: { ...c.attrs } });
-              delete c.attrs["staff"];
-              if (c.attrs["xml:id"] !== undefined) visitors.set(c.attrs["xml:id"], staff.attrs["n"] ?? "1");
-            }
-            walk(c);
-          }
-        };
-        walk(staff);
-      }
-      if (visitors.size === 0) continue;
-      for (const child of childElements(measure)) {
-        if (child.tag === "staff" || child.attrs["staff"] !== n) continue;
-        const home = visitors.get((child.attrs["startid"] ?? "").replace(/^#/, ""));
-        if (home === undefined) continue;
-        this.homed.push({ el: child, attrs: { ...child.attrs } });
-        child.attrs["staff"] = home;
-      }
-    }
-    // A mark drawn on this staff for a note that lives, and is drawn, on ANOTHER — a pedal sign under the lower
-    // staff of a brace (staffForMark) — is not this staff's either: it goes to its note's.
-    for (const measure of ctx.score.measures) {
-      for (const child of childElements(measure)) {
-        if (child.tag === "staff" || child.attrs["staff"] !== n) continue;
-        const on = ctx.index.byId.get((child.attrs["startid"] ?? "").replace(/^#/, ""));
-        if (!on || String(on.staffN) === n || String(on.drawnStaffN) === n) continue;
-        this.homed.push({ el: child, attrs: { ...child.attrs } });
-        child.attrs["staff"] = String(on.drawnStaffN);
-      }
-    }
-    for (const measure of ctx.score.measures) {
-      for (const child of [...childElements(measure)]) {
-        if (child.tag === "staff" && (child.attrs["n"] ?? "1") === n) take(measure, child);
-        else if (child.tag !== "staff" && child.attrs["staff"] === n) take(measure, child); // control events on this staff
-      }
-    }
-    refreshScore(ctx.score); // interleaved defs left the tree
-    return allDirty(ctx);
-  }
-
-  revert(ctx: CommandContext): DirtyRegion[] {
-    for (const r of [...this.removed].reverse()) r.parent.children.splice(r.at, 0, r.el);
-    for (const h of [...this.homed].reverse()) {
-      for (const k of Object.keys(h.el.attrs)) delete h.el.attrs[k];
-      Object.assign(h.el.attrs, h.attrs);
-    }
-    refreshScore(ctx.score);
-    return allDirty(ctx);
-  }
-}
+export const allDirty = (ctx: CommandContext): DirtyRegion[] => ctx.score.measures.map((_, i) => ({ measureIndex: i, staffN: 0 }));
 
 /* ------------------------------------------------------------------ */
 
@@ -889,423 +779,7 @@ export class RemoveVoiceCommand implements Command {
 
 /* ------------------------------------------------------------------ */
 
-/**
- * Volta brackets as NUMBER SETS: shift+1/2/3 toggles that number on the
- * selected range's <ending> — mixes like [1, 2][3] are one bracket with
- * n="1, 2" and one with n="3". Removing the last number unwraps the
- * bracket. After every change the sibling GROUP of endings renormalizes
- * its closing barlines: every bracket with a later sibling ends with a
- * repeat barline (rptend); the last bracket's barline is left as it is.
- */
-export class ToggleVoltaCommand implements Command {
-  /** The ids this command mints, the same on every apply (ids.ts). */
-  private readonly minted = new MintedIds();
-  readonly label: string;
-  private steps: (
-    | { op: "wrap"; parent: CoreElement; at: number; ending: CoreElement }
-    | { op: "setN"; ending: CoreElement; before: string | undefined }
-    | { op: "unwrap"; parent: CoreElement; at: number; ending: CoreElement }
-    | { op: "barline"; el: CoreElement; before: Record<string, string> } // the attributes whole: revert keeps their order
-  )[] = [];
-  private touchedStructure = false;
-
-  constructor(
-    private readonly from: number,
-    private readonly to: number,
-    private readonly n: number,
-  ) {
-    this.label = `toggle volta ${n} on m${Math.min(from, to) + 1}–m${Math.max(from, to) + 1}`;
-  }
-
-  private static lastMeasureIn(ending: CoreElement): CoreElement | null {
-    const measures = ending.children.filter((c): c is CoreElement => typeof c !== "string" && c.tag === "measure");
-    return measures[measures.length - 1] ?? null;
-  }
-
-  apply(ctx: CommandContext): DirtyRegion[] {
-    this.minted.rewind();
-    this.steps = [];
-    this.touchedStructure = false;
-    const lo = Math.min(this.from, this.to);
-    const hi = Math.max(this.from, this.to);
-    const first = ctx.score.measures[lo];
-    const last = ctx.score.measures[hi];
-    if (!first || !last) throw new Error("volta range out of the score");
-    const pFirst = ctx.score.measureParent.get(first)!;
-    const pLast = ctx.score.measureParent.get(last)!;
-    const setBarline = (el: CoreElement, value: string | null) => {
-      if ((value ?? undefined) === el.attrs["right"]) return;
-      this.steps.push({ op: "barline", el, before: { ...el.attrs } });
-      if (value === null) delete el.attrs["right"];
-      else el.attrs["right"] = value;
-    };
-
-    let parent: CoreElement;
-    let anchorAt: number;
-
-    if (pFirst.tag === "ending" && pFirst === pLast) {
-      // Toggle this number in the existing bracket's set.
-      const set = new Set(
-        (pFirst.attrs["n"] ?? "")
-          .split(/\s*,\s*/)
-          .filter((s) => s !== "")
-          .map(Number),
-      );
-      const gp = (function find(el: CoreElement): CoreElement | null {
-        for (const c of childElements(el)) {
-          if (c === pFirst) return el;
-          const hit = find(c);
-          if (hit) return hit;
-        }
-        return null;
-      })(ctx.score.scoreEl);
-      if (!gp) throw new Error("ending parent not found");
-      parent = gp;
-      anchorAt = gp.children.indexOf(pFirst);
-      if (set.has(this.n)) {
-        set.delete(this.n);
-        if (set.size === 0) {
-          const lastM = ToggleVoltaCommand.lastMeasureIn(pFirst);
-          // the bracket goes, and the repeat sign at its end with it (whoever put it there: it closed
-          // the ending) — not a double or a final barline, which is the user's now (until 2026-11-27
-          // the command wrote a double one, and cleared it here)
-          if (lastM && lastM.attrs["right"] === "rptend") setBarline(lastM, null);
-          gp.children.splice(anchorAt, 1, ...pFirst.children);
-          this.steps.push({ op: "unwrap", parent: gp, at: anchorAt, ending: pFirst });
-          this.touchedStructure = true;
-        } else {
-          this.steps.push({ op: "setN", ending: pFirst, before: pFirst.attrs["n"] });
-          pFirst.attrs["n"] = [...set].sort((a, b) => a - b).join(", ");
-        }
-      } else {
-        set.add(this.n);
-        this.steps.push({ op: "setN", ending: pFirst, before: pFirst.attrs["n"] });
-        pFirst.attrs["n"] = [...set].sort((a, b) => a - b).join(", ");
-      }
-    } else if (pFirst.tag === "ending" || pLast.tag === "ending" || pFirst !== pLast) {
-      throw new Error("selection crosses an ending boundary");
-    } else {
-      const at = pFirst.children.indexOf(first);
-      const end = pFirst.children.indexOf(last);
-      const slice = pFirst.children.slice(at, end + 1);
-      const ending: CoreElement = { tag: "ending", attrs: { "xml:id": this.minted.next(), n: String(this.n) }, children: slice };
-      pFirst.children.splice(at, slice.length, ending);
-      this.steps.push({ op: "wrap", parent: pFirst, at, ending });
-      this.touchedStructure = true;
-      parent = pFirst;
-      anchorAt = at;
-    }
-    if (this.touchedStructure) refreshScore(ctx.score);
-
-    // Renormalize the closing barlines of the CONTIGUOUS ending group at
-    // the anchor position (rptend before a later bracket, dbl on the last,
-    // the score's own final barline left alone).
-    const kids = parent.children;
-    let gStart = anchorAt;
-    let gEnd = anchorAt;
-    const isEnding = (i: number) => {
-      const c = kids[i];
-      return c !== undefined && typeof c !== "string" && c.tag === "ending";
-    };
-    if (!isEnding(anchorAt)) {
-      // the anchor was unwrapped: look around it for the surviving group
-      if (isEnding(anchorAt - 1)) gStart = gEnd = anchorAt - 1;
-      else {
-        // scan forward past the spliced-in children for a following ending
-        let i = anchorAt;
-        while (i < kids.length && !isEnding(i)) i++;
-        if (i < kids.length) gStart = gEnd = i;
-        else gStart = gEnd = -1;
-      }
-    }
-    if (gStart >= 0) {
-      while (isEnding(gStart - 1)) gStart--;
-      while (isEnding(gEnd + 1)) gEnd++;
-      const group: CoreElement[] = [];
-      for (let i = gStart; i <= gEnd; i++) if (isEnding(i)) group.push(kids[i] as CoreElement);
-      group.forEach((ending, gi) => {
-        const lastM = ToggleVoltaCommand.lastMeasureIn(ending);
-        if (!lastM) return;
-        if (gi < group.length - 1) setBarline(lastM, "rptend");
-        // The group's last bracket: its barline is left as it is, whatever it is — a double or a final
-        // one is set by hand (CycleBarlineCommand), and a repeat sign there may be the user's: a lone
-        // first ending closes with one, and nothing says who wrote a sign. (Until 2026-11-27 it was
-        // given a double barline, over whatever stood there: the Album campaign's bug 9, seven times
-        // in six pieces, none in the print.)
-      });
-    }
-    return ctx.score.measures.slice(lo).map((_, i) => ({ measureIndex: lo + i, staffN: 0 }));
-  }
-
-  revert(ctx: CommandContext): DirtyRegion[] {
-    for (const s of [...this.steps].reverse()) {
-      if (s.op === "barline") {
-        s.el.attrs = { ...s.before };
-      } else if (s.op === "setN") {
-        if (s.before === undefined) delete s.ending.attrs["n"];
-        else s.ending.attrs["n"] = s.before;
-      } else if (s.op === "wrap") {
-        s.parent.children.splice(s.at, 1, ...s.ending.children);
-      } else {
-        s.parent.children.splice(s.at, s.ending.children.length, s.ending);
-      }
-    }
-    if (this.touchedStructure) refreshScore(ctx.score);
-    return ctx.score.measures.map((_, i) => ({ measureIndex: i, staffN: 0 }));
-  }
-}
-
 /* ------------------------------------------------------------------ */
-
-/** Silence at a measure's edge: a rest or a space that is the layer's own child. */
-const SILENT = new Set(["rest", "space"]);
-const WHOLE_SILENCE = new Set(["mRest", "mSpace"]);
-const F_ZERO = frac(0, 1);
-const fSub = (a: Fraction, b: Fraction): Fraction => fAdd(a, { num: -b.num, den: b.den });
-
-/**
- * A measure cut to what is entered in it, or filled out again — the one
- * toggle for a pickup, a short close and a first ending that complements
- * an upbeat (phase 14, slice 3; the user's decisions, 2026-11-27). In the
- * file such a measure is `metcon="false"` and holds its music and nothing
- * else: the core never counted it against the meter, and nothing wrote it —
- * the Album campaign padded 28 pieces with rests, and their measure numbers
- * ran one ahead of the print after each upbeat.
- *
- * Cut: the rests every voice of every staff has in common at the measure's
- * START go (a pickup); when there are none there, those at its END (a short
- * close). A rest longer than the cut keeps what is left, beside the notes.
- * A voice that only rests is written out at the new length: a short measure
- * holds no measure rest, which could not say how long it is. An opening
- * pickup is not counted: it becomes measure 0 and the others are renumbered
- * (plain numbers only — an editorial numbering is left alone).
- *
- * Filled out: rests come back, at the start of the first measure (it was a
- * pickup) and at the end of any other; a measure 0 is 1 again.
- *
- * MARKS PLACED BY A BEAT follow (2026-11-27, with alone.ts): a hairpin
- * under one note ends on a beat, a fermata over the barline and an arc
- * out of a note stand on the barline's. Time taken from the measure's
- * START moves every beat of the measure's marks back by as much, and
- * time given back there moves them on; a measure cut or filled at its
- * END moves its barline, and what stood on the barline's beat goes with
- * it. (Until then the cut left those beats where they were: a hairpin on
- * an upbeat ended after the measure did, and the fermata over a barline
- * that had moved could no longer be reached by its key.)
- */
-export class ShortMeasureCommand implements Command {
-  /** The ids this command mints, the same on every apply (ids.ts). */
-  private readonly minted = new MintedIds();
-  readonly label: string;
-  /** What the last apply made of the measure. */
-  made: "pickup" | "close" | "full" | null = null;
-  private layers: { layer: CoreElement; before: CoreElement["children"] }[] = [];
-  private attrs: { el: CoreElement; before: Record<string, string> } | null = null;
-  private numbers: { el: CoreElement; n: string | undefined }[] = [];
-  private timed: { el: CoreElement; before: Record<string, string> }[] = [];
-
-  constructor(
-    private readonly measureIndex: number,
-    /** The notated capacity of the measure on a staff (its meter's). */
-    private readonly capacityOf: (staffN: number) => Fraction,
-  ) {
-    this.label = `short measure m${measureIndex + 1}`;
-  }
-
-  apply(ctx: CommandContext): DirtyRegion[] {
-    this.minted.rewind();
-    this.layers = [];
-    this.attrs = null;
-    this.numbers = [];
-    this.timed = [];
-    this.made = null;
-    const measure = ctx.score.measures[this.measureIndex];
-    if (!measure) throw new Error("no measure at the caret");
-    // The beats of the measure's marks, moved with its time (see the class's note): `move` is given a beat of
-    // the measure and the meter's unit on the mark's staff, and says where that beat is now. A tstamp of 0 is
-    // the barline the measure opens with: it does not move.
-    const contexts = resolveContexts(ctx.score)[this.measureIndex];
-    const retime = (move: (beat: number, unit: number, control: CoreElement) => number): void => {
-      const text = (n: number) => String(Math.round(n * 10000) / 10000);
-      for (const control of childElements(measure)) {
-        if (control.tag === "staff") continue;
-        const staffN = Number((control.attrs["staff"] ?? "1").split(/\s+/)[0]) || 1;
-        const unit = Number(contexts?.get(staffN)?.meter.unit ?? "4") || 4;
-        const next: Record<string, string> = {};
-        const at = Number(control.attrs["tstamp"]);
-        if (control.attrs["tstamp"] !== undefined && Number.isFinite(at) && at >= 1) next["tstamp"] = text(move(at, unit, control));
-        const end = /^0m\+(.+)$/.exec(control.attrs["tstamp2"] ?? "");
-        if (end && Number.isFinite(Number(end[1]))) next["tstamp2"] = `0m+${text(move(Number(end[1]), unit, control))}`;
-        if (Object.entries(next).every(([k, v]) => control.attrs[k] === v)) continue;
-        this.timed.push({ el: control, before: { ...control.attrs } });
-        Object.assign(control.attrs, next);
-      }
-    };
-    // A clef in the voice is not an event (the next measure's clef is stored at the END of this one's voice): the
-    // rests at an edge are counted past it, and rests that are added go before a clef that ends the voice. Until
-    // 2026-12-02 such a clef ended the run of rests, and the key refused a measure with a clef change after it.
-    const eventsOf = (layer: CoreElement): CoreElement[] => childElements(layer).filter((c) => c.tag !== "clef");
-    const append = (layer: CoreElement, els: CoreElement[]): void => {
-      let at = layer.children.length;
-      while (at > 0) {
-        const c = layer.children[at - 1];
-        if (c === undefined || typeof c === "string" || c.tag !== "clef") break;
-        at--;
-      }
-      layer.children.splice(at, 0, ...els);
-    };
-    const beats = (time: Fraction, unit: number) => (time.num / time.den) * unit;
-    // what stands ON THE BARLINE by its nature — an arc out of a note, a fermata over the barline — and not merely
-    // on the same beat (a hairpin under the measure's last note ends where the note does, wherever the barline is)
-    const onBarline = (c: CoreElement) => (c.tag === "slur" || c.tag === "tie" || c.tag === "fermata") && (c.tag === "fermata" ? c.attrs["startid"] === undefined : c.attrs["endid"] === undefined);
-    const voices: { layer: CoreElement; capacity: Fraction }[] = [];
-    for (const staff of childElements(measure).filter((c) => c.tag === "staff")) {
-      const capacity = this.capacityOf(Number(staff.attrs["n"] ?? "1"));
-      for (const layer of childElements(staff).filter((c) => c.tag === "layer")) voices.push({ layer, capacity });
-    }
-    if (voices.length === 0) throw new Error("this measure has no voice");
-    // `hidden`: spaces — a voice that was hidden, or what is left of a hidden rest, stays hidden
-    const rests = (value: Fraction, hidden = false): CoreElement[] =>
-      decomposeDuration(value).map((d) => {
-        const attrs: Record<string, string> = { "xml:id": this.minted.next(), dur: d.dur };
-        if (d.dots) attrs["dots"] = String(d.dots);
-        return { tag: hidden ? "space" : "rest", attrs, children: [] };
-      });
-    const remember = (): void => {
-      for (const v of voices) this.layers.push({ layer: v.layer, before: [...v.layer.children] });
-      this.attrs = { el: measure, before: { ...measure.attrs } };
-    };
-
-    if (measure.attrs["metcon"] === "false") {
-      // ---- fill out ----
-      const atStart = this.measureIndex === 0;
-      const fills = voices.map((v) => {
-        const has = layerDuration(v.layer);
-        if (has.fillsMeasure) return []; // a whole-measure rest (a pickup from another tool): it fills any measure
-        const missing = fSub(v.capacity, has.total);
-        return fCmp(missing, F_ZERO) > 0 ? rests(missing) : [];
-      });
-      remember();
-      // what the measure held, and what it is given: the longest voice says (they were cut alike)
-      const held = voices.map((v) => layerDuration(v.layer).total).reduce((a, b) => (fCmp(a, b) >= 0 ? a : b));
-      const given = voices.map((v) => fSub(v.capacity, layerDuration(v.layer).total)).reduce((a, b) => (fCmp(a, b) >= 0 ? a : b));
-      const capacity = voices.map((v) => v.capacity).reduce((a, b) => (fCmp(a, b) >= 0 ? a : b));
-      voices.forEach((v, i) => {
-        if (atStart) v.layer.children.unshift(...fills[i]!);
-        else append(v.layer, fills[i]!);
-      });
-      if (fCmp(given, F_ZERO) > 0) {
-        // at the start every beat moves on; at the end the barline moves, and what stood on its beat with it
-        if (atStart) retime((beat, unit) => beat + beats(given, unit));
-        else retime((beat, unit, control) => (onBarline(control) && Math.abs(beat - (1 + beats(held, unit))) < 1e-6 ? 1 + beats(capacity, unit) : beat));
-      }
-      delete measure.attrs["metcon"];
-      this.made = "full";
-      return this.renumber(ctx, measure.attrs["n"] === "0" && this.measureIndex === 0 ? 1 : null);
-    }
-
-    // ---- cut ----
-    const edges = voices.map((v) => {
-      const events = eventsOf(v.layer);
-      const whole = events.length === 0 || events.every((e) => SILENT.has(e.tag) || WHOLE_SILENCE.has(e.tag));
-      const run = (list: CoreElement[]): Fraction => {
-        let sum = F_ZERO;
-        for (const e of list) {
-          const d = SILENT.has(e.tag) ? eventDuration(e) : null;
-          if (!d) break;
-          sum = fAdd(sum, d);
-        }
-        return sum;
-      };
-      return { ...v, whole, lead: run(events), trail: run([...events].reverse()) };
-    });
-    const sounding = edges.filter((e) => !e.whole);
-    if (sounding.length === 0) throw new Error("nothing is entered in this measure — enter the upbeat (or the short bar) first, with the rests around it");
-    const least = (side: "lead" | "trail"): Fraction => sounding.map((e) => e[side]).reduce((a, b) => (fCmp(a, b) <= 0 ? a : b));
-    const lead = least("lead");
-    const trail = least("trail");
-    const side = fCmp(lead, F_ZERO) > 0 ? "start" : fCmp(trail, F_ZERO) > 0 ? "end" : null;
-    if (!side) throw new Error("no rests in common at the start or at the end of this measure's voices — a short measure is cut where all of them rest");
-    const cut = side === "start" ? lead : trail;
-    // everything that can refuse has; from here on the document changes
-    const plans = edges.map((e) => {
-      if (e.whole) {
-        const events = eventsOf(e.layer);
-        return { whole: rests(fSub(e.capacity, cut), events.length > 0 && events.every((ev) => ev.tag === "space")) };
-      }
-      // take whole rests off the edge until the cut is covered; what a rest had beyond it goes back
-      const events = side === "start" ? eventsOf(e.layer) : [...eventsOf(e.layer)].reverse();
-      const taken: CoreElement[] = [];
-      let covered = F_ZERO;
-      for (const ev of events) {
-        if (fCmp(covered, cut) >= 0) break;
-        taken.push(ev);
-        covered = fAdd(covered, eventDuration(ev)!);
-      }
-      return { taken, left: rests(fSub(covered, cut), taken[taken.length - 1]?.tag === "space") };
-    });
-    // a mark that stands on a rest the cut would take (a fermata on a silent beat) must not be left
-    // pointing at nothing: refused, before anything changes
-    const going = new Set<string>();
-    edges.forEach((e, i) => {
-      const plan = plans[i]!;
-      const gone = "whole" in plan ? childElements(e.layer).filter((c) => SILENT.has(c.tag) || WHOLE_SILENCE.has(c.tag)) : plan.taken;
-      for (const el of gone) if (el.attrs["xml:id"] !== undefined) going.add(el.attrs["xml:id"]);
-    });
-    for (const other of ctx.score.measures) {
-      for (const control of childElements(other)) {
-        if (control.tag === "staff") continue;
-        const on = controlRefs(control).find((ref) => going.has(ref));
-        if (on !== undefined) throw new Error(`a mark (${control.tag}) stands on a rest this would take away — remove the mark first`);
-      }
-    }
-    remember();
-    edges.forEach((e, i) => {
-      const plan = plans[i]!;
-      if ("whole" in plan) {
-        e.layer.children = e.layer.children.filter((c) => typeof c === "string" || !(SILENT.has(c.tag) || WHOLE_SILENCE.has(c.tag)));
-        append(e.layer, plan.whole!);
-        return;
-      }
-      e.layer.children = e.layer.children.filter((c) => typeof c === "string" || !plan.taken.includes(c));
-      if (side === "start") e.layer.children.unshift(...plan.left);
-      else append(e.layer, plan.left);
-    });
-    // at the start every beat moves back by the cut; at the end the barline comes in, and a beat past it stands on it
-    const length = fSub(edges.map((e) => e.capacity).reduce((a, b) => (fCmp(a, b) >= 0 ? a : b)), cut);
-    if (side === "start") retime((beat, unit) => Math.max(1, beat - beats(cut, unit)));
-    else retime((beat, unit) => Math.min(beat, 1 + beats(length, unit)));
-    measure.attrs["metcon"] = "false";
-    this.made = side === "start" ? "pickup" : "close";
-    return this.renumber(ctx, side === "start" && this.measureIndex === 0 ? 0 : null);
-  }
-
-  /** Number the measures from `base` (null: leave them), when the first one's number is a plain one. */
-  private renumber(ctx: CommandContext, base: number | null): DirtyRegion[] {
-    const first = ctx.score.measures[0]?.attrs["n"];
-    if (base === null || (first !== undefined && first !== "" && !/^\d+$/.test(first))) return [{ measureIndex: this.measureIndex, staffN: 0 }];
-    this.numbers = ctx.score.measures.map((el) => ({ el, n: el.attrs["n"] }));
-    ctx.score.measures.forEach((el, i) => {
-      el.attrs["n"] = String(base + i);
-    });
-    return ctx.score.measures.map((_, i) => ({ measureIndex: i, staffN: 0 }));
-  }
-
-  revert(ctx: CommandContext): DirtyRegion[] {
-    const renumbered = this.numbers.length > 0;
-    for (const { el, n } of this.numbers) {
-      if (n === undefined) delete el.attrs["n"];
-      else el.attrs["n"] = n;
-    }
-    for (const { layer, before } of this.layers) layer.children = [...before];
-    if (this.attrs) this.attrs.el.attrs = { ...this.attrs.before };
-    for (const t of [...this.timed].reverse()) {
-      for (const k of Object.keys(t.el.attrs)) delete t.el.attrs[k];
-      Object.assign(t.el.attrs, t.before);
-    }
-    return renumbered ? ctx.score.measures.map((_, i) => ({ measureIndex: i, staffN: 0 })) : [{ measureIndex: this.measureIndex, staffN: 0 }];
-  }
-}
 
 /**
  * The barline key: the measure's right barline, single → double → final →

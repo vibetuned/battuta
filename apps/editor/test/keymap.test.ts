@@ -26,6 +26,13 @@ describe("keyMatches on macOS alt composition", () => {
     expect(keyMatches(km["repeatBarlines"], { key: "†", shiftKey: false, altKey: true, code: "KeyT" })).toBe(false);
   });
 
+  it("alt+b and alt+shift+b are two actions on every keyboard: the code fallback does not let the beam key answer the break key (2026-12-02)", () => {
+    const mac = { key: "ı", shiftKey: true, altKey: true, code: "KeyB" }; // Option+Shift+B, composed
+    const pc = { key: "B", shiftKey: true, altKey: true, code: "KeyB" };
+    for (const e of [mac, pc]) expect([keyMatches(km["beam"], e), keyMatches(km["breakBeam"], e)]).toEqual([false, true]);
+    expect(keyMatches(km["breakBeam"], { key: "∫", shiftKey: false, altKey: true, code: "KeyB" })).toBe(false);
+  });
+
   it("non-letter and non-alt bindings are untouched by codes", () => {
     expect(keyMatches(km["staccato"], { key: ",", shiftKey: false, altKey: false, code: "Comma" })).toBe(true);
     expect(keyMatches(km["staccato"], { key: "≤", shiftKey: false, altKey: true, code: "Comma" })).toBe(false);

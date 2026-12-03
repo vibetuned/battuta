@@ -238,3 +238,16 @@ describe("around it", () => {
     expect(synthesizeOssiaTile(d.score, resolveContexts(d.score), 0, 1)!.key).toBe(tile.key); // an edit of the main text is no new drawing of the ossia
   });
 });
+
+/** A swap says what the text it set aside could not keep (2026-12-02; the second round: a tie into the swapped bar went without a word). */
+describe("what a swap could not keep is counted", () => {
+  it("a tie over the barline and a slur into the next measure: one of each; inside the measure, nothing", () => {
+    const tied = `<staff n="1"><ossia xml:id="os"><oLayer xml:id="ol"><note xml:id="o1" pname="e" oct="4" dur="1"/></oLayer><layer n="1"><note xml:id="a" pname="c" oct="5" dur="2"/><note xml:id="b" pname="g" oct="4" dur="2" tie="i"/></layer></ossia></staff>`;
+    const d = open(doc(tied, `<slur xml:id="s1" staff="1" startid="#a" endid="#z"/><slur xml:id="s2" staff="1" startid="#a" endid="#b"/>`).replace(`<note xml:id="z" pname="g" oct="4" dur="1"/>`, `<note xml:id="z" pname="g" oct="4" dur="1" tie="t"/>`));
+    const before = d.saved();
+    expect(d.run(new SwapOssiaCommand(0, 1)).lost).toEqual({ ties: 1, spans: 1 });
+    expect(d.run(new SwapOssiaCommand(0, 1)).lost).toEqual({ ties: 0, spans: 0 }); // the ossia's own text had nothing crossing
+    d.undo(); d.undo();
+    expect(d.saved()).toBe(before);
+  });
+});

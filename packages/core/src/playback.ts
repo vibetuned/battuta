@@ -13,7 +13,7 @@
  * player on 2026-09-15 (slice 7a). Core reads the document; it does not
  * interpret it.
  */
-import { childElements } from "./xml.js";
+import { childElements, articHome, type CoreElement } from "./xml.js";
 import { CoreScore } from "./score.js";
 import { EventIndex } from "./events.js";
 import { targetNotes } from "./commands.js";
@@ -111,11 +111,12 @@ export function notationFacts(score: CoreScore, index: EventIndex): NotationFact
   };
   for (const [id, ref] of index.byId) {
     if (ref.tag !== "note" && ref.tag !== "chord") continue;
-    const chordMarks = ref.tag === "chord" ? marksOf(findEl(ref.measureIndex, id)?.attrs["artic"]) : [];
+    const written = (el: CoreElement | null | undefined) => marksOf(el ? articHome(el).attrs["artic"] : undefined);
+    const chordMarks = ref.tag === "chord" ? written(findEl(ref.measureIndex, id)) : [];
     for (const n of targetNotes(ctx, id)) {
       const nid = n.attrs["xml:id"];
       if (!nid) continue;
-      const own = marksOf(n.attrs["artic"]);
+      const own = written(n);
       const m = own.length ? own : chordMarks;
       if (m.length) marks[nid] = [...m];
     }

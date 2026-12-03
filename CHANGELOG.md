@@ -18,6 +18,42 @@ found six defects, one file form other programs cannot draw, and — the
 bulk by count — marks on the wrong side of the staff. The user's four
 decisions of that day are quoted where they apply.
 
+- **A tempo that changes inside the piece** (the user, 2026-12-02: "for
+  the tempo I think we can add a small + in the side of tempo that will
+  add a tempo where the caret is"; 18 pieces of two albums had one, and
+  a score had one tempo). The + beside the tempo button opens the same
+  box (`60`, `2=66`, `4.=80`) and writes, at the caret's event, a
+  `<tempo>` with the speed — `@midi.bpm` in quarters and, where the unit
+  is not the quarter, `@mm`, `@mm.unit`, `@mm.dots`, as the score's own
+  tempo holds them — and the mark as it is drawn (`SetTempoAtCommand`,
+  in the part of core that loads after startup). The button shows the
+  change the caret's note carries; an empty box takes it away.
+  THE MARK IS ALWAYS PRINTED. I first meant the opposite for a note
+  that has tempo words — the words given the speed and nothing more
+  printed — and the campaign's own case ended that: No. 40's Fuge has
+  "Lebhaft, doch nicht zu schnell." AND its printed M.M. on one note.
+  So the mark follows the words on the SAME element, on one line; the
+  words lane reads and writes the words alone (what stands before the
+  mark's `<rend type="metronome">`), clearing the words leaves the
+  mark, and taking the mark away leaves the words. A new mark stands
+  above the system's top staff whichever staff the caret is on.
+  Refused at the piece's first note: there the tempo is the score's
+  own, which the page view prints already.
+  WHAT PLAYS, measured with exactly what the editor's player is given:
+  the new tempo from the START OF THE MEASURE the mark is written in —
+  Verovio's reading, a mark on the second half note included — and
+  through a repeat's second pass too. NOT COVERED then: a change the
+  print gives no number for ("Più lento", a ritardando) was still words
+  only — most of the 18 are of that kind (a speed played and not
+  printed since: the third group below) — and a gradual change has no
+  form here at all.
+  The property pool caught one defect before it left: the mark's own
+  element took a new id on every redo (minted now, as every command's
+  ids are).
+- **An ossia swap says what it could not keep.** The text set aside
+  loses its ties across the barlines and the spans that reach into
+  another measure, and did so without a word (Concone's Leçon 29). The
+  notice counts both now (`SwapOssiaCommand.lost`).
 - **A clef inside a measure reaches every voice of its staff.** Written
   in one voice, it was read by that voice alone until the barline:
   Verovio reads a `<clef>` for its own layer only (rendered, 6.2 — a C3
@@ -42,8 +78,8 @@ decisions of that day are quoted where they apply.
   9/8, 12/8, 6/4), the beat in 3/4, 3/2 and 5/4, the whole measure in
   3/8, and half the measure in 2/4, 4/4, 2/2, 5/8 and 7/8 as before.
   THE 3/4 DEFAULT IS MINE (2+2+2; a print with six eighths under one
-  beam needs a join, which is not built), and this changes what alt+b
-  gives on every score in those meters.
+  beam needs a join — built since, in the group below), and this
+  changes what alt+b gives on every score in those meters.
 - **A barline never goes inside a beam or a tuplet.** Verovio ignores a
   `<barLine>` in either, and one written before a tuplet's first note
   was saved inside the tuplet and drawn nowhere. An event that opens a
@@ -98,7 +134,8 @@ decisions of that day are quoted where they apply.
   selection's NOTES is still the one the key reaches (turned, or taken
   away) when the selection runs on over a rest — it is not doubled by a
   second one to the rest. NOT what Concone needs 44 times: a hairpin
-  that starts, turns or ends INSIDE a held note is still only the swell.
+  that starts, turns or ends INSIDE a held note was still only the
+  swell (its middle since: the group below).
 - **The ossia is saved in the measure-level form** (the user: "ok for
   me"): `<ossia><oStaff/><staff/></ossia>` in the measure. Other
   programs drew every ossia bar of a saved file empty, main melody
@@ -108,8 +145,8 @@ decisions of that day are quoted where they apply.
   out), with marks on its notes, on two staves of one measure, and a
   slur out of the bar. Both forms are read; A FILE IN THE OLD FORM IS
   REWRITTEN IN THE NEW ONE THE FIRST TIME IT IS SAVED. The editor still
-  hands Verovio neither. Not done, and now possible: the ossia in page
-  view — the user's earlier decision stands until changed.
+  hands Verovio neither. Not done then, and now possible: the ossia in
+  page view (done since: the group below).
 - **`k` asks which mark turns** (the user: "I think we can add a grid if
   they are multiple marks"). The key always took the fingering first,
   so 142 dynamics, hairpins and words of op. 68 could not go above a
@@ -122,20 +159,26 @@ decisions of that day are quoted where they apply.
   engraver's choice; a selected run's stems turn together. MINE TO
   VETO: a stem counts, so a fingered note now takes `k` `k` where `k`
   did it, and a bare note's `k` turns its stem where it refused. NOT IN
-  IT: a tie and an articulation (24 lessons) — both are attributes of
-  their note in these files, and an attribute has no side.
+  IT then: a tie and an articulation (24 lessons) — both are attributes
+  of their note in these files, and an attribute has no side (in it
+  since, as elements: the group below).
   `FlipPlaceCommand` moved to `flip.ts`, in the part of core that loads
   after startup.
-- NOT BUILT, from the same reports: joining and breaking a beam; a
-  hairpin inside a held note or across voices; rests and single chord
-  notes on the other staff; a tempo change and text over the piece
-  (both still the user's to decide); `rf`, the double flat, the triple
-  dot, the one-slash tremolo, a hidden tuplet number; the printed rest
-  alt+c cannot tell from padding; bar numbers after a bar split at a
-  repeat. NOT CHECKED: the two "click the later note first" cases (the
-  app's selection), the placement counts, a line from note to note
-  across a barline in edit view, and nothing of this round on the
-  tablets.
+- NOT BUILT WHEN THIS GROUP CLOSED (all of it but a heading over the
+  music is built since: the tempo change above, the rest in the two
+  groups below), from the same reports: joining
+  and breaking a beam; a hairpin inside a held note or across voices;
+  rests and single chord notes on the other staff; a tempo change and
+  text over the piece (both the user's to decide then, and decided the
+  same day); `rf`, the double flat, the triple dot, the one-slash
+  tremolo, a hidden tuplet number; the printed rest alt+c cannot tell
+  from padding; bar numbers after a bar split at a repeat. NOT CHECKED:
+  the placement counts, a line from note to note across a barline in
+  edit view, and nothing of this round on the tablets. NOT A SELECTION BUG, as far as the code says: the two "click
+  the later note first" cases. A click and a shift-click on notes of
+  two voices give the pair in the order clicked, either way; both logged
+  refusals read as the second click landing on another voice's event
+  drawn at the same place — not reproduced on a page, and not changed.
 - ON THE CAMPAIGN'S OWN FILES, saved again by this build and drawn by
   plain Verovio: Leçon 4, the main melody of its four ossia bars 13 of
   13 notes where the delivered file drew 0, and the ossia's own 13 of
@@ -149,8 +192,8 @@ decisions of that day are quoted where they apply.
   tile unchanged within the noise. (A staff with no `<clef>` is not
   walked for one; the take-back looks only at the measures the edit
   redrew.)
-- Startup bundle 492.2 kB of 500 (was 485.6). No change to
-  `@battuta/api`; no new key.
+- Startup bundle 494.6 kB of 500 (was 485.6): 5.4 kB of room (499.2
+  after the group below). No change to `@battuta/api`; no new key.
   Gates: `clef-voices.test.ts` (8) and two rendered checks in
   `verify-core-tiles.mjs` (seen to fail on the committed code),
   `beam.test.ts` (+4), `signs.test.ts` (+5, the barline),
@@ -161,6 +204,556 @@ decisions of that day are quoted where they apply.
   they shared one stream, and a kind that came to apply sooner starved
   a rare one of its case.
 
+**The gaps of the second round (2026-12-02, the same day).** What the
+two reports listed as "cannot be written". I proposed thirteen of them
+as a table, one rule each, and named six kinds I had no rule for; the
+user: "Ok for the proposal, let's also add the no rule proposed to the
+fixes to see if we can find a workaround with the transcribers". All
+thirteen are built. The six went to the transcribers as workarounds to
+try, in the campaign's own notes. Where I built less, or other, than the
+table's line said, the bullet says so: those are MINE TO VETO.
+
+- **A tie and an articulation take a side** (24 lessons; `k`'s grid,
+  which now reads fingering, fermata, dynamic, hairpin, words, tempo
+  word, articulation, slur, tie, tuplet number, stem). An attribute has
+  no side, so a side is written as the ELEMENT MEI has for it, and only
+  while there is one: `<tie startid endid curvedir>` in the measure of
+  the tie's first note — the two notes lose that half of `@tie` — and
+  `<artic artic place>` as the note's or chord's child, which loses
+  `@artic`. Back at the engraver's choice it is the attribute again and
+  the file is as it was. A note's articulations turn together, a
+  chord's ties together, a note between two ties turns both. Playback
+  and the pass over the accidentals read both forms; the tie key on a
+  tie with a side takes the tie away, the articulation keys add to and
+  take from the `<artic>`. Rendered in tiles: the sided tie drawn in
+  both tiles it crosses. LIMIT: a note split or merged leaves a sided
+  tie with the first part. MINE TO VETO: the cells' order — the
+  articulation before the slur, the tie after it — moves the numbers of
+  the later cells on a note that has one.
+- **The composer and a footnote** (25 pieces). The title box has four
+  fields; `SetScoreTextCommand` writes `<composer>` after the titles in
+  the title statement and `<pgFoot func="first">` with one `<rend>`
+  first in the score's definition, in one undo step with the title.
+  Page view prints the composer at the right of the header and the
+  footnote at the foot of the first page; a tile is given neither.
+  Refused, title and all, for a file that brings a page footer of its
+  own. THE TABLE'S LINE WAS "text over the piece": these two are what I
+  had a file form and a printed place for. Not built: a heading between
+  pieces, a dedication (built since: the third group), a text over a
+  measure.
+- **Beams by hand** (22 lessons; `handbeam.ts`). alt+b on a selection
+  in ONE voice of ONE measure puts its notes under one beam
+  (`JoinBeamCommand`): the beams they were under are lifted, and what
+  is left of those on either side stays beamed when two notes are left.
+  alt+shift+B ends the beam before the caret's note
+  (`BreakBeamCommand`). Both write plain `<beam>`s, as the auto-beam
+  does — nothing in the file says a beam was made by hand, so it is
+  lost where any beam is: a rhythm edit in the measure, the auto-beam,
+  the cross-staff gesture. Refused: a rest or a note longer than an
+  eighth among them, a beam that would begin or end inside a tuplet it
+  does not hold whole, a break before a beam's first note or inside a
+  tuplet. Not built: a beam over a rest (built since: the third group),
+  a beam over a barline (built since: the fourth group, and with it this
+  group's rule for a selection over two measures is REVERSED).
+  MINE TO VETO, two things. THE BREAK KEY: the table said a key each
+  and named none; shift+B is taken (a B added to a chord in note
+  input), so it is alt+shift+B — which until now did what alt+b does,
+  and `keymap.test.ts` holds the two apart on every keyboard layout. On
+  the on-screen panel it is "break beam", under the shift latch on
+  "beam". AND alt+b ON SUCH A SELECTION NO LONGER BEAMS THE MEASURE BY
+  THE METER: it joins, or refuses and says that with nothing selected
+  it beams by the meter.
+- **Rests go across the staves with their run** (19 pieces). The
+  cross-staff gesture takes the rests between the run's first and last
+  note; a rest has `@staff` as a note does, and a mark on it names the
+  staff it is drawn on.
+- **Loudness and words on a cross-staff note stay with the hand** (five
+  lessons). THE TABLE'S LINE WAS WIDER — "a mark on a cross-staff note
+  belongs to the staff the note is written in" — AND I BUILT IT FOR
+  SOME KINDS ONLY: a dynamic, a hairpin, a swell, a direction, a tempo
+  word and a chord symbol name the staff the note is WRITTEN in; a
+  fingering, a fermata, an ornament, a slur and a tie still name the
+  staff it is DRAWN on (a fingering under the other staff's notehead
+  would be the defect in reverse), and the pedal is where it was. Marks
+  written before the rule are put right the next time the note's run
+  goes through alt+b, not on opening. This changed a rule the guide
+  stated; the guide followed.
+- **One note of a chord on the other staff** (nine lessons, and op. 68
+  No. 23; `ChordNoteStaffCommand`). In shift+J's box — renamed "one
+  note of the chord" — `s`, or the box's **other staff** button, gives
+  the chosen note `@staff`; the chord keeps its one stem, and the
+  note's accidental is read on the staff it is drawn on. Only in a
+  braced pair of two staves; refused for the chord's last note at home
+  (the whole chord across is alt+b's). The panel's caption for the box
+  is "chord note" (was "note 8va").
+- **A hairpin between two voices or two staves** (refused ten times:
+  "endpoints must share a staff and layer"). From the one that sounds
+  first to the other, on the first one's staff; two events that start
+  together are refused. The guide already said two staves worked: the
+  app moved.
+- **A hairpin that starts or ends at the middle of a note** (Concone, 44
+  places; `HairpinMidCommand`). Two cells in the dynamics grid, `½→`
+  and `→½`, on the caret's note: the hairpin that starts on it starts
+  at its middle, or the one that ends on it — or stands under it alone
+  — ends there; the same cell puts the end back on the note. In the
+  file the end inside the note is BY TIME, at the beat of the middle,
+  and the other end keeps its note: `tstamp` + `endid`, or `startid` +
+  `tstamp2="<N>m+<beat>"`. Probed in tiles before anything was built
+  on it: Verovio draws both forms; a tile that holds one end clamps the
+  span at its edge and the end's tile gets a stub, as for a span by id.
+  The hairpin key on the two notes still reaches such a hairpin, and
+  `k` turns it.
+  MINE TO VETO: the two cells are tapped or reached by the arrows —
+  they have no letters; the end stays AT THE BEAT where the middle was
+  and does not follow a later change of the note's length; one end is
+  always on a note (both inside notes: refused); the middle and no
+  other place. (Both changed in the third group: the cell steps on to
+  the beats, and both ends go inside notes.)
+  A RULE THAT CAME WITH IT, for every span that ends by time in a later
+  measure, which nothing wrote before: its end measure is kept when
+  measures are inserted or deleted before it (`stranded.ts` rewrites
+  the count, or takes the mark with its end measure); a copy or a
+  duplicate that leaves the end measure behind leaves the span behind;
+  alt+c moves its beat with the measure's.
+- **alt+c keeps a rest the print has** (fourteen pieces; nothing in the
+  file tells a printed rest from padding). The caret says it: on a rest
+  before its voice's notes the cut stops in front of that rest, on one
+  after them it starts behind it; on a note the key does what it did.
+  `ShortMeasureCommand` moved to `pickup.ts`, in the part of core that
+  loads after startup — it is pressed once in a piece, and the startup
+  bundle had 2 kB left.
+- **A tuplet's number hidden** (eleven lessons): `u` on any note of it
+  (`TupletNumberCommand`; `num.visible="false"`). MINE: the bracket goes
+  with the number (`bracket.visible`) — a bracket with no number says
+  nothing — and several notes are one switch for all their tuplets.
+- **`rf`, a third dot, the double flat.** `rf` joins the dynamics grid,
+  which is three rows now (loudnesses, attacks, hairpins), the arrows
+  moving along and between them. The dot key goes one → two → three →
+  none; the guide said two, and moved. shift+V writes `accid="ff"`, on
+  the flat's own key as shift+S is on the sharp's; "𝄫" under the
+  panel's shift latch.
+- **Two short measures in a row that fill one measure are one bar.** The
+  close of a repeat and the upbeat after it share a number
+  (`measureNumbers`), so the numbers after them are the print's. On the
+  campaign's files, counted: 17 of the 18 pieces of op. 68 the report
+  lists, and Concone's Leçons 31, 36 and 49. NOT No. 40: its second
+  ending's close (7/16 of a 2/4 bar) and the Fuge's upbeat (1/8 of a
+  6/8 bar) fill a measure of neither meter. Two shorts that are each an
+  ending of their own are alternatives, not one bar; four halves in a
+  row are two bars. MINE TO VETO: two measures of a file then carry the
+  same `@n`; and a file is not renumbered when it is opened — only by
+  the next alt+c, paste, inserted, deleted or duplicated measure, volta
+  or meter change (paste, insert, delete and duplicate renumbered
+  before, one number a measure; alt+c beyond the first measure, a
+  volta and a meter change did not touch the numbers). A file whose numbers are not plain, or that has none, is
+  given none.
+- **Page view draws the ossia** — Verovio's own drawing of the
+  measure-level form, a small staff above the measure. Playback, the
+  tiles and the exports are given the measure's text only, as before.
+  The guide said the page view had no ossia; it moved.
+- **A defect found on the way, not from the reports.** A longer run of
+  the property pool (3,000 sequences; CI runs 100) broke "every command
+  sequence preserves the duration invariant": a small note written
+  AFTER its main note (shift+M) across a tuplet's edge left the measure
+  1/48 too long — in the tree since that key was built, and not of this
+  round. Refused now: both notes in one tuplet, or both outside.
+- NOT BUILT (the third group takes this list up row by row), and still
+  the campaign's to log: a hairpin with both ends
+  inside notes, or an end elsewhere than the middle; a beam over a rest
+  or a barline; No. 40's numbers; headings and dedications; a tempo
+  change the print gives no number for; the one-slash tremolo; tuplets
+  other than 3:2 and 6:4; a clef before the first note, or for one
+  volta; a fingering stack split above and below, fingers beside a
+  chord. NOT ON THE TABLETS: nothing of this round — and a hairpin
+  between two voices or two staves needs a two-note pick that touch
+  does not have, as the four gestures of slice 15 do. NOT REPLAYED: the
+  transcribers' driver — every row is checked against its own tests and
+  pages, not against a piece typed again.
+- Left from the group above, and corrected: the auto-beam's notice and
+  the tutorial's sentence still said beams go by half a measure.
+- For the transcribers, measured on their 93 files: a measure added at
+  the end and deleted again counts a file's numbers anew — 20 files
+  change — and changes nothing else. alt+c twice does not serve: it
+  gives the measure's rests new ids, and is refused in four files where
+  a mark stands on a rest.
+- Startup bundle 499.2 kB of 500 (494.6 after the group above): 0.8 kB
+  of room. The hairpin's middle cost 2.9 kB of it where I had estimated
+  1.3 — what the tiles, the stranded pass and the copy need to count a
+  span's measures has to be there at startup. The part that loads later
+  is 75.4 kB. THE NEXT CHANGE TO STARTUP CODE DOES NOT FIT without
+  taking something out; the ceiling is the user's. (487.8 kB since,
+  the ceiling untouched: the third group.)
+  No change to `@battuta/api`. New keys: alt+shift+B, shift+V; `s` in
+  shift+J's box.
+  Gates: core 663 tests, the editor 340, the thirteen plugin suites;
+  the property pool has a case for each new command (83 kinds, 73
+  before; 4,000 sequences run once here); `beam.test.ts` (+8),
+  `cross-staff.test.ts` (+10), `placement.test.ts` (+6),
+  `short-measure.test.ts` (+17), `signs.test.ts` (+9),
+  `tempo-mark.test.ts` (+6, the composer and the footnote),
+  `alone.test.ts` (+11), the editor's `album.test.ts` (+6),
+  `round2.test.ts` (+3) and `rare-absent.test.ts` (each new command
+  refuses, and changes nothing, while its chunk is not there). On a
+  page: `verify-phase5.mjs` 7z2 (20 checks: each row, and which
+  selections the beam key still beams by the meter),
+  `verify-core-tiles.mjs` (+7 rendered), `verify-rare.mjs`,
+  `verify-onscreen-keyboard.mjs` (the two captions under the shift
+  latch); the sixteen page scripts pass. The 93 files of the two albums
+  open and save the same twice, and the accidentals gate of the group
+  above still counts 0 problems on them.
+
+**What the gaps left, and the startup bundle (2026-12-02, the same
+day).** The group above ended on a list of what was still not built and
+a startup bundle 0.8 kB under its ceiling. I laid the list out as
+thirteen rows — build, wait, or tell the transcribers it cannot be done
+— and the user: "Ok let's try to fix this, every row looks reasonable,
+and yes let's see if we can move some parts to late loading and increase
+the start budget if needed". Seven rows are built. One I did NOT build
+and bring back as a question (a beam over a barline, below — answered
+and built since: the fourth group). Two wait,
+three are said to be impossible, as the table had them. The ceiling was
+not needed and is where it was. Every choice the table's line did not
+make is MINE TO VETO and marked so.
+
+- **The startup bundle: 487.8 kB of 500.** Moved to the part of core
+  that loads after startup, as they were, nothing in them changed:
+  tuplets (shift+T; `tuplet.ts`) and, in `seldom.ts`, the measure repeat,
+  the beat repeat, the breath mark, an ending's bracket, and a staff
+  added or removed — each pressed a few times in a piece at most. That
+  took startup from 499.2 to 484.6 kB; the seven rows below, and the
+  finder's fix further down, put 3.2 back. The late part is 91.2 kB (75.4). A key or a select that needs
+  it before it has arrived is refused with the notice every such
+  command has, and changes nothing: `rare-absent.test.ts` holds each
+  moved method (its list is checked against the session's own source),
+  and `verify-rare.mjs` holds one of them on a page BY TAP, as a tablet
+  reaches it — the staves select's "add staff below" — and with it the
+  title box's dedication, a new way into a command that was late
+  already.
+- **A hairpin's end inside a note: the middle, then the beats — and
+  both ends** (the rows "both ends inside notes" and "an end elsewhere
+  than the middle"; `HairpinMidCommand`, `insideBeats`,
+  `hairpinInsideAt`). The grid's two cells `½→` and `→½` now STEP: the
+  first pick is the note's middle, each next one a beat of the measure
+  that falls strictly inside the note, in the order they sound, and
+  after the last the end is back on the note. A dotted half in 3/4:
+  2½ → 2 → 3 → the note; a whole note in 4/4: 3 → 2 → 4 → the note; a
+  half note on a beat has its middle and nothing more, a dotted quarter
+  on beat 1 its middle (1¾) and beat 2. The notice names the beat and
+  says where the next pick goes.
+  BOTH ENDS: `½→` on the note the hairpin starts on and `→½` on the one
+  it ends on, in either order — and both cells on a hairpin under one
+  note, which then lies inside it. IN THE FILE such a hairpin is by time
+  at both ends and names no note in `startid` or `endid`, so its two
+  notes are named in `@plist`:
+  `<hairpin form tstamp tstamp2 plist="#a #b" staff>` (one id when it
+  lies inside one note). MEI 5 allows `@plist` on a hairpin (read in the
+  schema's own pages); Verovio 6.2 draws the hairpin the same with it,
+  without it, and with an id in it that no longer exists (rendered, in
+  tiles and across a barline: `verify-core-tiles.mjs`). The `@plist` is
+  how the editor finds it again — by its notes, as every other mark —
+  and what tells it from the second half of a swell, which has none.
+  What follows from that form: a note under such a hairpin that is
+  deleted hands that end to the rest left in its place, and a note
+  retyped or made a chord's keeps it (`stranded.ts`); a copy takes the
+  hairpin only with both its notes (`clipboard.ts`); the hairpin key on
+  its two notes still reaches it, and `k` turns it.
+  MINE TO VETO, five things. THE FILE FORM: `@plist` is my reading of
+  what MEI offers for "these are the notes this belongs to"; another
+  program draws the hairpin and ignores the list. THE PLACES: the middle
+  and the beats the meter counts (its unit: quarters in 3/4, eighths in
+  6/8) — not a place between them. THE SAME CELL STEPS, where in the
+  group above it put the end back: back on the note is now two to four
+  picks, and the guide moved with it. AN END BY TIME BELONGS TO THE
+  EVENT THAT SOUNDS AT ITS BEAT in the hairpin's staff — that is how a
+  hairpin written before today, with one end by time, is found. A SWELL
+  is refused both cells ("a swell turns at the middle of its note
+  already").
+- **A rest between the notes goes under a hand beam** (the row "a beam
+  over a rest"; `JoinBeamCommand`). alt+b on a selection that has
+  eighth or shorter rests between its notes puts them under the one
+  beam with the notes (Verovio draws the beam over the rest: rendered).
+  A beam begins and ends on a note: rests at the selection's edges are
+  left outside. A rest longer than an eighth among them is refused, as a
+  longer note is. MINE: "between" — a beam that starts or ends on a
+  rest is not written.
+- **A dedication** (op. 68 No. 41, "(Gruß an Niels W. Gade.)" under
+  the title). A fifth box in the title box; `SetScoreTextCommand` writes
+  `<title type="dedication">` after the title statement's other titles,
+  in one undo step with them. Rendered before anything was built on it
+  (Verovio 6.2, page view): printed under the title and the subtitle,
+  at the subtitle's size; MEI's own `<dedication>`, in the work's
+  `<creation>`, is not printed at all, which is why it is not that.
+  `title/@type` is an open list in MEI 5 ("suggested values"), so the
+  file is valid. MINE TO VETO: the form; and a piece with NO title
+  prints its dedication at the title's size — Verovio's doing, said in
+  the guide.
+- **A tempo change that is played and not printed** (the row "a tempo
+  change with no printed number"; most of the 18 pieces with a tempo
+  change are of this kind). The + box takes the speed in parentheses —
+  `(72)`, `(2=66)` — and writes the same `<tempo>` with its speed
+  (`@midi.bpm`, and `@mm` with its unit where that is not the quarter)
+  and NO mark in its text: the note's tempo words, if any, are printed
+  as the print has them, and the speed plays from that measure. With
+  the caret on the note the + button reads "(♩=72) here"; the number
+  without parentheses prints it after all.
+  MINE TO VETO, three things. ONLY THE + BOX: the piece's own tempo, in
+  the tempo button, is always printed, and its box refuses `(72)` and
+  says where it belongs. NOTHING ON THE PAGE SHOWS SUCH A SPEED — only
+  the button, with the caret on its note. AND A RULE OF THE FIRST GROUP
+  NARROWED: emptying a note's tempo words takes a speed that is not
+  printed away with them (a printed mark still stays, as that group
+  says) — I first kept it, which left a speed in the file that nothing
+  showed and broke the words lane's own test ("empty text takes them
+  off"); the code moved back to the rule, not the test to the code.
+- **A tremolo's slashes** (the row "the one-slash tremolo"). shift+W —
+  the key of an ornament's accidental — on a note that has a tremolo
+  steps its slashes: one more each press, and after three, one
+  (`OrnamentAccidCycleCommand`). In the file a tremolo is the note in a
+  `<bTrem unitdur>`, and Verovio draws the beams the unit has MORE than
+  the note (rendered: on a whole, a half and a quarter 8 → one slash,
+  16 → two, 32 → three; on an eighth 16 → one, 32 → two, 64 → three),
+  so the unit is counted from the note's own value. A NEW tremolo is
+  `unitdur="16"` as it always was: two slashes on a half or a quarter,
+  one on an eighth. MINE TO VETO: the key — it is the nearest thing a tremolo had
+  to "its variant", and a tablet's panel has it under the shift latch,
+  where its caption is now "♯♭ orn/trem".
+- **A clef before the piece's first note** (five pieces of op. 68 begin
+  a staff in one clef and change before its first note).
+  `InlineClefCommand` refused a measure's first event — there the clef
+  is the measure's — and still does, EXCEPT IN THE PIECE'S FIRST
+  MEASURE: there the measure's clef is the staff's own, which the print
+  shows first, and a `<clef>` before the first event is a change from
+  it. Verovio draws both (rendered, in a tile). The clef select has a
+  second group for it, "before the 1st note", shown only with the caret
+  on a staff's first event of measure 1; the staff's own clef chosen in
+  that group takes the change away. MINE: the second group, and that
+  the select's first group still sets the staff's own clef there.
+- **One finger of a stack turns by itself** (the row "a fingering stack
+  split above and below"). `k`'s grid keeps the cell that turns a
+  note's fingerings together and, where the note has two or more, adds
+  a cell for each finger — "finger 1", "finger 3" — which writes that
+  `<fing>`'s own `@place`. Turning the whole stack afterwards puts a
+  split stack together again on one side. MINE TO VETO: the cells stand
+  right after the stack's own, so on such a note the numbers of the
+  later cells move.
+- **NOT BUILT, AND THE USER'S TO DECIDE: a beam over a barline**
+  (decided since — the first gesture — and built: the fourth group). The
+  table said "page view only", and that part holds — rendered: a
+  `<beamSpan startid endid>` is drawn as one beam in the page view, and
+  as FLAGS in a one-measure tile; and it is drawn DOUBLED where the
+  measures' own `<beam>`s are still there, so those must be lifted
+  when it is written, and the commands that lift a measure's beams
+  (a rhythm edit, the auto-beam) must take a `<beamSpan>` that ends in
+  it with them — startup code. What stopped me is the GESTURE, which
+  the table did not name and which no key is free for without changing
+  one that was settled today: alt+b on a one-voice selection across
+  two adjacent measures (the consistent rule — and it reverses what
+  the group above wrote, and its page check holds: such a selection
+  beams both measures by the meter), or the break key on a measure's
+  first note, turned round to mean "join to the measure before". Both
+  are laid out for the user; nothing of it is in the tree but a comment
+  in `handbeam.ts`.
+- WAITING, as the table had them: tuplets other than 3:2 and 6:4; a
+  clef for one ending only. SAID TO BE IMPOSSIBLE, to the transcribers,
+  each with what to write instead: a centred heading inside a piece
+  (bold words over the first note), a gradual tempo change (words, and
+  the unprinted speeds above in steps if it must be heard), fingers
+  beside a chord.
+- **Three defects found on the way, by the property pool's new case**
+  ("no hairpin is left where no key reaches it"), none from the
+  reports. ONE OLDER THAN THIS ROUND: a hairpin whose `startid` names a
+  note that has since become a chord's note was not found by the
+  hairpin key, which wrote a SECOND hairpin over it. A mark that names
+  a chord's note is the chord's now (`namesEvent`), for the hairpin key
+  and for the cells above. ONE OF THIS ROUND'S OWN, found only by the
+  4,000-sequence run on the finished tree (the 100 of every test run
+  passed): two notes of two staves sound at one beat, and an end
+  written by time says the beat and no more — so the `→½` cell of the
+  LOWER staff's note found the upper staff's hairpin ending at that
+  beat, over the note's own. The finder ranks what answers now: the
+  hairpin that names the event, then one on the event's own staff, then
+  one of another staff (`hairpinInsideAt`). AND ONE OLDER THAN THE
+  ALBUM'S SECOND ROUND, found when that same seed was run on: editorial
+  parentheses (`)`) on a chord that had been made from a note with a
+  written accidental — undo both, and the note came back with an
+  `<accid>` inside it that the file never had. The chord's first note
+  shares its list of children with the note its undo puts back; the
+  parentheses wrote into that list. They give the note a list of its
+  own now (`ToggleEncloseCommand`).
+- NOT ON THE TABLETS: nothing of this round or of this group — they are
+  tested once, with the phase's fixes written. Every action of this
+  group has something to tap: the grid's cells, the title box, the +
+  box, the clef select's group, `k`'s cells, and "♯♭ orn/trem" and
+  "beam" on the panel. NOT REPLAYED: the transcribers' driver.
+- No change to `@battuta/api`. No new key; shift+W does one thing more.
+  Gates: core 690 tests (663), the editor 347 (340), the thirteen plugin
+  suites; `tsc` for both. The property pool has 84 kinds (83: the clef
+  before the first note) and one property more — after any random
+  sequence, every hairpin in the document is one a key still reaches —
+  which found the three defects above and, before they left, three
+  ways a hairpin by time was lost (its note made a chord's, or a grace
+  note, or its start a chord's note). ON THE FINISHED TREE: the whole
+  pool at 4,000 sequences twice, 8 of 8 each, and the seed that failed
+  replayed through 6,000 — after one 4,000 run that failed, which is
+  how the last two defects were found; the runs before it had passed. `alone.test.ts` (66: the
+  steps, both ends, a note deleted, retyped and made a chord's under
+  them, the hairpin duplicated and pasted and still reached by its own
+  notes' key, two staves' hairpins ending at one beat), `tempo-mark.test.ts` (22: the dedication, the unprinted speed
+  and its words), `beam.test.ts`, `inline-clef.test.ts`,
+  `placement.test.ts` (the parentheses on a chord made from a note,
+  undone), the editor's `round2.test.ts` (19: each row
+  through the session, saved and read back) and `rare-absent.test.ts`
+  (each moved method refuses while its chunk is not there). On a page:
+  `verify-phase5.mjs` (each row as it is pressed, typed or tapped),
+  `verify-core-tiles.mjs` (+6 rendered: two clefs before the first
+  note, the beam over a rest, the split fingers, each count of slashes,
+  the hairpin by time at both ends in the two tiles it crosses),
+  `verify-rare.mjs` (+2, by tap), `verify-onscreen-keyboard.mjs` (+3:
+  the caption, and at a tablet's upright width the clef's second group
+  in ⋯ and the title box's five inputs on screen); the sixteen page
+  scripts pass. One of them needed its CHECK corrected, not the app:
+  `verify-folder-view.mjs` asked that no ✎ show "until the pointer is
+  over a row" with the pointer left where the folder button had been —
+  where a row is drawn — and failed in both runs here, then passed with
+  one more line in front of the check: a race. It moves the pointer
+  off the panel first now (three runs, three passes). The docs build and its link check
+  pass. The 93 files of the two albums open and save the same twice,
+  and the accidentals gate still counts 0 problems on them. Each recipe
+  given to the transcribers for these rows was run in a session first.
+
+**A beam over a barline (2026-12-03; the user's answer, 2026-12-02).**
+The group above left three things with the user: which gesture makes a
+beam over a barline, and — in the transcribers' file — whether they
+should add unprinted speeds at "Più lento" and the like, and stepped
+speeds through a ritardando. The user: "Ok for A, and yes to both for
+the transcribers to keep logging I'm going to try new transcription
+later so we can added as we found them". So the first gesture is built,
+and nothing is built for the two tempo questions: the transcribers are
+told to write the words, keep logging and add no speeds for now.
+
+- **alt+b on a one-voice selection that reaches into the next measure:
+  one beam over the barline.** THIS REVERSES what the second group
+  settled and its page check held — such a selection beamed both
+  measures by the meter — and what the transcribers were told (their
+  item 75). A selection over three or more measures, or over several
+  voices of a staff, is the auto-beam as before; a pair on two staves is
+  still the cross-staff gesture. The run is everything from the first
+  selected note to the last, over the barline: notes, chords, the rests
+  between them (the rests at the two edges are left out, as in a
+  measure — and a selection whose notes then all stand in one measure
+  is a plain beam). Refused as in a measure: a note or a rest longer
+  than an eighth anywhere in that stretch, a tuplet the beam would
+  begin or end inside — over a barline a tuplet goes under it whole or
+  not at all — and more than one barline. One command, one undo step
+  (`JoinBeamCommand`, in the part of core that loads after startup; no
+  new session method, key or button: the panel's "beam" does it on a
+  selection).
+- **The file.** No `<beam>` can hold notes of two measures: it is a
+  `<beamSpan staff startid endid plist>` in the measure the beam starts
+  in, and `plist` names every note and chord under it, in order.
+  Rendered first, Verovio 6.2: one beam across the barline in the whole
+  document, two halves when a system ends between the measures, fine
+  with the second measure in an ending, a clef or a grace note after
+  the barline, a whole triplet, sixteenths on one side; and EXACTLY the
+  listed notes are beamed — one left out keeps its flag under the beam,
+  and a chord is beamed only when the list names the chord, not a note
+  inside it. Notes drawn on the other staff (the cross-staff gesture)
+  are beamed between the staves under it, in the whole document and in
+  a tile. Beside the notes' own `<beam>`s both are drawn, so those
+  are lifted when it is written, and what is left of them on either
+  side stays beamed when two notes are left.
+- **It lasts as long as any hand beam** (startup code, `beam.ts`:
+  `takeSpans`). Whatever lifts a measure's beams — a rhythm edit, alt+b
+  with nothing selected, the cross-staff gesture — takes off a beam
+  over a barline that has a note in that measure, in the same undo
+  step; a file's own `<beamSpan>` with no list is taken by its two
+  ends. It is of its NOTES (`stranded.ts`): it goes when one of them
+  goes, when an edit puts a measure between its two (insert, or a copy
+  of its first measure alone — it would be drawn across that measure),
+  and when one of them is made a note no beam joins, a grace note or a
+  longer one. A note of it made a chord's first hands its place in the
+  list to the chord (`AddChordNoteCommand`). Copied or duplicated with
+  both measures, the copy's names its own notes; with one, it stays
+  behind.
+- **Edit view draws each measure's part.** A tile is one measure, and a
+  `<beamSpan>` that names a note outside it is not drawn at all
+  (rendered: flags, and a warning). So each slice gets the span cut to
+  the notes it has (`tile.ts`: `clipBeamSpan`) — the pair before the
+  barline beamed, the pair after it beamed, one note alone on its side
+  with its flag — and the measure after it gets the part the file
+  writes in the measure before. The one beam across the barline is the
+  page view's; the notice says so when the beam is made.
+- **The break key, and a join over it.** alt+shift+b on a note under a
+  beam over a barline ends it before that note: at the barline two
+  plain beams are left, elsewhere the side that still has notes on both
+  sides stays a `<beamSpan>`. Notes of it joined into another beam take
+  it apart the same way — what it has left is beamed again, over the
+  barline or as a `<beam>`, and no note is ever under two.
+- MINE TO VETO — what "A" did not say and I chose: edit view shows the
+  parts where the table had "page view only" and flags; what a lifted
+  beam over a barline leaves in the measure that was NOT edited is
+  beamed when two notes are left, so a rhythm edit in one measure can
+  write a `<beam>` in its neighbour; the break key works on it; when
+  the stranded pass takes it, its notes are left unbeamed (alt+b them
+  again); `plist` and `staff` are written though Verovio draws the same
+  from the two ends alone — the list is what lets the editor take it
+  when ANY note under it goes; a hidden rest (alt+h's `<space>`)
+  among newly selected notes is still refused, as in a measure. NOT
+  BUILT: a beam over more than one barline; one that begins or ends
+  inside a tuplet it does not hold whole.
+- **Two defects of my own, found by the property pool's new case**
+  (below) and gone before this was written: a note under the beam made
+  a grace note (shift+M, the small note after a note) stayed named by
+  it — the pass every edit runs in now takes a beam over a barline when
+  one of its notes takes no beam any more; and, after 23,551 passing
+  sequences, a break inside a triplet under it left the triplet's first
+  note under the span AND under a new `<beam>` round the whole triplet,
+  drawn twice — the break is refused inside a tuplet, as a plain beam's
+  is, and a beam is put round what a lifted span leaves only when every
+  note under it is its own.
+- **The startup bundle: 491.6 kB of 500** (487.8), 8.4 kB of room; the
+  ceiling is where it was. The lift rule, the tile's cut and the two
+  rules of the stranded pass have to be there — they run with every
+  rhythm edit and every tile; the commands are in the late chunk (93.9
+  kB, 91.2).
+- GUIDE AND APP: the app moved. `guide/rhythm.mdx` said a beam across a
+  barline is not built and that a selection over several measures is
+  the auto-beam; it has "A beam over a barline" now, and its sentence
+  "a beam over a rest … not built", stale since the third group, is
+  gone. THE TRANSCRIBERS' FILE: item 84 (how to type it, what to redo,
+  the file form, what a driver must change), items 64 and 75 corrected,
+  item 80 and the gradual tempo change carry the user's answer, "Still
+  open" no longer lists it.
+- NOT ON THE TABLETS: nothing of this round — they are tested once,
+  with the phase's fixes written. Nothing new to tap: the panel's
+  "beam" on a selection, "break beam" under its shift latch.
+- No change to `@battuta/api`. No new key. Gates: core 702 tests (690),
+  the editor 348 (347), the thirteen plugin suites; `tsc` for both; the
+  docs build. The property pool has one property more — after every
+  edit and every undo of a random sequence in a document of eighths,
+  each beam over a barline names exactly the sounding notes between its
+  ends, in one voice, on either side of one barline, and none of them
+  is under a `<beam>` or under another — run with rhythm edits behind
+  an unbeam of the measures they change (the session unbeams the
+  target's measure: `album.test.ts` has that path); its join kind
+  reaches over the barline one pick in three. ON THE FINISHED TREE: the
+  whole pool at 4,000 sequences, 9 of 9, and the new property alone at
+  60,000. `beam.test.ts` (32: the join, the rests, the refusals, the
+  lift by either measure, the break, the overlap, the stranded pass,
+  the copy, the chord, the tiles, the triplet), `album.test.ts` (the
+  session: join, undo, break, a note typed in the second measure, an
+  entry over its notes that the barline refuses — the unbeam rolls back
+  to the byte — and one that fills the first measure, the auto-beam).
+  The sixteen page scripts pass on the finished tree; the 93 files of
+  the two albums open and save the same twice, and the accidentals gate
+  counts 0 problems on them. Page
+  checks: `verify-phase5.mjs` 7z2 — the old assertion replaced (three
+  measures are the auto-beam; two with a longer note are refused), and
+  the beam made by key in the app: in the file, each tile's part drawn,
+  ONE beam in the page view, broken at the barline, lifted by an edit
+  in the second measure (409 checks, 402); `verify-core-tiles.mjs` —
+  drawn, on two staves (33, 28). The recipe given to the transcribers
+  is the one those checks press.
 
 Phase 12 — hardening ([PLANNING.md](PLANNING.md)): no feature; what a
 review of 1.3.0 found on 2026-11-20, slice by slice, each with the test

@@ -46,6 +46,35 @@ in another note value, type that value first, as a duration is named — **1, 2,
 The file keeps the print's number and unit (`@mm`, `@mm.unit`, `@mm.dots`) beside
 the speed in quarters, and page view prints the mark with the right note.
 
+### A tempo that changes inside the piece
+
+The small **+** beside the tempo button adds a tempo **where the caret is**. Put
+the caret on the note, click **+**, type the tempo as above (`60`, `2=66`,
+`4.=80`) and press <kbd>Enter</kbd>: a metronome mark is printed at that note,
+above the top staff, and the music plays at that speed from there on. Where the
+note already has [tempo words](../marks/#words-directions-and-tempo), the mark
+follows them on the same line — *Lebhaft. ♩. = 80* — and the words stay the
+words: the tempo lane still opens on them alone.
+
+With the caret on such a note the button shows the change (**2=66 here**); click
+it to alter the number, or empty the box and press <kbd>Enter</kbd> to take the
+change away (the words, if any, stay). At the piece's first note the tempo is
+the piece's own: set it with the tempo button.
+
+**Played, not printed.** Most tempo changes in a print are words with no number
+— *Più lento*, *a tempo*. Type the speed **in parentheses** — `(72)`, `(2=66)` —
+and it is played from that note and **not printed**: the note's tempo words, if
+it has any, stand alone as the print has them. With the caret on the note the
+button shows it (**(♩=72) here**); nothing else on the page does. Type the number
+without the parentheses to print it after all. Such a speed belongs to its
+words: clear the words in the tempo lane and the speed goes with them. The
+piece's own tempo, in the tempo button, is always printed.
+
+Two limits. The change **plays from the start of the measure** it is written in,
+even when the mark stands later in the bar. And a tempo is one speed from its
+note on: a *ritardando* is words only — a gradual change is not played, unless
+you write it as steps, a `(…)` every bar or two.
+
 ## Playing through MIDI devices
 
 Check **MIDI** in the player row and play sends note events to **every
@@ -127,6 +156,7 @@ the battuta menu. See [Exporting](../files/#exporting).
 
 - Playback lives in **page view only**. Edit view has no player.
 - There is no selection-range playback yet, no metronome, and no per-staff
-  mute. The score tempo is a single **♩=** for the whole piece — mid-score
-  tempo changes are not performed yet.
+  mute. A tempo is one speed from its note on
+  ([a tempo that changes inside the piece](#a-tempo-that-changes-inside-the-piece)):
+  a gradual change — a *ritardando* — is not performed.
 - Dynamics and hairpins are notated but not yet performed as volume changes.

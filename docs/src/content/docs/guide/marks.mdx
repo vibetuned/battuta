@@ -128,14 +128,19 @@ note, at the end of the measure. The same again takes it away.
 the note has only one thing that takes a side it turns at once. When it has
 several, a small box asks **which**, in this order:
 
-1. its **fingerings**, all of them together;
+1. its **fingerings**, all of them together — and, where the note has a stack of
+   two or more, each **finger by itself** after that (*finger 1*, *finger 3*…):
+   a stack printed half above and half below is the stack's cell first, if
+   needed, then the cell of each finger that goes to the other side;
 2. its **fermata** — below the staff it is drawn inverted;
 3. its **dynamic**;
 4. the **hairpin** that starts on it (a swell, whole);
 5. its **words** (a direction), then its **tempo word**;
-6. a **slur** that starts or ends on it;
-7. the **number of the tuplet** it stands in;
-8. its **stem**.
+6. its **articulations** (staccato, accent…), all of them together;
+7. a **slur** that starts or ends on it;
+8. its **ties** — into the note and out of it, and every tie of a chord, together;
+9. the **number of the tuplet** it stands in;
+10. its **stem**.
 
 Pick with <kbd>←</kbd>/<kbd>→</kbd> and <kbd>Enter</kbd>, with the cell's number,
 or with a tap or click; <kbd>k</kbd> again turns the first cell, so
@@ -144,12 +149,18 @@ alone used to be. <kbd>Esc</kbd>, **cancel** or a click elsewhere leaves
 everything as it is. Each cell shows where the thing stands now (↑, ↓, or · for
 "where the engraver puts it").
 
-A mark with a side of its own goes above ↔ below. A slur, a tuplet's number and
-a stem are placed by the engraver unless you say otherwise: they go **above →
-below → back to the engraver's choice** (a stem: up → down). With a run selected,
-the stems of the whole run turn together — do that for the notes of one beam.
+A mark with a side of its own goes above ↔ below. An articulation, a slur, a tie,
+a tuplet's number and a stem are placed by the engraver unless you say otherwise:
+they go **above → below → back to the engraver's choice** (a stem: up → down).
+With a run selected, the stems of the whole run turn together — do that for the
+notes of one beam.
 
-A **tie** and an **articulation** (staccato, accent…) cannot be turned yet.
+A tie and an articulation are normally a property of their note, which has no
+side. While one has a side, the file holds it as an element of its own — a
+`<tie>` with its curve's direction, an `<artic>` with its place — and back at
+the engraver's choice it is the note's property again. One limit: split or merge
+a note whose tie has a side, and the tie stays with the first part; turn it back
+first, or tie again afterwards.
 
 ### Breath marks
 
@@ -169,6 +180,11 @@ turn** (played, and drawn, after the note), then off.
 <kbd>shift</kbd> + <kbd>W</kbd> gives the note's trill, mordent or turn its
 **accidental**: ♯, then ♭, then ♮ above — and for a mordent or a turn, which have
 a lower neighbour too, the same three below — then none.
+
+On a **tremolo** the same key steps its **slashes**: one more each press, and
+after three, one. The tremolo is written with two on a quarter note or a longer
+one, and with one on an eighth; an eighth takes up to three, a sixteenth one.
+(On the tablet's panel it is the button **♯♭ orn/trem**.)
 
 <Figure name="ornaments" caption="Arpeggiated chord, tremolo, trill, mordent." />
 
@@ -233,13 +249,16 @@ intensity is the shifted neighbour.
 <kbd>alt</kbd> + <kbd>p</kbd> opens a small grid under the target note, in either
 mode, with every dynamic battuta writes:
 
-| | | | | | | |
-| --- | --- | --- | --- | --- | --- | --- |
-| *pp* | *p* | *mp* | *mf* | *f* | *ff* | *fff* |
-| *fp* | *sfp* | *sf* | *sfz* | *fz* | *rinf* | *rfz* |
-| `<` | `>` | `<>` | | | | |
+| | | | | | | | |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| *pp* | *p* | *mp* | *mf* | *f* | *ff* | *fff* | |
+| *fp* | *sfp* | *sf* | *sfz* | *fz* | *rf* | *rinf* | *rfz* |
+| `<` | `>` | `<>` | `½→` | `→½` | | | |
 
-The last row is not a dynamic but a [hairpin under that one note](#a-hairpin-under-one-note).
+The last row is not a dynamic: its first three cells write a
+[hairpin under that one note](#a-hairpin-under-one-note), and the last two move
+an end of a hairpin [inside the note](#a-hairpin-that-starts-or-ends-inside-a-note).
+The arrows move along a row and from row to row.
 
 The arrows move the lit cell and <kbd>Enter</kbd> writes it; or type the
 dynamic's own letters — <kbd>f</kbd> <kbd>f</kbd> for *ff*, <kbd>s</kbd> <kbd>f</kbd>
@@ -256,8 +275,10 @@ note just entered.
 ### Hairpins
 
 <kbd>p</kbd> **with a run selected** cycles a hairpin over it: none → crescendo →
-diminuendo → none. Runs that cross measures are fine, and so are endpoint pairs
-across staves. A hairpin starts and ends **where the selection does, a rest
+diminuendo → none. Runs that cross measures are fine, and so are two notes on
+different staves or in different voices (click one, <kbd>shift</kbd>-click the
+other): the hairpin runs from the one that sounds first to the other, and is
+drawn by the first one's staff. A hairpin starts and ends **where the selection does, a rest
 included**: select a note and the rest after it (click, <kbd>shift</kbd> +
 <kbd>→</kbd>) for a hairpin that closes under the rest. (A box dragged with the
 mouse is trimmed to its notes first; a slur always goes from note to note.) For a hairpin the editor added — the print's "( < )" — see
@@ -281,6 +302,51 @@ the other side of the staff, a swell whole.
 The hairpin ends where the note ended **when it was written**. Make the note
 longer or shorter afterwards and the hairpin keeps its end: take it off and
 write it again from the grid.
+
+### A hairpin that starts or ends inside a note
+
+A crescendo that runs on into the next bar and stops half-way through a held
+note, a diminuendo that begins there: write the hairpin first, **from note to
+note** (<kbd>p</kbd> on a selection) or under one note (the grid's `<` and
+`>`). Then open the grid — <kbd>alt</kbd> + <kbd>p</kbd> — on the note the end
+should be inside, and pick
+
+- `½→` — the hairpin that **starts** on this note starts **inside** it;
+- `→½` — the hairpin that **ends** on this note (or the one under it alone)
+  ends inside it.
+
+**Where inside.** The first pick puts the end at the note's **middle**, where a
+print has it most often. Pick the same cell again and it moves on to each **beat
+of the measure that falls inside the note**, in the order they sound; after the
+last, the end is back on the note. A dotted half in 3/4 goes middle (beat 2½) →
+beat 2 → beat 3 → the note; a whole note in 4/4 goes beat 3 → 2 → 4 → the note.
+A half note on a beat of 4/4 has its middle and nothing more — the middle *is*
+the beat — and so has a quarter, or anything shorter, that starts on a beat. A
+note that starts between two beats, or a dotted one, can hold a beat besides its
+middle: a dotted quarter on beat 1 goes middle (beat 1¾) → beat 2 → the note. A
+beat is what the meter counts: quarters in 3/4 and 4/4, eighths in 6/8 — a
+dotted half there goes beat 4 → 2 → 3 → 5 → 6 → the note. The notice names the beat each time, and says where
+the next pick goes.
+
+The cell is framed while that end is inside the note. <kbd>p</kbd> on the same
+two notes still reaches the hairpin (a diminuendo, then gone), and
+<kbd>k</kbd> turns it.
+
+The turn inside one held note is both: the `<` that ends on the note with `→½`,
+the `>` that starts on it with `½→`.
+
+**Both ends inside notes.** Pick `½→` on the note the hairpin starts on **and**
+`→½` on the note it ends on, in either order: both ends are then written by
+their beats. The same works for a hairpin under one note — the grid's `<` or
+`>`, then both cells: it lies inside the note, each end bounded by the other, and
+the grid's `<` or `>` still takes it off.
+
+Limits. The place is the note's middle or a beat of the measure, and no other.
+An end inside a note stays on the **beat** you put it at: change the note's
+length afterwards and it does not follow — it is still that note's while the
+note sounds at that beat, and the cell moves it on from there. A hairpin with
+both ends inside notes goes with its two notes: it is copied with them, and a
+note under an end that is deleted hands the end to the rest in its place.
 
 ## Pedal
 
@@ -373,7 +439,12 @@ them and [they stay](../note-entry/#deleting).
 
 A tempo word is text only. The tempo the score *plays* at is the number in the
 header's tempo box, which also takes the print's
-[note value](../playback/#the-scores-tempo) — a half note = 66.
+[note value](../playback/#the-scores-tempo) — a half note = 66 — and a tempo
+that changes at such a word is added with the **+** beside that box
+([a tempo that changes inside the piece](../playback/#a-tempo-that-changes-inside-the-piece)):
+the mark is printed after the words, and the lane goes on reading the words
+alone. A speed typed there in parentheses is played and not printed, and it
+belongs to its words: empty the words and that speed goes with them.
 
 ### A dashed line after a direction
 

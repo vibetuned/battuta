@@ -13,15 +13,19 @@
  * lane itself is a plugin over a message, as lyrics and harmony are.
  *
  * Free text: there is no grammar to hold a writer to, as there is none
- * for a syllable. What is NOT here: a metronome mark (♩ = 60) inside a
- * tempo — the document's tempo for playback is the score definition's
- * (SetTempoCommand), and a tempo's own @mm, @mm.unit and @midi.bpm, when a
- * file came with them, are kept as they are.
+ * for a syllable.
+ *
+ * A tempo may also carry a METRONOME MARK — a tempo that changes inside
+ * the piece (2026-12-02, `SetTempoAtCommand`): the same `<tempo>`, its
+ * @midi.bpm (and @mm, @mm.unit) the speed, and after its words the mark
+ * as it is drawn, beginning with a `<rend type="metronome">`. So the
+ * words here are what stands BEFORE that rend: this file reads and writes
+ * them and leaves the mark alone, and the mark's command leaves the words.
  */
 import { CoreElement, childElements } from "./xml.js";
 import { Command, CommandContext, DirtyRegion } from "./commands.js";
 import { MintedIds } from "./ids.js";
-import { refreshScore } from "./score.js";
+import { refreshScore, staffForMark } from "./score.js";
 
 /** Which of the two: a direction, or a tempo word. */
 export type WordsKind = "direction" | "tempo";
@@ -33,10 +37,18 @@ const textOf = (el: CoreElement): string => el.children.map((c) => (typeof c ===
 const find = (measure: CoreElement, targetId: string, kind: WordsKind): CoreElement | null =>
   childElements(measure).find((c) => c.tag === TAG[kind] && deref(c.attrs["startid"]) === targetId) ?? null;
 
+/** Where a tempo's metronome mark begins among its children (-1: it has none). */
+export const markAt = (el: CoreElement): number => el.children.findIndex((c) => typeof c !== "string" && c.tag === "rend" && c.attrs["type"] === "metronome");
+/** The words an element holds — for a tempo with a metronome mark, what stands before the mark. */
+export function wordsOf(el: CoreElement): string {
+  const at = markAt(el);
+  return (at < 0 ? el.children : el.children.slice(0, at)).map((c) => (typeof c === "string" ? c : textOf(c))).join("").trim();
+}
+
 /** The words of this kind hung on the event, or "". */
 export function wordsAt(measure: CoreElement, targetId: string, kind: WordsKind): string {
   const el = find(measure, targetId, kind);
-  return el ? textOf(el).trim() : "";
+  return el ? wordsOf(el) : "";
 }
 
 /**
@@ -72,20 +84,26 @@ export class SetWordsCommand implements Command {
     if (!measure) throw new Error("measure not found");
     this.region = [{ measureIndex: ref.measureIndex, staffN: ref.staffN }];
     const existing = find(measure, this.targetId, this.kind);
-    if (existing && this.text === "") {
+    // a tempo's metronome mark is not its words: it stays, whatever is done to them
+    const mark = existing && markAt(existing) >= 0 ? existing.children.slice(markAt(existing)) : [];
+    // as it stands — asked first: a tempo that is played and not printed ("(72)" on a bare note, 2026-12-02) has no
+    // words, and an empty box entered over it must not take it away
+    if (existing && wordsOf(existing) === this.text) return this.region;
+    // (a speed carried UNPRINTED beside words is the element's, as a file's own @midi.bpm was before that day: with
+    // the words gone and no mark drawn, nothing of the tempo is on the page, and the element goes)
+    if (existing && this.text === "" && mark.length === 0) {
       const at = measure.children.indexOf(existing);
       measure.children.splice(at, 1);
       this.memento = { measure, at, before: existing, after: null };
     } else if (existing) {
-      if (textOf(existing).trim() === this.text) return this.region; // as it stands
       const at = measure.children.indexOf(existing);
-      const next: CoreElement = { ...existing, attrs: { ...existing.attrs }, children: [this.text] };
+      const next: CoreElement = { ...existing, attrs: { ...existing.attrs }, children: this.text === "" ? mark : mark.length ? [`${this.text} `, ...mark] : [this.text] };
       measure.children[at] = next;
       this.memento = { measure, at, before: existing, after: next };
     } else if (this.text !== "") {
       const el: CoreElement = {
         tag: TAG[this.kind],
-        attrs: { "xml:id": this.minted.next(), staff: String(ref.drawnStaffN), startid: `#${this.targetId}`, place: this.kind === "tempo" ? "above" : "below" },
+        attrs: { "xml:id": this.minted.next(), staff: String(staffForMark(ctx.score, TAG[this.kind], ref)), startid: `#${this.targetId}`, place: this.kind === "tempo" ? "above" : "below" },
         children: [this.text],
       };
       measure.children.push(el);

@@ -8,12 +8,11 @@ import {
   caretRight,
   buildScore, resolveContexts, buildEventIndex, ensureIds, fromDom, serialize, serializeDocument, childElements, findAll, meterCapacity, frac, fAdd, fMul, fCmp, eventDuration,
   CommandStack, TransposeStepCommand, TransposeOctaveCommand, ToggleAccidentalCommand, ChordNoteAccidentalCommand, chordNotes, DeleteToRestsCommand, RegenerateIdsCommand, SetDynamCommand, wordsAt,
-  copyBlock, planPasteReplace, PasteReplaceMeasuresCommand, InsertMeasuresCommand, DeleteMeasuresCommand, DuplicateMeasuresCommand, AddStaffCommand, RemoveStaffCommand, AddVoiceCommand, ShortMeasureCommand, CycleBarlineCommand, ChangeFingCommand, ToggleSpaceCommand, BreathCycleCommand, fingSide, RemoveVoiceCommand, ToggleRepeatCommand, ToggleEndRepeatCommand, ToggleVoltaCommand,
-  harmTextAt, SetSylCommand, sylAt, type SylValue, CycleStaffGroupCommand, type StaffGroupState, SetTitleCommand, SetTempoCommand, fingTextsAt, buildExpansion, SetPitchesCommand, collectPitchEvents, notationFacts, ReplaceEntryCommand,
+  copyBlock, planPasteReplace, PasteReplaceMeasuresCommand, InsertMeasuresCommand, DeleteMeasuresCommand, DuplicateMeasuresCommand, AddVoiceCommand, CycleBarlineCommand, ChangeFingCommand, ToggleSpaceCommand, fingSide, RemoveVoiceCommand, ToggleRepeatCommand, ToggleEndRepeatCommand,   harmTextAt, SetSylCommand, sylAt, type SylValue, CycleStaffGroupCommand, type StaffGroupState, SetTitleCommand, composerOf, dedicationOf, footnoteOf, markAt, SetTempoCommand, fingTextsAt, buildExpansion, SetPitchesCommand, collectPitchEvents, notationFacts, ReplaceEntryCommand,
   WithGesturalAccidentals, WithNothingStranded, clefInForce, ossiaStaves, withOssias, syncGesturalAccidentals, alterationsBefore, spellMidi, keyFifths, RespellCommand,
-  type PitchEvent, type NotationFacts, AddChordNoteCommand, ToggleTieCommand, ChainTieCommand, ToggleSlurCommand, ToggleArticCommand, ToggleDynamCommand, MergeEventsCommand, SplitEventCommand, CycleDynamCommand, CycleHairpinCommand, ChangeDurationCommand, ToggleFingCommand, ToggleMarkCommand, OrnamentCycleCommand, ToggleGraceCommand, TogglePedalCommand, BeatRepeatCommand, MeasureRepeatCycleCommand, TupletCommand, AutoBeamCommand, UnbeamThen, measuresOf, ChangeContextCommand, planContextChange,
+  type PitchEvent, type NotationFacts, AddChordNoteCommand, ToggleTieCommand, ChainTieCommand, ToggleSlurCommand, ToggleArticCommand, ToggleDynamCommand, MergeEventsCommand, SplitEventCommand, CycleDynamCommand, CycleHairpinCommand, ChangeDurationCommand, ToggleFingCommand, ToggleMarkCommand, OrnamentCycleCommand, ToggleGraceCommand, TogglePedalCommand, AutoBeamCommand, UnbeamThen, measuresOf, ChangeContextCommand, planContextChange,
   type CoreScore, type MeasureContext, type EventIndex, type Command, type DirtyRegion, type DomLikeElement, type DomLikeNode,
-  type BlockSelection, type ClipboardFragment, type PastePlan, type EntrySpec, type MarkKind, type HarmKind, type WordsKind, type CoreElement, type CaretPosition, type ContextChangeSpec, type ClefSpec, type ClefContext, hairpinAloneOf, tempoMarkOf, tempoMarkText, type TempoUnit, type TempoMark, withClefCopies, type AutoAccidentals, type FlipKind, type Flippable } from "@battuta/core";
+  type BlockSelection, type ClipboardFragment, type PastePlan, type EntrySpec, type MarkKind, type HarmKind, type WordsKind, type CoreElement, type CaretPosition, type ContextChangeSpec, type ClefSpec, type ClefContext, hairpinAloneOf, hairpinInsideAt, tempoMarkOf, tempoMarkText, type TempoUnit, type TempoMark, withClefCopies, type AutoAccidentals, type FlipKind, type Flippable } from "@battuta/core";
 import { rare } from "./rare";
 
 /**
@@ -114,8 +113,11 @@ export class DocumentSession {
     return this.execute(new (rare().RemoveOssiaCommand)(measureIndex, staffN));
   }
   /** The ossia and the main text change places: the ossia is then the text every key works on. */
-  swapOssia(measureIndex: number, staffN: number): DirtyRegion[] {
-    return this.execute(new (rare().SwapOssiaCommand)(measureIndex, staffN));
+  /** The ossia and the main text change places. Says what the text set aside could not keep: ties across the barlines, spans to notes outside the measure. */
+  swapOssia(measureIndex: number, staffN: number): { ties: number; spans: number } {
+    const cmd = new (rare().SwapOssiaCommand)(measureIndex, staffN);
+    this.execute(cmd);
+    return cmd.lost;
   }
 
   private reindexStaves(): void {
@@ -170,10 +172,10 @@ export class DocumentSession {
   transposeOctave(ids: string[], octaves: number): DirtyRegion[] {
     return this.execute(new TransposeOctaveCommand(ids, octaves));
   }
-  toggleAccidental(ids: string[], accid: "s" | "f" | "n" | "x"): DirtyRegion[] {
+  toggleAccidental(ids: string[], accid: "s" | "f" | "n" | "x" | "ff"): DirtyRegion[] {
     return this.execute(new ToggleAccidentalCommand(ids, accid));
   }
-  chordNotes(chordId: string): { id: string; pname: string; oct: string; accid?: string }[] {
+  chordNotes(chordId: string): { id: string; pname: string; oct: string; accid?: string; staff?: string }[] {
     return chordNotes(this.score, this.index, chordId);
   }
   /** A note's written pitch — a chord's note its own — or null for anything else (the stylus's `nearestNote.pitch`). */
@@ -189,7 +191,7 @@ export class DocumentSession {
     }
     return null;
   }
-  chordNoteAccidental(chordId: string, noteId: string, accid: "s" | "f" | "n" | "x"): DirtyRegion[] {
+  chordNoteAccidental(chordId: string, noteId: string, accid: "s" | "f" | "n" | "x" | "ff"): DirtyRegion[] {
     return this.execute(new ChordNoteAccidentalCommand(chordId, noteId, accid));
   }
   /** Repair tool: fresh random ids everywhere, references rewritten. */
@@ -265,6 +267,12 @@ export class DocumentSession {
     this.execute(cmd);
     return cmd.made!;
   }
+  /** A tuplet's number hidden or shown, from any note of it; several tuplets as one. Says which it did, and for how many. */
+  tupletNumber(ids: string[]): { made: "hidden" | "shown"; count: number } {
+    const cmd = new (rare().TupletNumberCommand)(ids);
+    this.execute(cmd);
+    return { made: cmd.made!, count: cmd.count };
+  }
   /** One fingering of a note's stack rewritten in place (the last one with that text). */
   changeFing(targetId: string, from: string, to: string): DirtyRegion[] {
     return this.execute(new ChangeFingCommand(targetId, from, to));
@@ -272,10 +280,12 @@ export class DocumentSession {
   /**
    * The short-measure toggle on one measure: cut to a pickup (the rests all
    * voices share at its start) or a short close (those at its end), or — a
-   * short measure — filled out again. Says which it made.
+   * short measure — filled out again. Says which it made. `keepId`: the
+   * caret's event — a rest at the measure's edge that the print has, and
+   * the cut leaves (core's ShortMeasureCommand).
    */
-  toggleShortMeasure(measureIndex: number): "pickup" | "close" | "full" {
-    const cmd = new ShortMeasureCommand(measureIndex, (staffN) => meterCapacity(this.contexts[measureIndex]?.get(staffN)?.meter ?? {}) || frac(4, 4));
+  toggleShortMeasure(measureIndex: number, keepId?: string): "pickup" | "close" | "full" {
+    const cmd = new (rare().ShortMeasureCommand)(measureIndex, (staffN) => meterCapacity(this.contexts[measureIndex]?.get(staffN)?.meter ?? {}) || frac(4, 4), keepId);
     this.execute(cmd);
     return cmd.made!;
   }
@@ -290,12 +300,12 @@ export class DocumentSession {
   }
   /** Adds a staff below the existing ones; returns its number. */
   addStaff(): number {
-    const cmd = new AddStaffCommand();
+    const cmd = new (rare().AddStaffCommand)();
     this.execute(cmd);
     return cmd.staffN;
   }
   removeStaff(staffN: number): DirtyRegion[] {
-    return this.execute(new RemoveStaffCommand(staffN));
+    return this.execute(new (rare().RemoveStaffCommand)(staffN));
   }
   get staffCount(): number {
     return this.index.stavesPerMeasure.get(0)?.length ?? 0;
@@ -395,13 +405,14 @@ export class DocumentSession {
     return typeof text === "string" ? text : null;
   }
   /**
-   * The dot key on an already-entered note/rest: none → one → two → none,
-   * by re-entering it in place (the overwrite machinery consumes/releases
-   * the duration difference). The SECOND dot is added only when its time
-   * comes out of rests that follow — where a note follows, or the barline,
-   * or the dot would cross a beam or a tuplet, the key takes the dot off,
-   * as it did when it only toggled: pressing it to un-dot a note must not
-   * cost the note beside it, and the key is never stuck on one dot.
+   * The dot key on an already-entered note/rest: none → one → two → three →
+   * none, by re-entering it in place (the overwrite machinery
+   * consumes/releases the duration difference). The SECOND dot and the THIRD
+   * (2026-12-02: Concone prints three, in three lessons) are added only when
+   * their time comes out of rests that follow — where a note follows, or the
+   * barline, or the dot would cross a beam or a tuplet, the key takes the
+   * dots off, as it did when it only toggled: pressing it to un-dot a note
+   * must not cost the note beside it, and the key is never stuck on a dot.
    * Returns the event id and the dots it has now, or throws.
    * (Until 2026-11-26 it toggled 0 ↔ 1; the guide said a second press adds
    * a second dot, and the Album campaign wrote no. 17's double dots as ties.)
@@ -421,12 +432,12 @@ export class DocumentSession {
       this.execute(new UnbeamThen(new ChangeDurationCommand(targetId, dur, dots, this.capacityAt(targetId)), measuresOf(this.score, this.index, [targetId])));
     };
     const now = Number(el.attrs["dots"] ?? "0");
-    if (now === 1 && this.restsFollow(targetId, dur)) {
+    if ((now === 1 || now === 2) && this.restsFollow(targetId, dur, now === 1 ? 4 : 8)) {
       try {
-        set(2);
-        return { id: targetId, dots: 2 };
+        set(now + 1);
+        return { id: targetId, dots: now + 1 };
       } catch {
-        // no room for the second dot: fall through and take the first off
+        // no room for the next dot: fall through and take the dots off
       }
     }
     const dots = now === 0 ? 1 : 0;
@@ -434,13 +445,13 @@ export class DocumentSession {
     return { id: targetId, dots };
   }
 
-  /** Is the time a second dot needs — a quarter of the plain value — rests, right after the event in its layer? */
-  private restsFollow(targetId: string, dur: string): boolean {
+  /** Is the time one more dot needs — a quarter of the plain value for the second, an eighth for the third — rests, right after the event in its layer? */
+  private restsFollow(targetId: string, dur: string, part: 4 | 8): boolean {
     const ref = this.index.byId.get(targetId);
     const plain = eventDuration({ tag: "note", attrs: { dur }, children: [] });
     const measure = ref && this.score.measures[ref.measureIndex];
     if (!ref || !plain || !measure) return false;
-    const need = fMul(plain, frac(1, 4));
+    const need = fMul(plain, frac(1, part));
     const events = this.index.eventsAt(ref.measureIndex, ref.staffN, ref.layerN);
     let have = frac(0, 1);
     for (let i = ref.eventIndex + 1; i < events.length && fCmp(have, need) < 0; i++) {
@@ -555,12 +566,12 @@ export class DocumentSession {
    * as far as `otherId` — a note of another staff — reaches in time, are
    * drawn on that staff and beamed; all drawn there already, they come home.
    */
-  crossStaff(anchorId: string, otherId: string): { made: "across" | "home"; count: number; staffN: number } {
+  crossStaff(anchorId: string, otherId: string): { made: "across" | "home"; count: number; rests: number; staffN: number } {
     const run = rare().crossStaffRun(this.score, this.index, anchorId, otherId);
     if (!run) throw new Error("select from a note of one staff to a note of the other");
-    const cmd = new (rare().CrossStaffCommand)(run.ids, run.staffN);
+    const cmd = new (rare().CrossStaffCommand)(run.ids, run.staffN, run.rests);
     this.execute(cmd);
-    return { made: cmd.made!, count: run.ids.length, staffN: run.staffN };
+    return { made: cmd.made!, count: run.ids.length, rests: run.rests.length, staffN: run.staffN };
   }
 
   /**
@@ -610,6 +621,12 @@ export class DocumentSession {
   chordNoteOctave(chordId: string, noteId: string, octaves: number): DirtyRegion[] {
     return this.execute(new (rare().ChordNoteOctaveCommand)(chordId, noteId, octaves));
   }
+  /** One note of a chord drawn on the other staff of the brace, or back with its chord; the staff it is drawn on now. */
+  chordNoteStaff(chordId: string, noteId: string): { made: "across" | "home"; staffN: number } {
+    const cmd = new (rare().ChordNoteStaffCommand)(chordId, noteId);
+    this.execute(cmd);
+    return { made: cmd.made!, staffN: cmd.staffN };
+  }
   /** The second of two neighbouring notes as a small note AFTER the first (a trill's close): plain → slashed → a note again. */
   afterGrace(firstId: string, secondId: string): "plain" | "slashed" | "note" {
     const cmd = new (rare().AfterGraceCommand)(firstId, secondId);
@@ -630,6 +647,21 @@ export class DocumentSession {
     const cmd = new (rare().HairpinAloneCommand)(targetId, form);
     this.execute(cmd);
     return cmd.made!;
+  }
+  /**
+   * The hairpin that starts ("from") or ends ("to") on an event: that end INSIDE the event — at its middle, then,
+   * the same again, at each beat inside it, then back on it. Says where it left the end (`beat` null: on the
+   * note), and where the same again would put it.
+   */
+  hairpinMid(targetId: string, end: "from" | "to"): { beat: string | null; middle: boolean; next: string | null } {
+    const cmd = new (rare().HairpinMidCommand)(targetId, end);
+    this.execute(cmd);
+    return cmd.made!;
+  }
+  /** Whether a hairpin starts ("from") or ends ("to") inside an event (the grid marks it). A reading: it waits for no chunk. */
+  hairpinMidAt(targetId: string, end: "from" | "to"): boolean {
+    const ref = this.index.byId.get(targetId);
+    return !!ref && !!hairpinInsideAt(this.score, ref, end);
   }
   /** The hairpin an event carries alone, if any (the grid marks it). A reading: it waits for no chunk. */
   hairpinAloneAt(targetId: string): "cres" | "dim" | "swell" | null {
@@ -658,10 +690,10 @@ export class DocumentSession {
     const meter = (ref && this.contexts[ref.measureIndex]?.get(ref.staffN)?.meter) ?? {};
     const unit = meter.unit ?? "4";
     const capacity = meterCapacity(meter) || frac(4, 4);
-    return this.execute(new BeatRepeatCommand(targetId, frac(1, Number(unit)), unit, capacity));
+    return this.execute(new (rare().BeatRepeatCommand)(targetId, frac(1, Number(unit)), unit, capacity));
   }
   measureRepeat(caret: CaretPosition): DirtyRegion[] {
-    return this.execute(new MeasureRepeatCycleCommand(caret.measureIndex, caret.staffN, caret.layerN));
+    return this.execute(new (rare().MeasureRepeatCycleCommand)(caret.measureIndex, caret.staffN, caret.layerN));
   }
   /** The words of one kind at an event — a direction or a tempo word — or "". */
   wordsAt(targetId: string, kind: WordsKind): string {
@@ -699,7 +731,7 @@ export class DocumentSession {
    */
   toggleTuplet(ids: string[]): { member: string | null } {
     const outside = ids.length === 1 && !this.inTuplet(ids[0]!);
-    this.execute(new UnbeamThen(new TupletCommand(ids), measuresOf(this.score, this.index, ids)));
+    this.execute(new UnbeamThen(new (rare().TupletCommand)(ids), measuresOf(this.score, this.index, ids)));
     if (!outside || !this.inTuplet(ids[0]!)) return { member: null };
     return { member: this.elementOf(ids[0]!)?.attrs["dur"] ?? null };
   }
@@ -714,10 +746,22 @@ export class DocumentSession {
     return !!measure && findAll(measure, "tuplet").some((t) => findAll(t, ref.tag).some((e) => e.attrs["xml:id"] === id));
   }
   toggleVolta(from: number, to: number, n: number): DirtyRegion[] {
-    return this.execute(new ToggleVoltaCommand(from, to, n));
+    return this.execute(new (rare().ToggleVoltaCommand)(from, to, n));
   }
   autoBeam(measureIndexes: number[]): DirtyRegion[] {
     return this.execute(new AutoBeamCommand(measureIndexes));
+  }
+  /** The notes of a run — one voice, in one measure or over one barline — under ONE beam, whatever the meter's groups; how many, and whether it goes over the barline. */
+  joinBeam(ids: string[]): { count: number; over: boolean } {
+    const cmd = new (rare().JoinBeamCommand)(ids);
+    this.execute(cmd);
+    return { count: cmd.count, over: cmd.over };
+  }
+  /** The beam a note is under, ended before it; the notes left on each side. */
+  breakBeam(targetId: string): [number, number] {
+    const cmd = new (rare().BreakBeamCommand)(targetId);
+    this.execute(cmd);
+    return cmd.sides;
   }
   /**
    * A fingering on a note or chord. One that is the note's FIRST goes where the print would put it —
@@ -739,10 +783,10 @@ export class DocumentSession {
   /**
    * The flip key: one thing of the event that takes a side of the staff changes sides. `kind` says which — the
    * grid's pick; without it, the first there is. `also`: the rest of a selection, whose stems turn with it.
-   * Says what it did.
+   * `part`: one finger of a stack by itself. Says what it did.
    */
-  flipPlace(targetId: string, kind?: FlipKind, also: readonly string[] = []): string {
-    const cmd = new (rare().FlipPlaceCommand)(targetId, kind, also);
+  flipPlace(targetId: string, kind?: FlipKind, also: readonly string[] = [], part?: number): string {
+    const cmd = new (rare().FlipPlaceCommand)(targetId, kind, also, part);
     this.execute(cmd);
     return cmd.said;
   }
@@ -752,7 +796,7 @@ export class DocumentSession {
   }
   /** Breath mark → caesura → none, after the note. Says what the note carries now. */
   cycleBreath(targetId: string): "breath" | "caesura" | null {
-    const cmd = new BreathCycleCommand(targetId);
+    const cmd = new (rare().BreathCycleCommand)(targetId);
     this.execute(cmd);
     return cmd.made;
   }
@@ -788,9 +832,49 @@ export class DocumentSession {
     const sub = el ? childElements(el).find((c) => c.tag === "title" && c.attrs["type"] === "subordinate") : undefined;
     return sub ? sub.children.filter((c): c is string => typeof c === "string").join("") : "";
   }
+  /** The composer line the page's header prints at the right ("" when the file has none). */
+  composer(): string {
+    return composerOf(this.root);
+  }
+  /** The dedication the header prints under the title and the subtitle ("" when the file has none). */
+  dedication(): string {
+    return dedicationOf(this.root);
+  }
+  /** The footnote the first page prints at its foot ("" when the file has none, or a page footer of another make). */
+  footnote(): string {
+    return footnoteOf(this.score.scoreDef);
+  }
+  /**
+   * The composer, the footnote and the dedication (undefined leaves one as it is, "" takes it away) — and, with a
+   * `title`, the title and the subtitle too, all as ONE undo step: the title box writes its five texts together.
+   */
+  setScoreText(composer: string | undefined, footnote: string | undefined, title?: { text: string; subtitle?: string }, dedication?: string): DirtyRegion[] {
+    return this.execute(new (rare().SetScoreTextCommand)(this.root, composer, footnote, title ? new SetTitleCommand(this.root, title.text, title.subtitle) : null, dedication));
+  }
   /** The title, and — when given — the subtitle the page view prints under it ("" takes the subtitle away). One undo step. */
   setTitle(text: string, subtitle?: string): DirtyRegion[] {
     return this.execute(new SetTitleCommand(this.root, text, subtitle));
+  }
+  /**
+   * The tempo change an event carries — a tempo that changes inside the piece — or null. A reading: the header
+   * asks it at every render, and it waits for no chunk.
+   */
+  tempoAt(eventId: string): TempoMark | null {
+    const ref = this.index.byId.get(eventId);
+    const measure = ref && this.score.measures[ref.measureIndex];
+    const el = measure && childElements(measure).find((c) => c.tag === "tempo" && c.attrs["startid"] === `#${eventId}`);
+    const mark = el ? tempoMarkOf(el) : null;
+    // a speed with no mark drawn beside it is played and not printed: "(72)"
+    return mark && markAt(el!) < 0 ? { ...mark, hidden: true } : mark;
+  }
+  /**
+   * A tempo change at an event (the "+" beside the tempo button): a metronome mark printed there — after the
+   * event's tempo words, when it has some — with the speed that plays from that measure on. `null` takes it away.
+   */
+  setTempoAt(eventId: string, mark: TempoMark | null): "set" | "changed" | "removed" {
+    const cmd = new (rare().SetTempoAtCommand)(eventId, mark);
+    this.execute(cmd);
+    return cmd.made!;
   }
   /** The score's metronome mark as the print gives it: its number and its note value (a quarter where the score names none). */
   tempoMark(): TempoMark | null {
@@ -873,14 +957,17 @@ export class DocumentSession {
    * for the page view: initial scoreDef plus the flow (interleaved defs and
    * measures) in order. Header metadata is not carried over (Phase 4).
    */
-  serializeForPageView(): string {
+  serializeForPageView(ossias = false): string {
     // Serialize the REAL score element — flattening score.items into a bare
     // section dropped structural containers like <ending> (volta brackets
     // never reached the page view). meiHead rides along: Verovio's page
     // header (title, composer) is generated from it.
     const head = childElements(this.root).find((c) => c.tag === "meiHead");
-    // drawn with every voice carrying its staff's clef changes (core's clefs.ts), as a tile is
-    return withClefCopies(this.score.measures, () =>
+    // drawn with every voice carrying its staff's clef changes (core's clefs.ts), as a tile is — and, for the
+    // PAGE (`ossias`), with its ossias as the file has them (2026-12-02: Verovio draws that form whole, the
+    // alternative as a small staff above; until then the page showed the main text alone). What is played and
+    // what a plugin exports (`ctx.document.mei()`) are the main text, as they were.
+    const text = (): string =>
       [
         `<?xml version="1.0" encoding="UTF-8"?>`,
         `<mei xmlns="http://www.music-encoding.org/ns/mei" meiversion="5.0">`,
@@ -889,8 +976,8 @@ export class DocumentSession {
         serialize(this.scoreElForRendering()),
         `</mdiv></body></music>`,
         `</mei>`,
-      ].join("\n"),
-    );
+      ].join("\n");
+    return withClefCopies(this.score.measures, () => (ossias ? withOssias(this.score, text) : text()));
   }
 
   /**

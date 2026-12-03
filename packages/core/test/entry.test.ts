@@ -788,7 +788,9 @@ describe("CycleHairpinCommand", () => {
     expect(serialize(score.scoreEl)).toBe(before);
   });
 
-  it("normalizes reversed endpoints, reverts byte-identically, refuses mixed staves", () => {
+  // "refuses mixed staves" until 2026-12-02: the user approved a hairpin across voices and staves that day (the
+  // second transcription round, ten refusals in two albums) — signs.test.ts has the cases; here, what is still refused.
+  it("normalizes reversed endpoints, reverts byte-identically, takes two staves, refuses two events that start together", () => {
     const { score } = scoreFrom(mei(body));
     new CycleHairpinCommand("h3", "h1").apply(ctxFor(score)); // reversed
     expect(pins(score)).toEqual(["cres:#h1→#h3"]);
@@ -797,7 +799,9 @@ describe("CycleHairpinCommand", () => {
     cmd.apply(ctxFor(score));
     cmd.revert(ctxFor(score));
     expect(serialize(score.scoreEl)).toBe(snap);
-    expect(() => new CycleHairpinCommand("h1", "k2").apply(ctxFor(score))).toThrow(/share a staff/);
+    new CycleHairpinCommand("k2", "h2").apply(ctxFor(score)); // staff 1's second half to staff 2's next measure, picked backwards
+    expect(pins(score)).toEqual(["cres:#h1→#h3", "cres:#h2→#k2"]);
+    expect(() => new CycleHairpinCommand("h1", "k1").apply(ctxFor(score))).toThrow(/start at the same moment/);
     expect(() => new CycleHairpinCommand("h1", "h1").apply(ctxFor(score))).toThrow(/two different/);
   });
 });

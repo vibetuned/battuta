@@ -15,6 +15,7 @@ import {
   CrossStaffCommand, crossStaffRun, WithGesturalAccidentals, WithNothingStranded, syncGesturalAccidentals, alterationsBefore,
   ToggleFingCommand, ToggleDynamCommand, ToggleSlurCommand, AddChordNoteCommand, RemoveStaffCommand, AddStaffCommand,
   PasteReplaceMeasuresCommand, copyBlock, CycleLineCommand, DeleteToRestsCommand, ToggleVoiceTieCommand, ToggleArpegAcrossCommand,
+  SetWordsCommand, CycleHairpinCommand, HairpinAloneCommand, ChordNoteStaffCommand, chordNotes,
   type Command, type CommandContext, type CoreScore,
 } from "../src/index.js";
 import { scoreFrom } from "./helpers.js";
@@ -53,8 +54,8 @@ describe("the gesture: from a note of one voice to a note of the other staff", (
     const d = open(doc(UPPER, LOWER));
     const index = buildEventIndex(d.score);
     // u1 is a dotted quarter at the measure's start: it lasts through the first three eighths
-    expect(crossStaffRun(d.score, index, "x1", "u1")).toEqual({ ids: ["x1", "x2", "x3"], staffN: 1 });
-    expect(crossStaffRun(d.score, index, "x2", "u1")).toEqual({ ids: ["x2", "x3"], staffN: 1 }); // from the first-clicked note, not from the measure's start
+    expect(crossStaffRun(d.score, index, "x1", "u1")).toEqual({ ids: ["x1", "x2", "x3"], rests: [], staffN: 1 });
+    expect(crossStaffRun(d.score, index, "x2", "u1")).toEqual({ ids: ["x2", "x3"], rests: [], staffN: 1 }); // from the first-clicked note, not from the measure's start
     // u2 is the second dotted quarter: from x1 to the end of the measure
     expect(crossStaffRun(d.score, index, "x1", "u2")!.ids).toEqual(["x1", "x2", "x3", "x4", "x5", "x6"]);
     expect(crossStaffRun(d.score, index, "x5", "u2")!.ids).toEqual(["x5", "x6"]);
@@ -111,6 +112,53 @@ describe("CrossStaffCommand", () => {
   });
 });
 
+describe("the rests between the run's notes go with them (the second round, 2026-12-02: left behind in 19 pieces)", () => {
+  // staff 2's voice: a rest, two eighths with a rest between them, a rest, a note, a rest that ends the measure
+  const WITH_RESTS = `<rest xml:id="r0" dur="8"/><note xml:id="x1" pname="g" oct="4" dur="8"/><rest xml:id="r1" dur="8"/><note xml:id="x2" pname="f" oct="4" dur="8"/><note xml:id="x3" pname="e" oct="4" dur="8"/><rest xml:id="r2" dur="8"/>`;
+  const rest = (score: CoreScore, id: string) => score.measures.flatMap((m) => findAll(m, "rest")).find((r) => r.attrs["xml:id"] === id)!;
+
+  it("the run names them: the rests between its first and its last note — none before the first, none after the last", () => {
+    const d = open(doc(UPPER, WITH_RESTS));
+    const index = buildEventIndex(d.score);
+    expect(crossStaffRun(d.score, index, "x1", "u2")).toEqual({ ids: ["x1", "x2", "x3"], rests: ["r1"], staffN: 1 });
+    expect(crossStaffRun(d.score, index, "x2", "u2")).toEqual({ ids: ["x2", "x3"], rests: [], staffN: 1 });
+    // u1 lasts three eighths: x1 is reached, the rest after it is not between two notes of the run
+    expect(crossStaffRun(d.score, index, "x1", "u1")).toEqual({ ids: ["x1"], rests: [], staffN: 1 });
+    // into the next measure: the rest that ends this one stands between x3 and l9
+    expect(crossStaffRun(d.score, index, "x1", "u9")).toEqual({ ids: ["x1", "x2", "x3", "l9"], rests: ["r1", "r2"], staffN: 1 });
+  });
+
+  it("across: the rest is drawn where the notes are; the same again brings all of them home; undo and redo to the byte", () => {
+    const d = open(doc(UPPER, WITH_RESTS));
+    const opened = d.snapshot();
+    const run = crossStaffRun(d.score, buildEventIndex(d.score), "x1", "u2")!;
+    const cmd = new CrossStaffCommand(run.ids, run.staffN, run.rests);
+    d.run(cmd);
+    expect(cmd.made).toBe("across");
+    expect(["r0", "r1", "r2"].map((id) => rest(d.score, id).attrs["staff"])).toEqual([undefined, "1", undefined]);
+    expect(["x1", "x2", "x3"].map((id) => note(d.score, id).attrs["staff"])).toEqual(["1", "1", "1"]);
+    const across = d.snapshot();
+    const back = new CrossStaffCommand(run.ids, run.staffN, run.rests);
+    d.run(back);
+    expect(back.made).toBe("home");
+    expect(rest(d.score, "r1").attrs["staff"]).toBeUndefined();
+    d.undo();
+    expect(d.snapshot()).toBe(across);
+    d.undo();
+    expect(d.snapshot()).toBe(opened);
+    d.redo();
+    expect(d.snapshot()).toBe(across);
+  });
+
+  it("a mark on such a rest names the staff the rest is drawn on, as a note's does", () => {
+    const d = open(doc(UPPER, WITH_RESTS, `<fermata xml:id="f" staff="2" startid="#r1"/>`));
+    const run = crossStaffRun(d.score, buildEventIndex(d.score), "x1", "u2")!;
+    d.run(new CrossStaffCommand(run.ids, run.staffN, run.rests));
+    expect(childElements(d.score.measures[0]!).find((c) => c.tag === "fermata")!.attrs["staff"]).toBe("1");
+    expect(buildEventIndex(d.score).byId.get("r1")!.drawnStaffN).toBe(1);
+  });
+});
+
 describe("its accidentals are read on the staff it is drawn on", () => {
   // C major. The upper staff has an F♯ on the first beat; the lower voice has an F natural an eighth later.
   const SHARP_ABOVE = doc(`<note xml:id="u1" pname="f" oct="4" dur="4" dots="1" accid="s"/><note xml:id="u2" pname="f" oct="4" dur="4" dots="1"/>`, `<note xml:id="x1" pname="c" oct="4" dur="8"/><note xml:id="x2" pname="f" oct="4" dur="8"/><note xml:id="x3" pname="d" oct="4" dur="8"/><rest xml:id="r" dur="4" dots="1"/>`, "", "0");
@@ -150,32 +198,64 @@ describe("its accidentals are read on the staff it is drawn on", () => {
   });
 });
 
-describe("what hangs on it names the staff it is drawn on", () => {
-  it("marks already there follow it across and home; marks written afterwards are written there", () => {
+// Until 2026-12-02 every mark named the staff its note was DRAWN on. The
+// second round: a dynamic or words on a right hand drawn in the bass staff
+// "go to the other staff, silently — under the bass staff or across the
+// system" (Leçons 8, 24, 25, 26, 50). The rule since (the user's, the same
+// day): a sign at the notehead goes where the note is drawn; a dynamic, a
+// hairpin and words stay by the staff the note is WRITTEN in.
+describe("what hangs on it: a sign at the notehead names the staff the note is drawn on, loudness and words the staff it is written in", () => {
+  const staffOf = (score: CoreScore, tag: string, at = 0) => childElements(score.measures[at]!).filter((c) => c.tag === tag).map((c) => c.attrs["staff"]);
+
+  it("marks already there: the fingering and the slur follow it across and home, the dynamic stays; marks written afterwards are written by the same rule", () => {
     const d = open(doc(UPPER, LOWER));
     d.run(new ToggleFingCommand("x1", "2", false, "below"));
     d.run(new ToggleSlurCommand("x1", "x3"));
-    const staffOf = (tag: string) => childElements(d.score.measures[0]!).filter((c) => c.tag === tag).map((c) => c.attrs["staff"]);
-    expect([staffOf("fing"), staffOf("slur")]).toEqual([["2"], ["2"]]);
+    d.run(new ToggleDynamCommand("x1", "f"));
+    expect([staffOf(d.score, "fing"), staffOf(d.score, "slur"), staffOf(d.score, "dynam")]).toEqual([["2"], ["2"], ["2"]]);
     d.run(new CrossStaffCommand(["x1", "x2"], 1));
-    expect([staffOf("fing"), staffOf("slur")]).toEqual([["1"], ["1 2"]]); // the slur runs from the upper staff to the lower
-    d.run(new ToggleDynamCommand("x2", "p"));
-    expect(staffOf("dynam")).toEqual(["1"]);
+    expect([staffOf(d.score, "fing"), staffOf(d.score, "slur"), staffOf(d.score, "dynam")]).toEqual([["1"], ["1 2"], ["2"]]); // the slur runs from the upper staff to the lower
+    d.run(new ToggleDynamCommand("x2", "p")); // written while the note is across
+    d.run(new ToggleFingCommand("x2", "3", false, "below"));
+    expect([staffOf(d.score, "dynam"), staffOf(d.score, "fing")]).toEqual([["2", "2"], ["1", "1"]]);
     d.run(new CrossStaffCommand(["x1", "x2"], 1));
-    expect([staffOf("fing"), staffOf("slur"), staffOf("dynam")]).toEqual([["2"], ["2"], ["2"]]);
+    expect([staffOf(d.score, "fing"), staffOf(d.score, "slur"), staffOf(d.score, "dynam")]).toEqual([["2", "2"], ["2"], ["2", "2"]]);
   });
 
-  it("deleted, a note across leaves its dynamic on the rest — which is drawn at home, and the dynamic names that staff", () => {
+  it("words, a hairpin and a swell on notes across: all by the staff the voice is written in; undone, the bytes come back", () => {
+    const d = open(doc(UPPER, LOWER));
+    d.run(new CrossStaffCommand(["x1", "x2", "x3"], 1));
+    const before = d.snapshot();
+    d.run(new SetWordsCommand("x1", "dolce", "direction"));
+    d.run(new CycleHairpinCommand("x1", "x3"));
+    d.run(new HairpinAloneCommand("x2", "swell"));
+    expect([staffOf(d.score, "dir"), staffOf(d.score, "hairpin")]).toEqual([["2"], ["2", "2", "2"]]);
+    d.undo(); d.undo(); d.undo();
+    expect(d.snapshot()).toBe(before);
+  });
+
+  it("a file from before the rule — a dynamic and a swell naming the staff the note is drawn on: the next alt+b on the note puts both halves by the written staff", () => {
+    const stale = `<dynam xml:id="dy" staff="1" startid="#x1">p</dynam><hairpin xml:id="h1" staff="1" form="cres" startid="#x2" tstamp2="0m+2.5"/><hairpin xml:id="h2" staff="1" form="dim" tstamp="2.5" tstamp2="0m+3"/>`;
+    const d = open(doc(UPPER, LOWER.replace('xml:id="x1"', 'xml:id="x1" staff="1"').replace('xml:id="x2"', 'xml:id="x2" staff="1"'), stale));
+    const before = d.snapshot();
+    d.run(new CrossStaffCommand(["x1", "x2"], 1)); // home
+    expect([staffOf(d.score, "dynam"), staffOf(d.score, "hairpin")]).toEqual([["2"], ["2", "2"]]);
+    d.undo();
+    expect(d.snapshot()).toBe(before);
+  });
+
+  it("deleted, a note across leaves its dynamic on the rest — at home, as the dynamic already was", () => {
     const d = open(doc(UPPER, LOWER));
     d.run(new CrossStaffCommand(["x1", "x2"], 1));
     d.run(new ToggleDynamCommand("x2", "p"));
+    d.run(new ToggleFingCommand("x2", "3", false, "below"));
     const dyn = () => childElements(d.score.measures[0]!).find((c) => c.tag === "dynam")!;
-    expect(dyn().attrs["staff"]).toBe("1");
+    expect(dyn().attrs["staff"]).toBe("2");
     d.run(new DeleteToRestsCommand(["x2"]));
     expect(buildEventIndex(d.score).byId.get(dyn().attrs["startid"]!.slice(1))).toMatchObject({ tag: "rest", staffN: 2, drawnStaffN: 2 });
     expect(dyn().attrs["staff"]).toBe("2");
     d.undo();
-    expect(dyn().attrs["staff"]).toBe("1");
+    expect([dyn().attrs["staff"], staffOf(d.score, "fing")]).toEqual(["2", ["1"]]);
   });
 
   it("a note that grows into a chord takes where it is drawn to the chord", () => {
@@ -219,10 +299,14 @@ describe("the staves around it", () => {
     d.run(new ToggleFingCommand("x1", "2", false, "below"));
     d.run(new ToggleSlurCommand("x1", "x3"));
     d.run(new ToggleDynamCommand("x4", "p")); // a mark on a note at home, beside them
+    d.run(new ToggleDynamCommand("x2", "f")); // and one on a note across: it names the staff the voice is written in
     const frag = copyBlock(d.score, resolveContexts(d.score), { measureFrom: 0, measureTo: 0, staffFrom: 2, staffTo: 2 })!;
     d.run(new PasteReplaceMeasuresCommand(frag, 1, 2));
     const pasted = (tag: string) => childElements(d.score.measures[1]!).filter((c) => c.tag === tag).map((c) => c.attrs["staff"]);
-    expect([pasted("fing"), pasted("slur"), pasted("dynam")]).toEqual([["1"], ["1 2"], ["2"]]);
+    expect([pasted("fing"), pasted("slur"), pasted("dynam")]).toEqual([["1"], ["1 2"], ["2", "2"]]);
+    // pasted onto the upper staff, the voice is written there: its dynamics go with it, and nothing is drawn across
+    d.run(new PasteReplaceMeasuresCommand(frag, 1, 1));
+    expect([pasted("fing").filter((n) => n === "1").length >= 1, pasted("dynam").filter((n) => n === "1")]).toEqual([true, ["1", "1"]]);
   });
 });
 
@@ -365,5 +449,74 @@ describe("ToggleArpegAcrossCommand: one arpeggio through several voices or stave
     d.run(new ToggleArpegAcrossCommand(["uc", "lc"]));
     d.run(new DeleteToRestsCommand(["lc"])); // the one named in the list only
     expect(arps(d.score)).toEqual([]);
+  });
+});
+
+// The second round, 2026-12-02: "a chord with one note on the other staff"
+// in nine lessons of Concone and in op. 68 No. 23 (m29, m49, m51). alt+b
+// moves a chord whole; this is ONE note of it, from the chord-note box.
+describe("ChordNoteStaffCommand: one note of a chord drawn on the other staff of the brace", () => {
+  const CHORD = `<chord xml:id="ch" dur="4" dots="1"><note xml:id="lo" pname="b" oct="3" accid="s"/><note xml:id="mid" pname="e" oct="4"/><note xml:id="hi" pname="b" oct="4"/></chord><note xml:id="u2" pname="c" oct="5" dur="4" dots="1"/>`;
+  const staves = (score: CoreScore) => findAll(score.measures[0]!, "chord")[0]!.children.filter((c): c is import("../src/index.js").CoreElement => typeof c !== "string").map((n) => n.attrs["staff"]);
+
+  it("the note says where it is drawn and stays in its chord; again brings it back; undo to the byte", () => {
+    const d = open(doc(CHORD, LOWER));
+    const before = d.snapshot();
+    const across = new ChordNoteStaffCommand("ch", "lo");
+    d.run(across);
+    expect([across.made, across.staffN, staves(d.score)]).toEqual(["across", 2, ["2", undefined, undefined]]);
+    expect(buildEventIndex(d.score).byId.get("ch")).toMatchObject({ tag: "chord", staffN: 1, drawnStaffN: 1 }); // the chord is where it was
+    expect(chordNotes(d.score, buildEventIndex(d.score), "ch").map((n) => n.staff)).toEqual(["2", undefined, undefined]);
+    const home = new ChordNoteStaffCommand("ch", "lo");
+    d.run(home);
+    expect([home.made, home.staffN, staves(d.score)]).toEqual(["home", 1, [undefined, undefined, undefined]]);
+    d.undo();
+    d.undo();
+    expect(d.snapshot()).toBe(before);
+  });
+
+  it("from the lower staff it goes up: the other staff is the brace's other one", () => {
+    const d = open(doc(UPPER, `<chord xml:id="ch" dur="2" dots="1"><note xml:id="lo" pname="e" oct="3"/><note xml:id="hi" pname="d" oct="4"/></chord>`));
+    const cmd = new ChordNoteStaffCommand("ch", "hi");
+    d.run(cmd);
+    expect([cmd.staffN, staves(d.score)]).toEqual([1, [undefined, "1"]]);
+  });
+
+  it("its accidental is read on the staff it is drawn on: the B♯ gone below leaves the upper staff's later B without a ♮ to cancel it", () => {
+    // in E major: B♯3 in the chord, then a B3 in the same voice — which needs a natural while the B♯ is on its staff
+    const d = open(doc(`<chord xml:id="ch" dur="4" dots="1"><note xml:id="lo" pname="b" oct="3" accid="s"/><note xml:id="hi" pname="b" oct="4"/></chord><note xml:id="after" pname="b" oct="3" dur="4" dots="1"/>`, LOWER));
+    d.run(new ToggleFingCommand("ch", "1", false, "above")); // any command: the pass runs
+    const sign = () => note(d.score, "after").attrs["accid"] ?? findAll(note(d.score, "after"), "accid")[0]?.attrs["accid"];
+    const sounds = () => note(d.score, "after").attrs["accid.ges"] ?? sign();
+    const heard = sounds();
+    d.run(new ChordNoteStaffCommand("ch", "lo"));
+    expect(sounds() ?? "n").toBe(heard ?? "n"); // what is heard does not change — only what has to be written
+    d.run(new ChordNoteStaffCommand("ch", "lo"));
+    expect(sounds() ?? "n").toBe(heard ?? "n");
+  });
+
+  it("refused, and nothing changed: not a chord; a staff outside a brace; the last note of the chord still at home", () => {
+    const d = open(doc(CHORD, LOWER));
+    d.run(new ChordNoteStaffCommand("ch", "lo"));
+    d.run(new ChordNoteStaffCommand("ch", "mid"));
+    const before = d.snapshot();
+    expect(() => d.run(new ChordNoteStaffCommand("ch", "hi"))).toThrow(/the whole chord on the other staff — alt\+b does that/);
+    expect(() => d.run(new ChordNoteStaffCommand("u2", "u2"))).toThrow(/this is not a chord/);
+    expect(() => d.run(new ChordNoteStaffCommand("ch", "nope"))).toThrow(/not found/);
+    expect(d.snapshot()).toBe(before);
+    const alone = open(doc(CHORD, LOWER).replace(' symbol="brace"', ""));
+    const was = alone.snapshot();
+    expect(() => alone.run(new ChordNoteStaffCommand("ch", "lo"))).toThrow(/not one of a braced pair/);
+    expect(alone.snapshot()).toBe(was);
+  });
+
+  it("the staff it is drawn on removed: the note comes home with the others", () => {
+    const d = open(doc(UPPER, `<chord xml:id="ch" dur="2" dots="1"><note xml:id="lo" pname="e" oct="3"/><note xml:id="hi" pname="d" oct="4"/></chord>`));
+    d.run(new ChordNoteStaffCommand("ch", "hi"));
+    const before = d.snapshot();
+    d.run(new RemoveStaffCommand(1));
+    expect(staves(d.score)).toEqual([undefined, undefined]);
+    d.undo();
+    expect(d.snapshot()).toBe(before);
   });
 });

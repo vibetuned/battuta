@@ -128,3 +128,45 @@ describe("a clef inside a measure reaches every voice of its staff", () => {
     expect(d.clefAt("q")).toBe("G2");
   });
 });
+
+// The piece's first measure (2026-12-02; five pieces of op. 68 start the lower staff in one clef and change before
+// its first note): there the measure's clef is the staff's own, and a clef before the first event is a change from it.
+describe("a clef before the piece's first note", () => {
+  const TWO = `<note xml:id="p" pname="c" oct="4" dur="2"/><note xml:id="q" pname="c" oct="3" dur="2"/>`;
+  it("written before the first event, after the staff's own: every voice reads it from the first moment, and the next measure begins under it", () => {
+    const d = open(doc(V1, TWO, `<note xml:id="n1" pname="c" oct="4" dur="1"/>`));
+    const opened = d.snapshot();
+    expect(d.run(new InlineClefCommand("a", F)).made).toBe("set");
+    expect(docVoices(d.score)).toEqual(["[F4] a b", "p q"]);
+    expect(findAll(d.score.scoreEl, "staffDef")[0]!.attrs["clef.shape"]).toBe("G"); // the staff's own clef is still the staff's
+    expect(["a", "b", "p", "q", "n1"].map(d.clefAt)).toEqual(["F4", "F4", "F4", "F4", "F4"]);
+    expect(resolveContexts(d.score)[0]!.get(1)!.clef).toMatchObject({ shape: "G", line: 2 }); // what the measure BEGINS with: the tile draws it, then the change
+    expect(resolveContexts(d.score)[1]!.get(1)!.clef).toMatchObject({ shape: "F", line: 4 });
+    // the tile: the change in the voice that has it, a hidden copy in the other, before its first note
+    const xml = synthesizeTile(d.score, resolveContexts(d.score), 0).xml;
+    expect(xml).toMatch(/<staffDef[^>]*clef\.shape="G"/);
+    expect(xml).toMatch(/<layer n="1"[^>]*>\s*<clef[^>]*shape="F"[^>]*\/>\s*<note[^>]*xml:id="a"/);
+    expect(xml).toMatch(/<layer n="2"[^>]*>\s*<clef copyof="#[^"]+" shape="F" line="4" visible="false"\/>\s*<note[^>]*xml:id="p"/);
+    // another clef there replaces it; the staff's own takes it away; undone, the bytes come back
+    expect(d.run(new InlineClefCommand("a", { shape: "C", line: 3 })).made).toBe("changed");
+    expect(d.run(new InlineClefCommand("a", { shape: "G", line: 2 })).made).toBe("removed");
+    expect(d.snapshot()).toBe(opened);
+    d.undo(); d.undo(); d.undo();
+    expect(d.snapshot()).toBe(opened);
+  });
+
+  it("refused, and nothing changed: the staff's own clef asked for where there is no change — and the first event of any later measure, where the clef is the measure's", () => {
+    const d = open(doc(V1, TWO, `<note xml:id="n1" pname="c" oct="4" dur="1"/>`));
+    const opened = d.snapshot();
+    expect(() => d.run(new InlineClefCommand("a", { shape: "G", line: 2 }))).toThrow(/already in force/);
+    expect(() => d.run(new InlineClefCommand("n1", F))).toThrow(/the clef is the measure's/);
+    expect(d.snapshot()).toBe(opened);
+  });
+
+  it("the second voice's first note can carry it as well: the first voice reads it from the same moment", () => {
+    const d = open(doc(V1, TWO));
+    d.run(new InlineClefCommand("p", F));
+    expect(docVoices(d.score)).toEqual(["a b", "[F4] p q"]);
+    expect(["a", "p"].map(d.clefAt)).toEqual(["F4", "F4"]);
+  });
+});

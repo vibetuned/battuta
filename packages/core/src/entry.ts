@@ -8,11 +8,14 @@
  *    Crossing a beam/tuplet/measure boundary refuses loudly (like paste).
  * mRest targets are replaced against the measure capacity.
  */
-import { CoreElement, childElements } from "./xml.js";
+import { CoreElement, childElements, articHome } from "./xml.js";
 import { refreshScore, staffForMark, type CoreScore } from "./score.js";
 import { Command, CommandContext, DirtyRegion } from "./commands.js";
-import { EVENT_TAGS, type EventIndex } from "./events.js";
-import { Fraction, fAdd, fCmp, fMul, frac, eventDuration, decomposeDuration } from "./durations.js";
+import { EVENT_TAGS, type EventIndex, type EventRef } from "./events.js";
+import { Fraction, F0, fAdd, fCmp, fMul, frac, eventDuration, decomposeDuration } from "./durations.js";
+import { onsetIn, timedIn } from "./clefs.js";
+import { resolveContexts } from "./context.js";
+import { beatAt, swellPartner, insideOf, reachOf, namesEvent } from "./swell.js";
 import { MintedIds, type Mint } from "./ids.js";
 import { writtenAccid, gesturalAccid, accidChild, setAccid } from "./accidentals.js";
 
@@ -48,7 +51,7 @@ const makeEvent = (spec: EntrySpec, mint: Mint): CoreElement => {
 };
 
 /** Silence of a given length. `hidden`: spaces, not rests — what is left of a hidden rest stays hidden. */
-const makeRests = (value: Fraction, mint: Mint, hidden = false): CoreElement[] =>
+export const makeRests = (value: Fraction, mint: Mint, hidden = false): CoreElement[] =>
   decomposeDuration(value).map((d) => {
     const attrs: Record<string, string> = { "xml:id": mint(), dur: d.dur };
     if (d.dots) attrs["dots"] = String(d.dots);
@@ -58,7 +61,7 @@ const makeRests = (value: Fraction, mint: Mint, hidden = false): CoreElement[] =
  * note typed on a hidden rest, or a dot that took part of one, left visible rests behind it.) */
 const leftFromSpace = (taken: CoreElement[]): boolean => taken[taken.length - 1]?.tag === "space";
 
-function locateWithParent(root: CoreElement, id: string): { el: CoreElement; parent: CoreElement; at: number } | null {
+export function locateWithParent(root: CoreElement, id: string): { el: CoreElement; parent: CoreElement; at: number } | null {
   for (let i = 0; i < root.children.length; i++) {
     const c = root.children[i];
     if (c === undefined || typeof c === "string") continue;
@@ -69,7 +72,7 @@ function locateWithParent(root: CoreElement, id: string): { el: CoreElement; par
   return null;
 }
 
-interface SpliceMemento {
+export interface SpliceMemento {
   parent: CoreElement;
   at: number;
   removed: CoreElement[];
@@ -407,6 +410,8 @@ export class AddChordNoteCommand implements Command {
   private readonly minted = new MintedIds();
   readonly label: string;
   private memento: { parent: CoreElement; at: number; before: CoreElement; after: CoreElement } | null = null;
+  /** The beams over a barline that named the note, as they were written. */
+  private renamed: { el: CoreElement; attrs: Record<string, string> }[] = [];
   /** Id of the chord after apply — promotion gives the chord a NEW id, so
    * callers stacking further pitches must retarget through this. */
   resultId: string | null = null;
@@ -422,6 +427,7 @@ export class AddChordNoteCommand implements Command {
 
   apply(ctx: CommandContext): DirtyRegion[] {
     this.minted.rewind();
+    this.renamed = [];
     const ref = ctx.index.byId.get(this.targetId);
     if (!ref) throw new Error("chord target not found");
     const measure = ctx.score.measures[ref.measureIndex];
@@ -444,6 +450,16 @@ export class AddChordNoteCommand implements Command {
       const first = { ...el, attrs: { ...el.attrs } };
       for (const k of ["dur", "dots", "grace", "grace.time", "stem.mod", "staff"]) delete first.attrs[k];
       after = { tag: "chord", attrs: chordAttrs, children: [first, newNote] };
+      // a beam over a barline names the notes it beams (handbeam.ts), and a reader beams a chord only by the
+      // chord's own id (rendered 2026-12-02: named by a note inside it, the chord keeps its flag under the beam)
+      const [was, now] = [`#${el.attrs["xml:id"]}`, `#${chordAttrs["xml:id"]}`];
+      for (const from of ctx.score.measures.slice(0, ref.measureIndex + 1)) {
+        for (const c of childElements(from)) {
+          if (c.tag !== "beamSpan" || !Object.values(c.attrs).some((v) => v.split(/\s+/).includes(was))) continue;
+          this.renamed.push({ el: c, attrs: c.attrs });
+          c.attrs = Object.fromEntries(Object.entries(c.attrs).map(([k, v]) => [k, k === "xml:id" ? v : v.split(/\s+/).map((t) => (t === was ? now : t)).join(" ")]));
+        }
+      }
     } else {
       const exists = childElements(el).some((n) => n.tag === "note" && n.attrs["pname"] === this.pname && n.attrs["oct"] === String(this.oct));
       if (exists) throw new Error("pitch already in chord");
@@ -457,6 +473,8 @@ export class AddChordNoteCommand implements Command {
 
   revert(_ctx: CommandContext): DirtyRegion[] {
     if (this.memento) this.memento.parent.children[this.memento.at] = this.memento.before;
+    for (const r of this.renamed) r.el.attrs = r.attrs;
+    this.renamed = [];
     return [];
   }
 }
@@ -474,7 +492,7 @@ function tieNotes(el: CoreElement): CoreElement[] {
  * reads a tie; the same accidental is preferred when a chord holds both).
  * A chord ties only the pitches it shares with its neighbour.
  */
-function tiePairs(a: CoreElement, b: CoreElement): [CoreElement, CoreElement][] {
+export function tiePairs(a: CoreElement, b: CoreElement): [CoreElement, CoreElement][] {
   const free = tieNotes(b);
   const pairs: [CoreElement, CoreElement][] = [];
   for (const na of tieNotes(a)) {
@@ -498,10 +516,25 @@ const TIE_ALTER: Record<string, number> = { s: 1, f: -1, n: 0, x: 2, ss: 2, ff: 
  * outside these links, stays. The link a→b exists iff a initiates (i|m) and
  * b terminates (m|t).
  */
-function toggleTieLinks(pairs: [CoreElement, CoreElement][]): TieMemento[] {
+function toggleTieLinks(all: [CoreElement, CoreElement][], score: CoreScore, sided: SidedTie[]): TieMemento[] {
   const tiedIn = (v: string | undefined) => v === "t" || v === "m";
   const tiedOut = (v: string | undefined) => v === "i" || v === "m";
+  // A tie with a side of the staff written (flip.ts) is a <tie> element and not @tie on its two notes: such
+  // a link is there already. When every link is there, the elements go with the attributes; otherwise they
+  // stay and only what is missing is added — beside an element a link is never written a second time.
+  const found = all.map((p) => sidedTie(score, p));
+  const pairs = all.filter((_, i) => !found[i]);
   const linked = pairs.every(([a, b]) => tiedOut(a.attrs["tie"]) && tiedIn(b.attrs["tie"]));
+  sided.length = 0;
+  if (linked) {
+    for (const f of found) {
+      if (!f) continue;
+      const at = f.measure.children.indexOf(f.el);
+      f.measure.children.splice(at, 1);
+      sided.push({ ...f, at });
+    }
+    if (sided.length) refreshScore(score); // the tiles' index of span ends held them (tile.ts)
+  }
   const sides = new Map<CoreElement, { in: boolean; out: boolean }>();
   for (const [a, b] of pairs) {
     sides.set(a, { in: sides.get(a)?.in ?? false, out: true });
@@ -541,11 +574,24 @@ function toggleTieLinks(pairs: [CoreElement, CoreElement][]): TieMemento[] {
 }
 
 /** Undo toggleTieLinks byte-identically (attribute order included). */
-function revertTieLinks(mementos: TieMemento[]): void {
+function revertTieLinks(mementos: TieMemento[], score: CoreScore, sided: SidedTie[]): void {
   for (const m of [...mementos].reverse()) {
     for (const k of Object.keys(m.el.attrs)) delete m.el.attrs[k];
     Object.assign(m.el.attrs, m.attrs);
   }
+  for (const s of [...sided].reverse()) s.measure.children.splice(s.at, 0, s.el);
+  if (sided.length) refreshScore(score);
+}
+
+/** A <tie> element taken away by the tie key, and where it stood. */
+type SidedTie = { measure: CoreElement; el: CoreElement; at: number };
+/** The <tie> element that joins a pair of notes — a tie with a side written, in whatever measure it stands — or undefined. */
+export function sidedTie(score: CoreScore, [a, b]: [CoreElement, CoreElement]): { measure: CoreElement; el: CoreElement } | undefined {
+  for (const measure of score.measures) {
+    const el = childElements(measure).find((c) => c.tag === "tie" && c.attrs["startid"] === `#${a.attrs["xml:id"]}` && c.attrs["endid"] === `#${b.attrs["xml:id"]}`);
+    if (el) return { measure, el };
+  }
+  return undefined;
 }
 
 /**
@@ -555,6 +601,7 @@ function revertTieLinks(mementos: TieMemento[]): void {
 export class ToggleTieCommand implements Command {
   readonly label = "toggle tie";
   private mementos: TieMemento[] = [];
+  private sided: SidedTie[] = [];
 
   constructor(private readonly targetId: string) {}
 
@@ -583,15 +630,15 @@ export class ToggleTieCommand implements Command {
     if (!pairs.length) {
       throw new Error(el.tag === "note" && next.tag === "note" ? "tie requires the same pitch on both notes" : "tie requires the same pitch on both sides (the chords share none)");
     }
-    this.mementos = toggleTieLinks(pairs);
+    this.mementos = toggleTieLinks(pairs, ctx.score, this.sided);
     return [
       { measureIndex: ref.measureIndex, staffN: ref.staffN },
       { measureIndex: nextRef.measureIndex, staffN: nextRef.staffN },
     ];
   }
 
-  revert(_ctx: CommandContext): DirtyRegion[] {
-    revertTieLinks(this.mementos);
+  revert(ctx: CommandContext): DirtyRegion[] {
+    revertTieLinks(this.mementos, ctx.score, this.sided);
     return [];
   }
 }
@@ -607,6 +654,7 @@ export class ToggleTieCommand implements Command {
 export class ChainTieCommand implements Command {
   readonly label = "toggle tie chain";
   private mementos: TieMemento[] = [];
+  private sided: SidedTie[] = [];
   private region: DirtyRegion[] = [];
 
   constructor(private readonly ids: string[]) {}
@@ -639,12 +687,12 @@ export class ChainTieCommand implements Command {
     }
     this.region = refs.map((r) => ({ measureIndex: r.measureIndex, staffN: r.staffN }));
     // Same run again unties it, preserving ties that continue past its edges.
-    this.mementos = toggleTieLinks(pairs);
+    this.mementos = toggleTieLinks(pairs, ctx.score, this.sided);
     return this.region;
   }
 
-  revert(_ctx: CommandContext): DirtyRegion[] {
-    revertTieLinks(this.mementos);
+  revert(ctx: CommandContext): DirtyRegion[] {
+    revertTieLinks(this.mementos, ctx.score, this.sided);
     return this.region;
   }
 }
@@ -725,8 +773,8 @@ export class ToggleSlurCommand implements Command {
 /** Toggle an articulation (@artic space-separated list) on notes/chords. */
 export class ToggleArticCommand implements Command {
   readonly label: string;
-  /** Each event's attributes as they were, whole: revert restores their order. */
-  private mementos: { el: CoreElement; before: Record<string, string> }[] = [];
+  /** Each event's attributes as they were, whole: revert restores their order — and the <artic> child taken away with its last mark. */
+  private mementos: { el: CoreElement; before: Record<string, string>; gone?: { from: CoreElement; at: number } }[] = [];
 
   constructor(
     private readonly ids: string[],
@@ -747,7 +795,8 @@ export class ToggleArticCommand implements Command {
       const el = measure && locateWithParent(measure, id)?.el;
       if (el) targets.push({ el, region: { measureIndex: ref.measureIndex, staffN: ref.staffN } });
     }
-    const marks = (el: CoreElement): string[] => (el.attrs["artic"] ?? "").split(/\s+/).filter(Boolean);
+    // the marks are the event's own @artic, or its <artic> child's once they have a side of the staff (xml.ts: articHome)
+    const marks = (el: CoreElement): string[] => (articHome(el).attrs["artic"] ?? "").split(/\s+/).filter(Boolean);
     // One mark for the whole run: it comes off when every note has it, and otherwise goes on those that
     // lack it — a note that had it is not toggled off by its neighbours getting it. One note toggles.
     const off = targets.length > 0 && targets.every((t) => marks(t.el).includes(this.artic));
@@ -755,18 +804,29 @@ export class ToggleArticCommand implements Command {
       const list = marks(el);
       const at = list.indexOf(this.artic);
       if (off ? at < 0 : at >= 0) continue; // already as the run will be
-      this.mementos.push({ el, before: { ...el.attrs } });
+      const home = articHome(el);
       if (off) list.splice(at, 1);
       else list.push(this.artic);
-      if (list.length) el.attrs["artic"] = list.join(" ");
-      else delete el.attrs["artic"];
+      if (list.length || home === el) {
+        this.mementos.push({ el: home, before: { ...home.attrs } });
+        if (list.length) home.attrs["artic"] = list.join(" ");
+        else delete home.attrs["artic"];
+      } else {
+        // the last mark of an <artic> child: the child goes, and the side with it
+        const i = el.children.indexOf(home);
+        el.children.splice(i, 1);
+        this.mementos.push({ el: home, before: { ...home.attrs }, gone: { from: el, at: i } });
+      }
       dirty.push(region);
     }
     return dirty;
   }
 
   revert(_ctx: CommandContext): DirtyRegion[] {
-    for (const m of [...this.mementos].reverse()) m.el.attrs = { ...m.before };
+    for (const m of [...this.mementos].reverse()) {
+      m.el.attrs = { ...m.before };
+      if (m.gone) m.gone.from.children.splice(m.gone.at, 0, m.el);
+    }
     return [];
   }
 }
@@ -874,48 +934,6 @@ export function fingSide(score: CoreScore, index: EventIndex, targetId: string):
 }
 
 /**
- * Breath marks: none → `<breath>` (the comma) → `<caesura>` → none, after the
- * note or chord they follow (phase 14, slice 7; ten pieces of the Album
- * campaign, 22 times, with no command for either).
- */
-export class BreathCycleCommand implements Command {
-  /** The ids this command mints, the same on every apply (ids.ts). */
-  private readonly minted = new MintedIds();
-  readonly label = "breath mark / caesura";
-  /** What the note carries after the last apply. */
-  made: "breath" | "caesura" | null = null;
-  private memento: { measure: CoreElement; before: CoreElement["children"] } | null = null;
-  private region: DirtyRegion[] = [];
-
-  constructor(private readonly targetId: string) {}
-
-  apply(ctx: CommandContext): DirtyRegion[] {
-    this.minted.rewind();
-    const ref = ctx.index.byId.get(this.targetId);
-    const measure = ref && ctx.score.measures[ref.measureIndex];
-    if (!ref || !measure) throw new Error("breath mark target not found");
-    const mine = (c: CoreElement | string): c is CoreElement => typeof c !== "string" && (c.tag === "breath" || c.tag === "caesura") && (c.attrs["startid"] ?? "").replace(/^#/, "") === this.targetId;
-    const has = measure.children.find(mine);
-    // A breath mark follows a note — none is WRITTEN on a rest. But one can stand on a rest: a mark of
-    // the moment stays when the note under it is deleted (stranded.ts), and its own key has to be able
-    // to take it off there: on a rest that has one, the key removes it.
-    const sounding = ref.tag === "note" || ref.tag === "chord";
-    if (!sounding && !has) throw new Error("a breath mark follows a note or a chord");
-    this.made = !sounding ? null : !has ? "breath" : has.tag === "breath" ? "caesura" : null;
-    this.memento = { measure, before: [...measure.children] };
-    measure.children = measure.children.filter((c) => !mine(c));
-    if (this.made) measure.children.push({ tag: this.made, attrs: { "xml:id": this.minted.next(), staff: String(ref.drawnStaffN), startid: `#${this.targetId}` }, children: [] });
-    this.region = [{ measureIndex: ref.measureIndex, staffN: ref.staffN }];
-    return this.region;
-  }
-
-  revert(_ctx: CommandContext): DirtyRegion[] {
-    if (this.memento) this.memento.measure.children = [...this.memento.before];
-    return this.region;
-  }
-}
-
-/**
  * One fingering of a note's stack rewritten in place — the finger-change
  * keys on a note that has several (phase 14; the Album campaign's bug 8: a
  * change like 4-5 was refused wherever a second finger stood on the note —
@@ -1004,7 +1022,7 @@ export class ToggleFingCommand implements Command {
     };
     const side = this.additive ? (mine[0]?.el.attrs["place"] ?? this.place) : this.place;
     const add = () => {
-      const fing: CoreElement = { tag: "fing", attrs: { "xml:id": this.minted.next(), staff: String(ref.drawnStaffN), startid: `#${this.targetId}`, place: side }, children: [this.finger] };
+      const fing: CoreElement = { tag: "fing", attrs: { "xml:id": this.minted.next(), staff: String(staffForMark(ctx.score, "fing", ref)), startid: `#${this.targetId}`, place: side }, children: [this.finger] };
       measure.children.push(fing);
       this.addedEl = fing;
     };
@@ -1041,11 +1059,92 @@ export class ToggleFingCommand implements Command {
   }
 }
 
+/** The beats an event sounds over — from its first to where it ends, 1 the measure's first — null for what has no written length: a grace note, a whole-measure rest. */
+function beatSpan(score: CoreScore, ref: { id: string; measureIndex: number; staffN: number }): { from: number; to: number; mid: string } | null {
+  const t = timedIn(score.measures[ref.measureIndex]!, ref.id);
+  if (!t || fCmp(t.end, t.onset) <= 0) return null;
+  const unit = Number(resolveContexts(score)[ref.measureIndex]?.get(ref.staffN)?.meter.unit ?? "4") || 4;
+  return { from: Number(beatAt(t.onset, unit)), to: Number(beatAt(t.end, unit)), mid: beatAt(fMul(fAdd(t.onset, t.end), frac(1, 2)), unit) };
+}
+/** Is this beat inside the span — past its start, before its end? */
+const within = (span: { from: number; to: number } | null, beat: number): boolean => !!span && beat > span.from + 1e-6 && beat < span.to - 1e-6;
+/** Does the event sound at this beat — from its start on, before its end? An end written by time is the event's that sounds there. */
+const holds = (span: { from: number; to: number } | null, beat: number): boolean => !!span && beat > span.from - 1e-6 && beat < span.to - 1e-6;
+
+/**
+ * Where INSIDE an event a hairpin may start or end (alone.ts: HairpinMidCommand): its MIDDLE first — where the
+ * print has it most often — then each beat of the measure that falls inside it, in the order they sound. A half
+ * note on a beat of 4/4 has its middle and no more (the middle is the beat); a dotted half in 3/4 has 2.5, then 2
+ * and 3; a dotted quarter on beat 1 has 1.75, then 2 — what starts off the beat, or is dotted, holds a beat too.
+ * Nothing for what has no written length: a grace note, a whole-measure rest.
+ */
+export function insideBeats(score: CoreScore, ref: { id: string; measureIndex: number; staffN: number }): string[] {
+  const span = beatSpan(score, ref);
+  if (!span) return [];
+  const out = [span.mid];
+  for (let b = Math.floor(span.from + 1e-6) + 1; within(span, b); b++) if (String(b) !== span.mid) out.push(String(b));
+  return out;
+}
+
+/** The beat the MIDDLE of an event falls on — null for what has no written length. */
+export const midBeat = (score: CoreScore, ref: { id: string; measureIndex: number; staffN: number }): string | null => insideBeats(score, ref)[0] ?? null;
+
+/**
+ * The hairpin that starts ("from") or ends ("to") INSIDE an event, with the measure it is in — null when there is
+ * none. Such an end is written by time and names no note (alone.ts), so it is found by WHERE IT FALLS: it is the
+ * event's that sounds at that beat (2026-12-02; until then, the middle's own beat — a note changed after the
+ * hairpin was written lost it, and the hairpin key wrote a second over it). The other end is on a note: one that
+ * starts here is on the event's own staff; one that ends here starts on an earlier note, or on the event itself
+ * (a hairpin under one note that stops short), and is no swell's half — nor one under ANOTHER note alone, which
+ * ends where that note does. A hairpin by time at BOTH ends names its two notes (swell.ts: `insideOf`) and is
+ * found by them: it starts inside the first, and ends inside the second — unless that is the first too and the
+ * hairpin runs to the note's end.
+ */
+export function hairpinInsideAt(score: CoreScore, ref: EventRef, end: "from" | "to"): { el: CoreElement; measure: CoreElement } | null {
+  // (what has no written length — a note made a grace note since — holds no beat, and is still found by its name)
+  const span = beatSpan(score, ref);
+  const staff = String(staffForMark(score, "hairpin", ref));
+  // Several may answer: two notes of two staves sound at one beat, and an end written by time says the beat and
+  // no more. The one that NAMES this event comes first (0), then one found by where it falls on the event's own
+  // staff (1), then one of another staff (2) — a hairpin from one hand to the other is written on the staff it
+  // starts on. (Found by the property pool, 2026-12-02: the upper staff's hairpin, ending by time at beat 4, was
+  // the one the cell of the LOWER staff's note found, over that note's own.)
+  let best: { el: CoreElement; measure: CoreElement; rank: number } | null = null;
+  for (let m = end === "from" ? ref.measureIndex : 0; m <= ref.measureIndex && best?.rank !== 0; m++) {
+    const measure = score.measures[m]!;
+    const rankOf = (c: CoreElement): number | null => {
+      if (c.tag !== "hairpin") return null;
+      const [s, e, both] = [c.attrs["startid"]?.slice(1), c.attrs["endid"], insideOf(c)];
+      const mine = (id: string | undefined): boolean => namesEvent(score.measures[ref.measureIndex]!, ref.id, id);
+      const fell = c.attrs["staff"] === staff ? 1 : 2;
+      if (end === "from") return both ? (mine(both[0]) ? 0 : null) : s === undefined && e !== undefined && c.attrs["staff"] === staff && holds(span, Number(c.attrs["tstamp"])) ? 1 : null;
+      const reach = reachOf(c.attrs["tstamp2"]);
+      if (e !== undefined || !reach || reach[0] !== ref.measureIndex - m) return null;
+      const at = Number(reach[1]);
+      if (both) return mine(both[1]) && (!mine(both[0]) || within(span, at)) ? 0 : null;
+      if (s === undefined || swellPartner(measure, c)) return null;
+      if (mine(s)) return within(span, at) ? 0 : null;
+      if (!span || !holds(span, at)) return null;
+      if (m < ref.measureIndex) return fell;
+      // in this measure: it starts before the event — and does not end where its own note does (that one is the note's alone)
+      // (a start whose time is not known — a note that has since become a chord's — counts as before it, as it always did)
+      const own = beatSpan(score, { id: s, measureIndex: m, staffN: ref.staffN });
+      return !own || (own.from < span.from - 1e-6 && Math.abs(own.to - at) > 1e-6) ? fell : null;
+    };
+    for (const c of childElements(measure)) {
+      const rank = rankOf(c);
+      if (rank !== null && (!best || rank < best.rank)) best = { el: c, measure, rank };
+    }
+  }
+  return best && { el: best.el, measure: best.measure };
+}
+
 /**
  * Cycle a hairpin over [startId, endId]: none -> crescendo -> decrescendo
  * -> none. The <hairpin> lives in the START measure (a span control event
  * — tile segmentation stubs it across boundaries like slurs). One undo
- * step per press.
+ * step per press. Its ends may be in two voices or on two staves: it is
+ * drawn by the staff of the one that sounds first.
  */
 export class CycleHairpinCommand implements Command {
   /** The ids this command mints, the same on every apply (ids.ts). */
@@ -1066,19 +1165,35 @@ export class CycleHairpinCommand implements Command {
     let b = ctx.index.byId.get(this.endId);
     if (!a || !b) throw new Error("hairpin endpoints not found");
     if (a.id === b.id) throw new Error("a hairpin needs two different events");
-    if (a.staffN !== b.staffN || a.layerN !== b.layerN) throw new Error("hairpin endpoints must share a staff and layer");
-    if (a.measureIndex > b.measureIndex || (a.measureIndex === b.measureIndex && a.eventIndex > b.eventIndex)) [a, b] = [b, a];
+    // Two voices, or two staves (2026-12-02; refused until then, ten times in two albums): the print draws one
+    // hairpin for both hands. In one voice the ends are in the order the voice has them; across voices, in the
+    // order they SOUND — and two events that start together are no hairpin.
+    if (a.measureIndex === b.measureIndex && (a.staffN !== b.staffN || a.layerN !== b.layerN)) {
+      const here = ctx.score.measures[a.measureIndex];
+      const order = here ? fCmp(onsetIn(here, a.id) ?? F0, onsetIn(here, b.id) ?? F0) : 0;
+      if (order === 0) throw new Error("a hairpin's two ends start at the same moment — it needs an earlier note and a later one");
+      if (order > 0) [a, b] = [b, a];
+    } else if (a.measureIndex > b.measureIndex || (a.measureIndex === b.measureIndex && a.eventIndex > b.eventIndex)) [a, b] = [b, a];
     const measure = ctx.score.measures[a.measureIndex];
     if (!measure) throw new Error("start measure not found");
     this.region = [];
-    for (let m = a.measureIndex; m <= b.measureIndex; m++) this.region.push({ measureIndex: m, staffN: a.staffN });
-    const existing = childElements(measure).find(
-      (c) => c.tag === "hairpin" && deref(c.attrs["startid"]) === a!.id && deref(c.attrs["endid"]) === b!.id,
-    ) ?? null;
+    for (let m = a.measureIndex; m <= b.measureIndex; m++) {
+      this.region.push({ measureIndex: m, staffN: a.staffN });
+      if (b.staffN !== a.staffN) this.region.push({ measureIndex: m, staffN: b.staffN });
+    }
+    // The one between these two — its ends as they are written, or one of them at the MIDDLE of its note
+    // (alone.ts: HairpinMidCommand writes that end by time; without this the key wrote a second hairpin over it).
+    const [inA, inB] = [hairpinInsideAt(ctx.score, a, "from")?.el, hairpinInsideAt(ctx.score, b, "to")?.el];
+    const existing = childElements(measure).find((c) => {
+      if (c.tag !== "hairpin") return false;
+      const [s, e] = [deref(c.attrs["startid"]), deref(c.attrs["endid"])];
+      // (a note that has since become a chord's is still named: the chord is the event — until 2026-12-02 the key wrote a second hairpin over such a one)
+      return (namesEvent(measure, a!.id, s) || c === inA) && (namesEvent(ctx.score.measures[b!.measureIndex]!, b!.id, e) || c === inB);
+    }) ?? null;
     if (!existing) {
       const hairpin: CoreElement = {
         tag: "hairpin",
-        attrs: { "xml:id": this.minted.next(), staff: String(a.drawnStaffN), form: "cres", startid: `#${a.id}`, endid: `#${b.id}` },
+        attrs: { "xml:id": this.minted.next(), staff: String(staffForMark(ctx.score, "hairpin", a)), form: "cres", startid: `#${a.id}`, endid: `#${b.id}` },
         children: [],
       };
       measure.children.push(hairpin);
@@ -1190,7 +1305,7 @@ export class ToggleMarkCommand implements Command {
       measure.children.splice(at, 1);
       this.memento = { measure, at, before: existing, after: null };
     } else {
-      const attrs: Record<string, string> = { "xml:id": this.minted.next(), staff: String(ref.drawnStaffN), startid: `#${this.targetId}` };
+      const attrs: Record<string, string> = { "xml:id": this.minted.next(), staff: String(staffForMark(ctx.score, tag, ref)), startid: `#${this.targetId}` };
       const mark = this.kind === "coda" ? REPEAT_MARKS[Math.max(wanted, 0)]! : null;
       if (mark) attrs["func"] = mark.func;
       const el: CoreElement = { tag, attrs, children: mark?.text ? [mark.text] : [] };
@@ -1276,7 +1391,7 @@ export class OrnamentCycleCommand implements Command {
       this.steps.push({ op: "removeControl", measure, at, el });
     };
     const addControl = (tag: string, extra: Record<string, string> = {}) => {
-      const el: CoreElement = { tag, attrs: { "xml:id": this.minted.next(), staff: String(ref.drawnStaffN), startid: `#${this.targetId}`, ...extra }, children: [] };
+      const el: CoreElement = { tag, attrs: { "xml:id": this.minted.next(), staff: String(staffForMark(ctx.score, tag, ref)), startid: `#${this.targetId}`, ...extra }, children: [] };
       measure.children.push(el);
       this.steps.push({ op: "addControl", measure, el });
     };
@@ -1532,7 +1647,7 @@ export class TogglePedalCommand implements Command {
     } else {
       for (const [measure, id, dir, there] of [[mA, a.id, "down", down], [mB, b.id, "up", up]] as const) {
         if (there) continue;
-        const el: CoreElement = { tag: "pedal", attrs: { "xml:id": this.minted.next(), staff: String(staffForMark(ctx.score, "pedal", a.drawnStaffN)), startid: `#${id}`, dir }, children: [] };
+        const el: CoreElement = { tag: "pedal", attrs: { "xml:id": this.minted.next(), staff: String(staffForMark(ctx.score, "pedal", a)), startid: `#${id}`, dir }, children: [] };
         measure.children.push(el);
         this.added.push({ measure, el });
       }
@@ -1550,295 +1665,6 @@ export class TogglePedalCommand implements Command {
       for (const k of Object.keys(t.el.attrs)) delete t.el.attrs[k];
       Object.assign(t.el.attrs, t.before);
     }
-    return this.region;
-  }
-}
-
-/**
- * Simile: replace one BEAT at the target with <beatRpt/> (the slash),
- * consuming events exactly like overwrite entry; on a beatRpt target the
- * toggle turns it back into a one-beat rest. The duration model treats
- * beatRpt as an unresolved beat (validation skips such layers).
- */
-export class BeatRepeatCommand implements Command {
-  /** The ids this command mints, the same on every apply (ids.ts). */
-  private readonly minted = new MintedIds();
-  readonly label = "toggle simile";
-  private memento: SpliceMemento | null = null;
-  private region: DirtyRegion[] = [];
-
-  constructor(
-    private readonly targetId: string,
-    private readonly beat: Fraction,
-    private readonly unitDur: string,
-    private readonly capacity: Fraction,
-  ) {}
-
-  apply(ctx: CommandContext): DirtyRegion[] {
-    this.minted.rewind();
-    const ref = ctx.index.byId.get(this.targetId);
-    if (!ref) throw new Error("simile target not found");
-    const measure = ctx.score.measures[ref.measureIndex];
-    const hit = measure && locateWithParent(measure, this.targetId);
-    if (!hit) throw new Error("simile target not in measure");
-    this.region = [{ measureIndex: ref.measureIndex, staffN: ref.staffN }];
-    if (hit.el.tag === "beatRpt") {
-      const rest: CoreElement = { tag: "rest", attrs: { "xml:id": this.minted.next(), dur: this.unitDur }, children: [] };
-      hit.parent.children.splice(hit.at, 1, rest);
-      this.memento = { parent: hit.parent, at: hit.at, removed: [hit.el], inserted: [rest] };
-      return this.region;
-    }
-    const targetDur = hit.el.tag === "mRest" || hit.el.tag === "mSpace" || hit.el.tag === "mRpt" || hit.el.tag === "mRpt2" ? this.capacity : eventDuration(hit.el);
-    if (targetDur === null) throw new Error("cannot read the target's duration");
-    const removed: CoreElement[] = [hit.el];
-    let covered = targetDur;
-    let cursor = hit.at + 1;
-    while (fCmp(covered, this.beat) < 0) {
-      const next = hit.parent.children[cursor];
-      if (next === undefined || typeof next === "string" || !EVENT_TAGS.has(next.tag)) {
-        throw new Error("simile crosses a beam/tuplet/measure boundary");
-      }
-      const d = eventDuration(next);
-      if (d === null) throw new Error("cannot consume an event of unknown duration");
-      removed.push(next);
-      covered = fAdd(covered, d);
-      cursor++;
-    }
-    const remainder = fAdd(covered, { num: -this.beat.num, den: this.beat.den });
-    const beatRpt: CoreElement = { tag: "beatRpt", attrs: { "xml:id": this.minted.next() }, children: [] };
-    const inserted = [beatRpt, ...makeRests(remainder, this.minted.next)];
-    hit.parent.children.splice(hit.at, removed.length, ...inserted);
-    this.memento = { parent: hit.parent, at: hit.at, removed, inserted };
-    return this.region;
-  }
-
-  revert(_ctx: CommandContext): DirtyRegion[] {
-    if (!this.memento) return [];
-    const m = this.memento;
-    m.parent.children.splice(m.at, m.inserted.length, ...m.removed);
-    return this.region;
-  }
-}
-
-/**
- * Measure-repeat cycle at (measure, staff, voice): content → % (mRpt) →
- * %% (mRpt2, claiming the NEXT measure with an mSpace) → empty (mRest).
- * The original content comes back with undo, not by cycling.
- */
-export class MeasureRepeatCycleCommand implements Command {
-  /** The ids this command mints, the same on every apply (ids.ts). */
-  private readonly minted = new MintedIds();
-  readonly label = "cycle measure repeat";
-  private mementos: { layer: CoreElement; before: (CoreElement | string)[] }[] = [];
-  private region: DirtyRegion[] = [];
-
-  constructor(
-    private readonly measureIndex: number,
-    private readonly staffN: number,
-    private readonly layerN: number,
-  ) {}
-
-  private layerAt(ctx: CommandContext, m: number): CoreElement | null {
-    const measure = ctx.score.measures[m];
-    if (!measure) return null;
-    const staff = childElements(measure).find((c) => c.tag === "staff" && Number(c.attrs["n"] ?? "1") === this.staffN);
-    if (!staff) return null;
-    return childElements(staff).find((c) => c.tag === "layer" && Number(c.attrs["n"] ?? "1") === this.layerN) ?? null;
-  }
-
-  apply(ctx: CommandContext): DirtyRegion[] {
-    this.minted.rewind();
-    this.mementos = [];
-    const layer = this.layerAt(ctx, this.measureIndex);
-    if (!layer) throw new Error("no voice here for a measure repeat");
-    if (ctx.score.measures[this.measureIndex]?.attrs["metcon"] === "false") throw new Error("a measure repeat stands for a whole measure — this one is short (alt+p fills it out)");
-    const swap = (l: CoreElement, tag: string) => {
-      this.mementos.push({ layer: l, before: l.children });
-      l.children = [{ tag, attrs: { "xml:id": this.minted.next() }, children: [] }];
-    };
-    const kids = childElements(layer);
-    const single = kids.length === 1 ? kids[0]!.tag : "";
-    this.region = [{ measureIndex: this.measureIndex, staffN: this.staffN }];
-    if (single === "mRpt") {
-      const next = this.layerAt(ctx, this.measureIndex + 1);
-      if (!next) throw new Error("%% needs a following measure with this voice");
-      swap(layer, "mRpt2");
-      swap(next, "mSpace");
-      this.region.push({ measureIndex: this.measureIndex + 1, staffN: this.staffN });
-    } else if (single === "mRpt2") {
-      swap(layer, "mRest");
-      const next = this.layerAt(ctx, this.measureIndex + 1);
-      const nextKids = next ? childElements(next) : [];
-      if (next && nextKids.length === 1 && nextKids[0]!.tag === "mSpace") {
-        swap(next, "mRest");
-        this.region.push({ measureIndex: this.measureIndex + 1, staffN: this.staffN });
-      }
-    } else {
-      swap(layer, "mRpt");
-    }
-    return this.region;
-  }
-
-  revert(_ctx: CommandContext): DirtyRegion[] {
-    for (const m of [...this.mementos].reverse()) m.layer.children = m.before;
-    return this.region;
-  }
-}
-
-/** Written values, longest first: a triplet's members are one step shorter than the event it is made from. */
-const TUPLET_VALUES = ["breve", "1", "2", "4", "8", "16", "32", "64", "128"];
-
-/**
- * Tuplets from a selection: 3 events → triplet (3:2), 6 → sextuplet (6:4).
- * Wrapping shrinks the run to numbase/num of its written time, so the
- * freed time becomes rests AFTER the tuplet (duration invariant intact);
- * a selection inside an existing tuplet unwraps it, consuming those rests
- * back. Refuses runs whose freed time is not expressible as rests
- * (mixed-duration corner cases) and unwraps without enough rests after.
- *
- * ONE event (2026-11-27; the Album campaign's bug 5 — three events typed
- * at full value do not fit a measure's last beat, and 23 triplets were
- * saved as rests): the event becomes a triplet that fills exactly its own
- * time — itself at half its value as the first member, keeping its id and
- * everything on it, and two rests of that value after it. A quarter rest
- * is three eighth rests in the time of two. Inside the tuplet the editor
- * already does the rest: a note on each member, a longer value that takes
- * the next member, a merge, a dot. And its reverse: a tuplet that holds
- * only rests folds into rests of the time it fills, needing nothing after
- * it — so a triplet at the end of a measure can be taken away again.
- */
-export class TupletCommand implements Command {
-  /** The ids this command mints, the same on every apply (ids.ts). */
-  private readonly minted = new MintedIds();
-  readonly label = "toggle tuplet";
-  private memento: SpliceMemento | null = null;
-  private region: DirtyRegion[] = [];
-
-  constructor(private readonly ids: string[]) {}
-
-  apply(ctx: CommandContext): DirtyRegion[] {
-    this.minted.rewind();
-    if (this.ids.length === 0) throw new Error("nothing selected");
-    const refs = this.ids.map((id) => {
-      const r = ctx.index.byId.get(id);
-      if (!r) throw new Error("tuplet target not found");
-      return r;
-    });
-    const first = refs[0]!;
-    if (!refs.every((r) => r.measureIndex === first.measureIndex && r.staffN === first.staffN && r.layerN === first.layerN)) {
-      throw new Error("a tuplet lives in one measure, staff, and voice");
-    }
-    const measure = ctx.score.measures[first.measureIndex]!;
-    const hits = this.ids.map((id) => {
-      const h = locateWithParent(measure, id);
-      if (!h) throw new Error("tuplet target not in measure");
-      return h;
-    });
-    this.region = [{ measureIndex: first.measureIndex, staffN: first.staffN }];
-    const parent = hits[0]!.parent;
-
-    if (parent.tag === "tuplet") {
-      // ---- unwrap ----
-      const tupletHit = locateWithParent(measure, parent.attrs["xml:id"] ?? "");
-      if (!tupletHit) throw new Error("tuplet wrapper not found");
-      const num = Number(parent.attrs["num"] ?? "3");
-      const numbase = Number(parent.attrs["numbase"] ?? "2");
-      const events = childElements(parent).filter((c) => EVENT_TAGS.has(c.tag));
-      let written = frac(0, 1);
-      for (const e of events) {
-        const d = eventDuration(e);
-        if (d === null) throw new Error("cannot read a tuplet member's duration");
-        written = fAdd(written, d);
-      }
-      const occupies = fMul(written, frac(numbase, num));
-      if (events.length > 0 && events.every((e) => e.tag === "rest")) {
-        // ---- fold: only rests in it — rests of the time it fills, nothing after it needed ----
-        let folded: CoreElement[];
-        try {
-          folded = makeRests(occupies, this.minted.next);
-        } catch {
-          throw new Error("this tuplet's time cannot be written as rests");
-        }
-        tupletHit.parent.children.splice(tupletHit.at, 1, ...folded);
-        this.memento = { parent: tupletHit.parent, at: tupletHit.at, removed: [tupletHit.el], inserted: folded };
-        return this.region;
-      }
-      let extra = fAdd(written, { num: -occupies.num, den: occupies.den });
-      // consume following RESTS in the tuplet's container for the growth
-      const removed: CoreElement[] = [tupletHit.el];
-      let cursor = tupletHit.at + 1;
-      while (fCmp(extra, frac(0, 1)) > 0) {
-        const next = tupletHit.parent.children[cursor];
-        if (next === undefined || typeof next === "string" || next.tag !== "rest") {
-          throw new Error("unwrapping needs the tuplet's freed time back as rests after it — or empty it (delete its notes) and it folds into a rest");
-        }
-        const d = eventDuration(next);
-        if (d === null) throw new Error("cannot consume a rest of unknown duration");
-        removed.push(next);
-        extra = fAdd(extra, { num: -d.num, den: d.den });
-        cursor++;
-      }
-      // extra <= 0: overshoot becomes rests again after the unwrapped run
-      const overshoot = { num: -extra.num, den: extra.den };
-      const inserted = [...parent.children.filter((c): c is CoreElement => typeof c !== "string"), ...makeRests(overshoot, this.minted.next)];
-      tupletHit.parent.children.splice(tupletHit.at, removed.length, ...inserted);
-      this.memento = { parent: tupletHit.parent, at: tupletHit.at, removed, inserted };
-      return this.region;
-    }
-
-    if (hits.length === 1) {
-      // ---- one event: a triplet filling its own time ----
-      const { el, at } = hits[0]!;
-      if (el.tag === "mRest") throw new Error("a triplet cannot be made of a measure rest — enter a rest of the triplet's length first");
-      if (el.tag !== "note" && el.tag !== "chord" && el.tag !== "rest") throw new Error("a triplet is made of a note, a chord or a rest — or of 3 or 6 selected");
-      if (el.attrs["grace"]) throw new Error("a grace note takes no time to divide");
-      const dur = el.attrs["dur"];
-      if (!dur) throw new Error("a triplet needs a written duration to divide");
-      if (Number(el.attrs["dots"] ?? "0") > 0) throw new Error("a dotted value divides in three by itself — a triplet needs a plain one");
-      const member = TUPLET_VALUES[TUPLET_VALUES.indexOf(dur) + 1];
-      if (TUPLET_VALUES.indexOf(dur) < 0 || !member) throw new Error(`no shorter value than ${dur} to make a triplet of`);
-      // a copy at the member's value: the element itself goes back untouched on revert
-      const first: CoreElement = { ...el, attrs: { ...el.attrs, dur: member } };
-      const rest = (): CoreElement => ({ tag: "rest", attrs: { "xml:id": this.minted.next(), dur: member }, children: [] });
-      const tuplet: CoreElement = { tag: "tuplet", attrs: { "xml:id": this.minted.next(), num: "3", numbase: "2" }, children: [first, rest(), rest()] };
-      parent.children.splice(at, 1, tuplet);
-      this.memento = { parent, at, removed: [el], inserted: [tuplet] };
-      return this.region;
-    }
-
-    // ---- wrap ----
-    if (!hits.every((h) => h.parent === parent)) throw new Error("tuplet members must share a container");
-    const sorted = [...hits].sort((a, b) => a.at - b.at);
-    for (let i = 1; i < sorted.length; i++) {
-      if (sorted[i]!.at !== sorted[0]!.at + i) throw new Error("tuplet members must be consecutive");
-    }
-    const ratio = this.ids.length === 3 ? { num: 3, numbase: 2 } : this.ids.length === 6 ? { num: 6, numbase: 4 } : null;
-    if (!ratio) throw new Error("select 3 notes for a triplet or 6 for a sextuplet");
-    let written = frac(0, 1);
-    for (const h of sorted) {
-      const d = eventDuration(h.el);
-      if (d === null) throw new Error("tuplet members need written durations");
-      written = fAdd(written, d);
-    }
-    const freed = fMul(written, frac(ratio.num - ratio.numbase, ratio.num));
-    let rests: CoreElement[];
-    try {
-      rests = makeRests(freed, this.minted.next);
-    } catch {
-      throw new Error("this run's freed time cannot be written as rests — use equal durations");
-    }
-    const members = sorted.map((h) => h.el);
-    const tuplet: CoreElement = { tag: "tuplet", attrs: { "xml:id": this.minted.next(), num: String(ratio.num), numbase: String(ratio.numbase) }, children: members };
-    const inserted = [tuplet, ...rests];
-    parent.children.splice(sorted[0]!.at, members.length, ...inserted);
-    this.memento = { parent, at: sorted[0]!.at, removed: members, inserted };
-    return this.region;
-  }
-
-  revert(_ctx: CommandContext): DirtyRegion[] {
-    if (!this.memento) return [];
-    const m = this.memento;
-    m.parent.children.splice(m.at, m.inserted.length, ...m.removed);
     return this.region;
   }
 }
@@ -1869,7 +1695,7 @@ export class CycleDynamCommand implements Command {
     const NEXT: Record<string, string> = {};
     for (let i = 0; i + 1 < this.cycle.length; i++) NEXT[this.cycle[i]!] = this.cycle[i + 1]!;
     if (!existing) {
-      const dynam: CoreElement = { tag: "dynam", attrs: { "xml:id": this.minted.next(), staff: String(ref.drawnStaffN), startid: `#${this.targetId}` }, children: [this.cycle[0]!] };
+      const dynam: CoreElement = { tag: "dynam", attrs: { "xml:id": this.minted.next(), staff: String(staffForMark(ctx.score, "dynam", ref)), startid: `#${this.targetId}` }, children: [this.cycle[0]!] };
       measure.children.push(dynam);
       this.memento = { measure, at: measure.children.length - 1, before: null, after: dynam };
     } else if (typeof value === "string" && NEXT[value]) {
@@ -1940,7 +1766,7 @@ export class SetDynamCommand implements Command {
       this.memento = { measure, at, before: on[0], after: next };
       this.made = "changed";
     } else {
-      const dynam: CoreElement = { tag: "dynam", attrs: { "xml:id": this.minted.next(), staff: String(ref.drawnStaffN), startid: `#${this.targetId}` }, children: [this.value] };
+      const dynam: CoreElement = { tag: "dynam", attrs: { "xml:id": this.minted.next(), staff: String(staffForMark(ctx.score, "dynam", ref)), startid: `#${this.targetId}` }, children: [this.value] };
       measure.children.push(dynam);
       this.memento = { measure, at: measure.children.length - 1, before: null, after: dynam };
       this.made = "set";
@@ -1987,7 +1813,7 @@ export class ToggleDynamCommand implements Command {
     } else {
       const dynam: CoreElement = {
         tag: "dynam",
-        attrs: { "xml:id": this.minted.next(), staff: String(ref.drawnStaffN), startid: `#${this.targetId}` },
+        attrs: { "xml:id": this.minted.next(), staff: String(staffForMark(ctx.score, "dynam", ref)), startid: `#${this.targetId}` },
         children: [this.value],
       };
       measure.children.push(dynam);

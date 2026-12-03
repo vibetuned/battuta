@@ -21,6 +21,7 @@
  */
 import { CoreElement, childElements } from "./xml.js";
 import { CoreScore, staffForMark } from "./score.js";
+import { swellPartner } from "./swell.js";
 import type { Command, CommandContext, DirtyRegion } from "./commands.js";
 import { AutoBeamCommand } from "./beam.js";
 import { EVENT_TAGS, type EventIndex } from "./events.js";
@@ -67,7 +68,7 @@ function layerOf(score: CoreScore, measureIndex: number, staffN: number, layerN:
  * where they are to be drawn. Null when the two are on the same staff, or
  * either is unknown.
  */
-export function crossStaffRun(score: CoreScore, index: EventIndex, anchorId: string, otherId: string): { ids: string[]; staffN: number } | null {
+export function crossStaffRun(score: CoreScore, index: EventIndex, anchorId: string, otherId: string): { ids: string[]; rests: string[]; staffN: number } | null {
   const a = index.byId.get(anchorId);
   const b = index.byId.get(otherId);
   if (!a || !b || a.staffN === b.staffN) return null;
@@ -80,6 +81,11 @@ export function crossStaffRun(score: CoreScore, index: EventIndex, anchorId: str
   // a whole-measure rest or repeat has no written length: it lasts its measure
   const open = !until || fCmp(until.to, until.from) <= 0;
   const ids: string[] = [];
+  // the rests BETWEEN the run's notes go with them (2026-12-02; until then they stayed behind on their own
+  // staff, in 19 pieces of two albums): `waiting` are the rests met since the last note taken — they join the
+  // run when another note follows, so a run begins and ends on a note
+  const rests: string[] = [];
+  let waiting: string[] = [];
   for (let m = a.measureIndex; m <= Math.max(a.measureIndex, b.measureIndex); m++) {
     const layer = layerOf(score, m, a.staffN, a.layerN);
     if (!layer) continue;
@@ -87,13 +93,21 @@ export function crossStaffRun(score: CoreScore, index: EventIndex, anchorId: str
     for (const id of index.eventsAt(m, a.staffN, a.layerN)) {
       const ref = index.byId.get(id);
       const t = spans.get(id)?.from;
-      if (!ref || t === undefined || (ref.tag !== "note" && ref.tag !== "chord")) continue;
+      if (!ref || t === undefined) continue;
+      if (ref.tag === "rest") {
+        if (ids.length) waiting.push(id);
+        continue;
+      }
+      if (ref.tag !== "note" && ref.tag !== "chord") continue;
       if (m === a.measureIndex && fCmp(t, start) < 0) continue; // before the first note to move
       const reached = id === anchorId || m < b.measureIndex || (m === b.measureIndex && (open || fCmp(t, until!.to) < 0));
-      if (reached) ids.push(id);
+      if (!reached) continue;
+      ids.push(id);
+      rests.push(...waiting);
+      waiting = [];
     }
   }
-  return { ids, staffN: b.staffN };
+  return { ids, rests, staffN: b.staffN };
 }
 
 function locate(root: CoreElement, id: string): CoreElement | null {
@@ -112,8 +126,12 @@ function locate(root: CoreElement, id: string): CoreElement | null {
  * the measures touched are beamed again, which is what joins the group
  * across the staves. One undo step. `made` says which way it went.
  *
- * Rests and anything else among the ids are passed over. Refused: no note
- * among them; a staff the measure does not have; the notes' own staff.
+ * Rests and anything else among the ids are passed over. `restIds`: the
+ * rests that stand between those notes in their voice (`crossStaffRun`
+ * names them) — they go where the notes go and come home with them
+ * (`rest@staff`; Verovio draws it on that staff, and between the staves
+ * where the staff's own voice is sounding). Refused: no note among the
+ * ids; a staff the measure does not have; the notes' own staff.
  */
 export class CrossStaffCommand implements Command {
   readonly label: string;
@@ -125,6 +143,7 @@ export class CrossStaffCommand implements Command {
   constructor(
     private readonly ids: string[],
     private readonly staffN: number,
+    private readonly restIds: readonly string[] = [],
   ) {
     this.label = `draw on staff ${staffN}`;
   }
@@ -146,6 +165,13 @@ export class CrossStaffCommand implements Command {
     }
     if (targets.length === 0) throw new Error("no note or chord to draw on the other staff");
     const home = targets.every((t) => t.el.attrs["staff"] === to);
+    // the rests between them: where the notes go (whether to go or to come home is the notes' to say)
+    for (const id of this.restIds) {
+      const ref = ctx.index.byId.get(id);
+      const measure = ref && ctx.score.measures[ref.measureIndex];
+      const el = measure && locate(measure, id);
+      if (ref && el && el.tag === "rest" && ref.staffN !== this.staffN) targets.push({ el, home: ref.staffN, measureIndex: ref.measureIndex });
+    }
     // where each is drawn after this: by id, for the marks
     const drawn = new Map<string, number>();
     for (const t of targets) {
@@ -154,11 +180,11 @@ export class CrossStaffCommand implements Command {
       else t.el.attrs["staff"] = to;
       drawn.set(t.el.attrs["xml:id"]!, home ? t.home : this.staffN);
     }
-    // the marks that hang on them name the staff they are drawn on
-    const drawnOf = (ref: string | undefined): number | undefined => {
-      if (ref === undefined) return undefined;
-      const id = ref.replace(/^#/, "");
-      return drawn.get(id) ?? ctx.index.byId.get(id)?.drawnStaffN;
+    // the marks that hang on them: a sign at the notehead names the staff the note is drawn on NOW, a dynamic,
+    // a hairpin and words the staff it is written in — which this never changes (score.ts: staffForMark)
+    const placeOf = (ref: string | undefined): { staffN: number; drawnStaffN: number } | undefined => {
+      const at = ref === undefined ? undefined : ctx.index.byId.get(ref.replace(/^#/, ""));
+      return at && { staffN: at.staffN, drawnStaffN: drawn.get(at.id) ?? at.drawnStaffN };
     };
     for (const measure of ctx.score.measures) {
       for (const c of childElements(measure)) {
@@ -166,13 +192,17 @@ export class CrossStaffCommand implements Command {
         const start = c.attrs["startid"]?.replace(/^#/, "");
         const end = c.attrs["endid"]?.replace(/^#/, "");
         if (!(start !== undefined && drawn.has(start)) && !(end !== undefined && drawn.has(end))) continue;
-        const s = drawnOf(c.attrs["startid"]);
-        const e = drawnOf(c.attrs["endid"]);
-        const staves = [...new Set([s, c.tag === "slur" ? e : undefined].filter((n): n is number => n !== undefined).map((n) => staffForMark(ctx.score, c.tag, n)))].sort((x, y) => x - y);
+        const s = placeOf(c.attrs["startid"]);
+        const e = placeOf(c.attrs["endid"]);
+        const staves = [...new Set([s, c.tag === "slur" ? e : undefined].filter((n): n is { staffN: number; drawnStaffN: number } => n !== undefined).map((n) => staffForMark(ctx.score, c.tag, n)))].sort((x, y) => x - y);
         const next = staves.join(" ");
         if (next === "" || next === c.attrs["staff"]) continue;
-        this.mementos.push({ el: c, attrs: { ...c.attrs } });
-        c.attrs["staff"] = next;
+        // a swell's second half names no note and is found by the first's staff (swell.ts): asked for before the first moves
+        const second = swellPartner(measure, c);
+        for (const el of second ? [c, second] : [c]) {
+          this.mementos.push({ el, attrs: { ...el.attrs } });
+          el.attrs["staff"] = next;
+        }
       }
     }
     const measures = [...new Set(targets.map((t) => t.measureIndex))].sort((x, y) => x - y);
@@ -189,6 +219,80 @@ export class CrossStaffCommand implements Command {
     for (const m of [...this.mementos].reverse()) {
       for (const k of Object.keys(m.el.attrs)) delete m.el.attrs[k];
       Object.assign(m.el.attrs, m.attrs);
+    }
+    return this.region;
+  }
+}
+
+/** The other staff of the braced pair a staff belongs to — a keyboard's two — or null. */
+function bracePartner(score: CoreScore, n: number): number | null {
+  const walk = (grp: CoreElement): number | null => {
+    for (const c of childElements(grp)) {
+      if (c.tag !== "staffGrp") continue;
+      const staves = childElements(c).filter((d) => d.tag === "staffDef").map((d) => Number(d.attrs["n"] ?? "1"));
+      if (c.attrs["symbol"] === "brace" && staves.length === 2 && staves.includes(n)) return staves[0] === n ? staves[1]! : staves[0]!;
+      const deeper = walk(c);
+      if (deeper !== null) return deeper;
+    }
+    return null;
+  };
+  return walk(score.scoreDef);
+}
+
+/**
+ * ONE note of a chord drawn on the other staff of the brace (the second
+ * round, 2026-12-02: a chord with one note on the other staff in nine
+ * lessons of Concone and in op. 68 No. 23 — alt+b moves a chord whole).
+ * The note stays in its chord and its voice and says, with its own @staff,
+ * where it is drawn; Verovio joins the two staves with the chord's one
+ * stem. The same call again brings it back to the rest of its chord.
+ *
+ * Nothing else is touched: the chord's marks stand by the chord, and the
+ * accidentals pass already reads a note's own @staff (accidentals.ts).
+ * Refused when it would put EVERY note of the chord there — that is the
+ * whole chord on the other staff, which alt+b writes, in one form.
+ */
+export class ChordNoteStaffCommand implements Command {
+  readonly label = "one chord note on the other staff";
+  made: "across" | "home" | null = null;
+  /** The staff the note is drawn on after the last apply. */
+  staffN = 0;
+  private memento: { el: CoreElement; attrs: Record<string, string> } | null = null;
+  private region: DirtyRegion[] = [];
+
+  constructor(
+    private readonly chordId: string,
+    private readonly noteId: string,
+  ) {}
+
+  apply(ctx: CommandContext): DirtyRegion[] {
+    this.memento = null;
+    this.made = null;
+    const ref = ctx.index.byId.get(this.chordId);
+    const measure = ref && ctx.score.measures[ref.measureIndex];
+    const chord = measure && locate(measure, this.chordId);
+    if (!ref || !chord || chord.tag !== "chord") throw new Error("this is not a chord — alt+b, from a note of one staff to a note of the other, draws notes on the other staff");
+    const notes = childElements(chord).filter((c) => c.tag === "note");
+    const note = notes.find((n) => n.attrs["xml:id"] === this.noteId);
+    if (!note) throw new Error("that note of the chord was not found");
+    const other = bracePartner(ctx.score, ref.drawnStaffN);
+    if (note.attrs["staff"] === undefined) {
+      if (other === null) throw new Error("this staff is not one of a braced pair — there is no other staff for the note to be drawn on");
+      if (notes.every((n) => n === note || n.attrs["staff"] === String(other))) throw new Error("that would draw the whole chord on the other staff — alt+b does that");
+    }
+    this.memento = { el: note, attrs: { ...note.attrs } };
+    if (note.attrs["staff"] !== undefined) delete note.attrs["staff"];
+    else note.attrs["staff"] = String(other);
+    this.made = note.attrs["staff"] === undefined ? "home" : "across";
+    this.staffN = Number(note.attrs["staff"] ?? ref.drawnStaffN);
+    this.region = [{ measureIndex: ref.measureIndex, staffN: 0 }];
+    return this.region;
+  }
+
+  revert(_ctx: CommandContext): DirtyRegion[] {
+    if (this.memento) {
+      for (const k of Object.keys(this.memento.el.attrs)) delete this.memento.el.attrs[k];
+      Object.assign(this.memento.el.attrs, this.memento.attrs);
     }
     return this.region;
   }

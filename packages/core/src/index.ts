@@ -17,7 +17,7 @@ export type { CoreScore, ScoreItem, DefItem, MeasureItem } from "./score.js";
 export { frac, fAdd, fMul, fEq, fCmp, F0, eventDuration, layerDuration, meterCapacity, validateMeasureDurations, decomposeDuration } from "./durations.js";
 export type { Fraction, LayerDuration, DurationProblem } from "./durations.js";
 
-export { ReplaceEntryCommand, AddChordNoteCommand, ToggleTieCommand, ChainTieCommand, ToggleSlurCommand, ToggleArticCommand, ToggleDynamCommand, SetDynamCommand, MergeEventsCommand, SplitEventCommand, CycleDynamCommand, CycleHairpinCommand, ChangeDurationCommand, ToggleFingCommand, ChangeFingCommand, ToggleSpaceCommand, BreathCycleCommand, fingSide, ToggleMarkCommand, OrnamentCycleCommand, RemoveControlCommand, CONTROL_MARK_TAGS, ToggleGraceCommand, TogglePedalCommand, BeatRepeatCommand, MeasureRepeatCycleCommand, TupletCommand, fingTextsAt } from "./entry.js";
+export { ReplaceEntryCommand, AddChordNoteCommand, ToggleTieCommand, ChainTieCommand, ToggleSlurCommand, ToggleArticCommand, ToggleDynamCommand, SetDynamCommand, MergeEventsCommand, SplitEventCommand, CycleDynamCommand, CycleHairpinCommand, ChangeDurationCommand, ToggleFingCommand, ChangeFingCommand, ToggleSpaceCommand, fingSide, ToggleMarkCommand, OrnamentCycleCommand, RemoveControlCommand, CONTROL_MARK_TAGS, ToggleGraceCommand, TogglePedalCommand, fingTextsAt, midBeat, hairpinInsideAt, insideBeats } from "./entry.js";
 export type { EntrySpec, MarkKind, OrnamentState, RepeatMark } from "./entry.js";
 
 export { normalizeBlock, copyBlock, fragmentToText, materializeStaff, findStaffInMeasure } from "./clipboard.js";
@@ -25,8 +25,9 @@ export type { BlockSelection, ClipboardFragment, ClipboardStaff } from "./clipbo
 
 export { SetHarmCommand, harmTextAt, isChordSymbol, isRomanNumeral, isHarmText } from "./harm.js";
 export { SetWordsCommand, wordsAt, type WordsKind } from "./words.js";
-export { CrossStaffCommand, crossStaffRun, CycleLineCommand, ToggleVoiceTieCommand, ToggleArpegAcrossCommand } from "./cross.js";
-export { OrnamentAccidCycleCommand, BarlineFermataCommand, BracketCycleCommand, InlineBarlineCommand, barlineBefore, CycleBarlinesCommand, ToggleEncloseCommand, EditorialHairpinCommand, FingerRowCommand, AfterGraceCommand, ChordNoteOctaveCommand, InlineClefCommand } from "./signs.js";
+export { JoinBeamCommand, BreakBeamCommand } from "./handbeam.js";
+export { CrossStaffCommand, crossStaffRun, CycleLineCommand, ToggleVoiceTieCommand, ToggleArpegAcrossCommand, ChordNoteStaffCommand } from "./cross.js";
+export { OrnamentAccidCycleCommand, BarlineFermataCommand, BracketCycleCommand, InlineBarlineCommand, barlineBefore, CycleBarlinesCommand, ToggleEncloseCommand, EditorialHairpinCommand, FingerRowCommand, AfterGraceCommand, ChordNoteOctaveCommand, TupletNumberCommand, SetScoreTextCommand, SetTempoAtCommand, InlineClefCommand } from "./signs.js";
 export { RemoveStrandedMarksCommand } from "./repair.js";
 export { MakeOssiaCommand, RemoveOssiaCommand, SwapOssiaCommand, synthesizeOssiaTile } from "./ossia.js";
 export { withOssias, ossiaAt, ossiaStaves, type OssiaHeld } from "./score.js";
@@ -41,7 +42,8 @@ export type { HarmKind } from "./harm.js";
 export { planContextChange, ChangeContextCommand, clefInForce } from "./context-edit.js";
 export type { ContextChangeSpec, ClefSpec, ContextPlan } from "./context-edit.js";
 
-export { planPasteReplace, PasteReplaceMeasuresCommand, InsertMeasuresCommand, DeleteMeasuresCommand, DuplicateMeasuresCommand, AddStaffCommand, RemoveStaffCommand, AddVoiceCommand, ShortMeasureCommand, CycleBarlineCommand, RemoveVoiceCommand, ToggleRepeatCommand, ToggleEndRepeatCommand, ToggleVoltaCommand, emptyMeasureLike } from "./arrange.js";
+export { measureNumbers, planPasteReplace, PasteReplaceMeasuresCommand, InsertMeasuresCommand, DeleteMeasuresCommand, DuplicateMeasuresCommand, AddVoiceCommand, CycleBarlineCommand, RemoveVoiceCommand, ToggleRepeatCommand, ToggleEndRepeatCommand, emptyMeasureLike } from "./arrange.js";
+export { ShortMeasureCommand } from "./pickup.js";
 export type { PastePlan } from "./arrange.js";
 
 export { AutoBeamCommand, UnbeamMeasuresCommand, UnbeamThen, measuresOf, beamGroup } from "./beam.js";
@@ -65,13 +67,17 @@ export { buildExpansion } from "./expansion.js";
 export { keyFifths, writtenAccid, gesturalAccid, syncGesturalAccidentals, soundingBefore, WithGesturalAccidentals, alterationsBefore, spellMidi, RespellCommand } from "./accidentals.js";
 export { WithNothingStranded, strandedBefore, takeStranded, restoreStranded, type StrandedBefore, type Stranded } from "./stranded.js";
 export type { ExpansionPlan } from "./expansion.js";
-export { CommandStack, TransposeStepCommand, TransposeOctaveCommand, ToggleAccidentalCommand, ChordNoteAccidentalCommand, chordNotes, DeleteToRestsCommand, RegenerateIdsCommand, SetTitleCommand, SetTempoCommand } from "./commands.js";
+export { CommandStack, TransposeStepCommand, TransposeOctaveCommand, ToggleAccidentalCommand, ChordNoteAccidentalCommand, chordNotes, DeleteToRestsCommand, RegenerateIdsCommand, SetTitleCommand, SetTempoCommand, composerOf, dedicationOf, footnoteOf } from "./commands.js";
 export type { Command, CommandContext, DirtyRegion } from "./commands.js";
 export { isShort, shortLength, silenceIn } from "./short.js";
-export { PedalSignCommand, OpenArcCommand, HairpinAloneCommand, DirExtenderCommand } from "./alone.js";
-export { swellPartner, hairpinAloneOf, isHairpinAlone, beatOfTstamp2 } from "./swell.js";
+export { PedalSignCommand, OpenArcCommand, HairpinAloneCommand, HairpinMidCommand, DirExtenderCommand } from "./alone.js";
+export { swellPartner, hairpinAloneOf, isHairpinAlone, beatOfTstamp2, reachOf, insideOf } from "./swell.js";
 export { staffForMark } from "./score.js";
 export { parseTempoMark, tempoMarkText, tempoMarkOf, quarterBpm, type TempoUnit, type TempoMark } from "./commands.js";
 export { addClefCopies, removeClefCopies, withClefCopies, dropClefCopies, isClefCopy, clefInForceAt, clefAtEnd } from "./clefs.js";
 export type { AutoAccidentals } from "./accidentals.js";
 export { FlipPlaceCommand, flippableAt, type FlipKind, type Flippable } from "./flip.js";
+export { metronomeText } from "./commands.js";
+export { wordsOf, markAt } from "./words.js";
+export { TupletCommand } from "./tuplet.js";
+export { MeasureRepeatCycleCommand, BeatRepeatCommand, BreathCycleCommand, ToggleVoltaCommand, AddStaffCommand, RemoveStaffCommand } from "./seldom.js";

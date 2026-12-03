@@ -166,6 +166,13 @@ try {
   await tap('[data-vk-mod="shift"]');
   await page.waitForFunction(() => document.querySelector('[data-vk-key="rest"]')?.textContent === "reflect", null, { timeout: 5000 });
   check(`shift relabels the rest key to a PLUGIN's binding ("${restLabel}" → "reflect")`, true);
+  // the second round's two actions that are a shift latch on a key a tablet already has (2026-12-02): the beam's
+  // break and the double flat — a tablet has no alt+shift+B to press
+  const latched = await page.evaluate(() => ({ beam: document.querySelector('[data-vk-key="beam"]')?.textContent, flat: document.querySelector('[data-vk-key="flat"]')?.textContent, chordNote: document.querySelector('[data-vk-key="chordNoteOctave"]')?.textContent ?? document.querySelector('[data-vk-key="respell"]')?.textContent }));
+  check(`…and, of the editor's own, the beam key to "break beam" and the flat to the double flat (${JSON.stringify(latched)})`, latched.beam === "break beam" && latched.flat === "𝄫");
+  // a tremolo's slashes are on the ornament-accidental key (2026-12-02), which a tablet reaches only here: its caption says so
+  const ornKey = await page.evaluate(() => [...document.querySelectorAll("[data-vk-key]")].find((k) => /orn\/trem/.test(k.textContent ?? ""))?.textContent ?? null);
+  check(`…and under shift a key reads "♯♭ orn/trem" — the ornament's accidental, and a tremolo's slashes (${JSON.stringify(ornKey)})`, ornKey === "♯♭ orn/trem");
   await tap('[data-vk-mod="shift"]'); // un-latch
   await page.waitForFunction((l) => document.querySelector('[data-vk-key="rest"]')?.textContent === l, restLabel, { timeout: 5000 });
   check("un-latching restores the caption", true);
@@ -270,6 +277,27 @@ try {
   check("F6 on a folded bar opens ⋯ and focuses its first control", await page.evaluate(() => Boolean(document.activeElement?.closest?.("[data-bar-menu]")) && document.activeElement.tagName === "SELECT"));
   await page.keyboard.press("Escape");
   await tap("[data-bar-more]");
+  // What 2026-12-02 added to the bar and the header, at that width: the clef select's second group (at the
+  // piece's first note) is inside the select and widens nothing, and the title box's five inputs wrap inside
+  // the window instead of pushing it wide.
+  const firstNote = await page.evaluate(() => document.querySelector('.tile[data-index="0"] svg g.note, .tile[data-index="0"] svg g.rest')?.id ?? null);
+  if (firstNote) await tap(`.tile[data-index="0"] svg g[id="${firstNote}"]`);
+  await page.waitForTimeout(300);
+  const atFirst = await barAt();
+  await tap("[data-bar-more]");
+  const clefGroup = await page.evaluate(() => [...document.querySelectorAll("[data-bar-menu] select optgroup")].map((g) => g.label));
+  await tap("[data-bar-more]");
+  check(`portrait, the caret on the piece's first note: the bar is still one folded line (${JSON.stringify(atFirst)}), and ⋯ has the clef's "before the 1st note" group to tap (${JSON.stringify(clefGroup)})`, atFirst.more && atFirst.inlineSelects === 0 && atFirst.barH <= 30 && clefGroup.includes("before the 1st note"));
+  await tap("[data-title-button]");
+  await page.waitForFunction(() => document.querySelector("[data-dedication-input]"), null, { timeout: 5000 }).catch(() => undefined);
+  const titleBox = await page.evaluate(() => {
+    const inputs = [...document.querySelectorAll("[data-title-edit] input")].map((i) => i.getBoundingClientRect());
+    return { inputs: inputs.length, onScreen: inputs.every((r) => r.left >= 0 && r.right <= innerWidth && r.width > 60), pageWide: document.documentElement.scrollWidth <= innerWidth };
+  });
+  check(`portrait: the title box's five inputs — the dedication among them — are all on screen, and the page is no wider for them (${JSON.stringify(titleBox)})`, titleBox.inputs === 5 && titleBox.onScreen && titleBox.pageWide);
+  await page.keyboard.press("Escape");
+  await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
+  await page.waitForFunction(() => !document.querySelector("[data-title-edit]"), null, { timeout: 5000 }).catch(() => undefined);
   await page.setViewportSize({ width: 1500, height: 950 });
   await page.waitForFunction(() => !document.querySelector("[data-statusbar]").hasAttribute("data-folded"), null, { timeout: 5000 });
   const unfolded = await barAt();
