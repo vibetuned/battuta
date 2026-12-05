@@ -286,7 +286,8 @@ export class LaneStore {
       return;
     }
     if (e.key === "Backspace") {
-      this.setBuffer(buffer.slice(0, -1));
+      // one CHARACTER, not one unit of it: half of 𝄪 left in the buffer would be written into the file
+      this.setBuffer([...buffer].slice(0, -1).join(""));
       return;
     }
     if (e.key === "Tab") {
@@ -294,7 +295,9 @@ export class LaneStore {
       if (s) this.setBuffer(s);
       return;
     }
-    if (e.key.length === 1 && !isMod(e) && !e.altKey) {
+    // one character — counted as one, where a string counts 𝄪 (U+1D12A) and every sign beyond U+FFFF as two
+    // (the third transcription round, 2026-12-05: a double sharp typed into the words was dropped)
+    if ([...e.key].length === 1 && !isMod(e) && !e.altKey) {
       const ch = spec.transform ? spec.transform(e.key) : e.key;
       if (!spec.accepts || spec.accepts(ch)) this.setBuffer(buffer + ch);
     }

@@ -10,7 +10,7 @@ import {
   buildEventIndex, serialize, findAll, childElements, ensureIds, resolveContexts, CommandStack, frac,
   MakeOssiaCommand, RemoveOssiaCommand, SwapOssiaCommand, ossiaAt, ossiaStaves, synthesizeOssiaTile, withOssias,
   WithGesturalAccidentals, WithNothingStranded, syncGesturalAccidentals,
-  ReplaceEntryCommand, ToggleDynamCommand, ToggleFingCommand, ToggleSlurCommand, DeleteMeasuresCommand, synthesizeTile, CycleBarlinesCommand, InlineBarlineCommand,
+  ReplaceEntryCommand, ToggleDynamCommand, ToggleFingCommand, ToggleSlurCommand, DeleteMeasuresCommand, synthesizeTile, CycleBarlinesCommand, InlineBarlineCommand, HairpinAloneCommand,
   type Command, type CommandContext, type CoreScore,
 } from "../src/index.js";
 import { scoreFrom } from "./helpers.js";
@@ -249,5 +249,78 @@ describe("what a swap could not keep is counted", () => {
     expect(d.run(new SwapOssiaCommand(0, 1)).lost).toEqual({ ties: 0, spans: 0 }); // the ossia's own text had nothing crossing
     d.undo(); d.undo();
     expect(d.saved()).toBe(before);
+  });
+});
+
+/**
+ * The third transcription round (2026-12-05): a dynamic on an ossia note was
+ * drawn under the MAIN staff, a fermata on an ossia's rest beside the main
+ * rest's. The marks went into the file with the main staff's number — an
+ * `<oStaff>` has none of its own — and a reader draws a mark by the staff
+ * its `@staff` names. Without one, by the staff its note stands in
+ * (spikes/verify-core-tiles.mjs draws it).
+ */
+describe("an ossia's marks in the file name their note, and no staff", () => {
+  const MEASURE_FORM = `<ossia xml:id="os"><oStaff n="1"><layer xml:id="ol"><note xml:id="o1" pname="e" oct="4" dur="2"/><rest xml:id="o2" dur="2"/></layer></oStaff>${PLAIN}</ossia>`;
+  const reopened = (saved: string) => scoreFrom(`<?xml version="1.0" encoding="UTF-8"?><mei xmlns="http://www.music-encoding.org/ns/mei" meiversion="5.0"><music><body><mdiv>${saved}</mdiv></body></music></mei>`).score;
+  const tagOf = (xml: string, id: string): string => new RegExp(`<[a-zA-Z]+ xml:id="${id}"[^>]*>`).exec(xml)?.[0] ?? "";
+
+  it("a file that gave them the main staff's number (battuta's own until now) is read, and saved without it — the main text's marks keep theirs", () => {
+    const d = open(doc(MEASURE_FORM, `<dynam xml:id="do" staff="1" startid="#o1">f</dynam><fermata xml:id="fo" staff="1" startid="#o2"/><dynam xml:id="dm" staff="1" startid="#a">p</dynam>`));
+    const saved = d.saved();
+    expect([tagOf(saved, "do"), tagOf(saved, "fo"), tagOf(saved, "dm")]).toEqual([`<dynam xml:id="do" startid="#o1">`, `<fermata xml:id="fo" startid="#o2"/>`, `<dynam xml:id="dm" staff="1" startid="#a">`]);
+    // held, each has its staff's number, as every mark of the editor has: the small drawing and a swap go by it
+    expect(ossiaAt(d.score, 0, 1)!.marks.map((m) => m.attrs["staff"])).toEqual(["1", "1"]);
+    expect(d.tree()).not.toMatch(/"do"|"fo"/); // saving left nothing behind
+  });
+
+  it("read again it is the same score, and saved again the same file", () => {
+    const d = open(doc(MEASURE_FORM, `<dynam xml:id="do" staff="1" startid="#o1">f</dynam><fermata xml:id="fo" staff="1" startid="#o2"/>`));
+    const saved = d.saved();
+    const again = reopened(saved);
+    expect(ossiaAt(again, 0, 1)!.marks.map((m) => [m.attrs["xml:id"], m.attrs["staff"]])).toEqual([["do", "1"], ["fo", "1"]]);
+    expect(Object.keys(ossiaAt(again, 0, 1)!.marks[0]!.attrs)).toEqual(["xml:id", "staff", "startid"]); // the number where a mark of the editor has it
+    expect(withOssias(again, () => serialize(again.scoreEl))).toBe(saved);
+  });
+
+  it("swapped in, they are the main text's marks and carry the number; the marks set aside in their place go without — and back", () => {
+    const d = open(doc(MEASURE_FORM, `<dynam xml:id="do" staff="1" startid="#o1">f</dynam><dynam xml:id="dm" staff="1" startid="#a">p</dynam>`));
+    const before = d.saved();
+    d.run(new SwapOssiaCommand(0, 1));
+    const swapped = d.saved();
+    expect([tagOf(swapped, "do"), tagOf(swapped, "dm")]).toEqual([`<dynam xml:id="do" staff="1" startid="#o1">`, `<dynam xml:id="dm" startid="#a">`]);
+    // a mark put on the text that was swapped in is written like the others once it is set aside again
+    d.run(new ToggleFingCommand("o1", "2"));
+    d.run(new SwapOssiaCommand(0, 1));
+    expect(d.saved()).toMatch(/<fing xml:id="[^"]+" startid="#o1"[^>]*>2<\/fing>/);
+    d.undo(); d.undo(); d.undo();
+    expect(d.saved()).toBe(before);
+  });
+
+  it("a mark placed by TIME keeps its number — without one it is not drawn at all — and so does the half of a swell that names the note: the two stay together", () => {
+    const d = open(doc(MEASURE_FORM));
+    d.run(new SwapOssiaCommand(0, 1));
+    d.run(new HairpinAloneCommand("o1", "swell"));
+    d.run(new ToggleDynamCommand("o1", "f"));
+    d.run(new SwapOssiaCommand(0, 1));
+    const saved = d.saved();
+    const hairpins = saved.match(/<hairpin\b[^>]*>/g) ?? [];
+    expect(hairpins.length).toBe(2);
+    expect(hairpins.every((h) => /staff="1"/.test(h))).toBe(true);
+    expect(hairpins.filter((h) => /startid=/.test(h)).length).toBe(1);
+    expect(saved).toMatch(/<dynam xml:id="[^"]+" startid="#o1">f<\/dynam>/); // the dynamic beside them names its note: no number
+    const again = reopened(saved);
+    expect(withOssias(again, () => serialize(again.scoreEl))).toBe(saved);
+  });
+
+  it("a mark that says ANOTHER staff was put by that staff on purpose: it keeps its word", () => {
+    const d = open(doc(MEASURE_FORM, `<dynam xml:id="do" staff="2" startid="#o1">f</dynam>`));
+    expect(tagOf(d.saved(), "do")).toBe(`<dynam xml:id="do" staff="2" startid="#o1">`);
+  });
+
+  it("a file that came with no number on them is read the same, and saved as it came", () => {
+    const d = open(doc(MEASURE_FORM, `<dynam xml:id="do" startid="#o1">f</dynam>`));
+    expect(ossiaAt(d.score, 0, 1)!.marks.map((m) => m.attrs["staff"])).toEqual(["1"]);
+    expect(tagOf(d.saved(), "do")).toBe(`<dynam xml:id="do" startid="#o1">`);
   });
 });

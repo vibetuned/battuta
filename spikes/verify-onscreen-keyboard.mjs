@@ -288,6 +288,23 @@ try {
   const clefGroup = await page.evaluate(() => [...document.querySelectorAll("[data-bar-menu] select optgroup")].map((g) => g.label));
   await tap("[data-bar-more]");
   check(`portrait, the caret on the piece's first note: the bar is still one folded line (${JSON.stringify(atFirst)}), and ⋯ has the clef's "before the 1st note" group to tap (${JSON.stringify(clefGroup)})`, atFirst.more && atFirst.inlineSelects === 0 && atFirst.barH <= 30 && clefGroup.includes("before the 1st note"));
+  // …and what 2026-12-05 added, the same way: the group at the piece's LAST note (the clef a da capo goes back to)
+  const lastNote = await page.evaluate(() => {
+    const s = window.__SESSION__;
+    const m = s.score.measures.length - 1;
+    const ids = s.index.eventsAt(m, 1, 1);
+    return { m, id: ids[ids.length - 1] ?? null };
+  });
+  if (lastNote.id) {
+    await page.waitForFunction((x) => !!document.querySelector(`.tile[data-index="${x.m}"] svg g[id="${x.id}"]`), lastNote, { timeout: 10000 }).catch(() => undefined);
+    await tap(`.tile[data-index="${lastNote.m}"] svg g[id="${lastNote.id}"]`);
+    await page.waitForFunction((x) => document.querySelector("main").dataset.caret === x, lastNote.id, { timeout: 3000 }).catch(() => undefined);
+  }
+  const atLast = await barAt();
+  await tap("[data-bar-more]");
+  const clefGroupLast = await page.evaluate(() => [...document.querySelectorAll("[data-bar-menu] select optgroup")].map((g) => g.label));
+  await tap("[data-bar-more]");
+  check(`portrait, the caret on the piece's last note (m${lastNote.m + 1}): the bar is still one folded line (${JSON.stringify(atLast)}), and ⋯ has the clef's "after the last note" group to tap (${JSON.stringify(clefGroupLast)})`, Boolean(lastNote.id) && atLast.more && atLast.inlineSelects === 0 && atLast.barH <= 30 && clefGroupLast.includes("after the last note") && (lastNote.m > 0 ? !clefGroupLast.includes("before the 1st note") : true));
   await tap("[data-title-button]");
   await page.waitForFunction(() => document.querySelector("[data-dedication-input]"), null, { timeout: 5000 }).catch(() => undefined);
   const titleBox = await page.evaluate(() => {

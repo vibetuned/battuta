@@ -7,6 +7,7 @@ import { describe, it, expect } from "vitest";
 import {
   buildEventIndex, buildScore, serialize, findAll, childElements, ensureIds, resolveContexts, synthesizeTile, CommandStack,
   InlineClefCommand, WithNothingStranded, clefInForce, addClefCopies, removeClefCopies, withClefCopies, isClefCopy,
+  EndClefCommand, ChangeContextCommand, InsertMeasuresCommand, ChangeDurationCommand, ReplaceEntryCommand, JoinBeamCommand, clefEndingVoice, dropClefCopies, frac,
   type Command, type CommandContext, type CoreScore,
 } from "../src/index.js";
 import { scoreFrom, parse } from "./helpers.js";
@@ -170,3 +171,107 @@ describe("a clef before the piece's first note", () => {
     expect(["a", "p"].map(d.clefAt)).toEqual(["F4", "F4"]);
   });
 });
+
+// The piece's last measure (the user, 2026-12-05: a change of clef "at the end of the last measure … when we have a da
+// capo or a da segno"): the clef the music goes back to. In the file it is what a change at a barline has always been —
+// a clef that ends a voice — and after the last measure no caret could ask for one.
+describe("a clef after the piece's last note", () => {
+  const TWO = `<note xml:id="p" pname="c" oct="4" dur="2"/><note xml:id="q" pname="c" oct="3" dur="2"/>`;
+  const LAST = `<note xml:id="n1" pname="c" oct="4" dur="2"/><note xml:id="n2" pname="e" oct="4" dur="2"/>`;
+  const LOW = `<note xml:id="o1" pname="c" oct="3" dur="1"/>`;
+  const voicesOf = (score: CoreScore, measureIndex: number): string[] => findAll(score.measures[measureIndex]!, "layer").map(voice);
+  const staffOf = (score: CoreScore, measureIndex: number) => findAll(score.measures[measureIndex]!, "staff")[0]!;
+  const C3 = { shape: "C", line: 3 };
+  const G = { shape: "G", line: 2 };
+
+  it("written last in the staff's first voice: nothing before it reads it, the tile has it after the note; another replaces it, the clef of the last note takes it away; undone, the bytes come back", () => {
+    const d = open(doc(V1, TWO, LAST, LOW));
+    const opened = d.snapshot();
+    expect(d.run(new EndClefCommand(1, 1, F)).made).toBe("set");
+    expect(voicesOf(d.score, 1)).toEqual(["n1 n2 [F4]", "o1"]);
+    expect(["a", "b", "p", "n1", "n2", "o1"].map(d.clefAt)).toEqual(["G2", "G2", "G2", "G2", "G2", "G2"]);
+    expect(resolveContexts(d.score).map((c) => c.get(1)!.clef.shape)).toEqual(["G", "G"]);
+    // the tile of the last measure: the clef after its last note, and no copy in the other voice (nothing there comes after it)
+    const xml = synthesizeTile(d.score, resolveContexts(d.score), 1).xml;
+    expect(xml).toMatch(/<note[^>]*xml:id="n2"[^>]*\/>\s*<clef[^>]*shape="F"[^>]*line="4"[^>]*\/>\s*<\/layer>/);
+    expect(xml).not.toMatch(/copyof/);
+    // a file: saved with the copies a save makes (none here), opened again, the same bytes
+    const saved = withClefCopies(d.score.measures, () => d.snapshot());
+    expect(saved).toBe(d.snapshot());
+    const again = scoreFrom(`<?xml version="1.0" encoding="UTF-8"?><mei xmlns="http://www.music-encoding.org/ns/mei"><music><body><mdiv>${saved}</mdiv></body></music></mei>`).score;
+    dropClefCopies(again.scoreEl);
+    expect(serialize(again.scoreEl)).toBe(saved);
+    expect(d.run(new EndClefCommand(1, 1, C3)).made).toBe("changed");
+    expect(voicesOf(d.score, 1)).toEqual(["n1 n2 [C3]", "o1"]);
+    expect(d.run(new EndClefCommand(1, 1, G)).made).toBe("removed");
+    expect(d.snapshot()).toBe(opened);
+    d.undo(); d.undo(); d.undo();
+    expect(d.snapshot()).toBe(opened);
+  });
+
+  it("the clef in force at the end is the measure's last change inside: that one is refused, the staff's own is a change", () => {
+    const d = open(doc(V1, TWO, LAST, LOW));
+    d.run(new InlineClefCommand("n2", F)); // the last note is under the bass clef
+    expect(() => d.run(new EndClefCommand(1, 1, F))).toThrow(/already in force/);
+    expect(d.run(new EndClefCommand(1, 1, G)).made).toBe("set"); // back to the treble for the da capo
+    expect(voicesOf(d.score, 1)).toEqual(["n1 [F4] n2 [G2]", "o1"]);
+    expect(d.clefAt("n2")).toBe("F4");
+    expect(d.run(new EndClefCommand(1, 1, F)).made).toBe("removed");
+    expect(voicesOf(d.score, 1)).toEqual(["n1 [F4] n2", "o1"]);
+  });
+
+  it("a file that ends ANOTHER voice with a clef: that one is changed, and taken away — there are never two", () => {
+    const d = open(doc(V1, TWO, LAST, `${LOW}<clef xml:id="k" shape="F" line="4"/>`));
+    expect(d.run(new EndClefCommand(1, 1, C3)).made).toBe("changed");
+    expect(voicesOf(d.score, 1)).toEqual(["n1 n2", "o1 [C3]"]);
+    expect(d.run(new EndClefCommand(1, 1, G)).made).toBe("removed");
+    expect(voicesOf(d.score, 1)).toEqual(["n1 n2", "o1"]);
+  });
+
+  it("refused, and nothing changed: a measure that is not the last (the clef is the next measure's), the clef already in force, a staff that is not there", () => {
+    const d = open(doc(V1, TWO, LAST, LOW));
+    const opened = d.snapshot();
+    expect(() => d.run(new EndClefCommand(0, 1, F))).toThrow(/the next measure's/);
+    expect(() => d.run(new EndClefCommand(1, 1, G))).toThrow(/already in force/);
+    expect(() => d.run(new EndClefCommand(1, 2, F))).toThrow(/no staff 2/);
+    expect(() => d.run(new EndClefCommand(5, 1, F))).toThrow(/no measure/);
+    expect(d.snapshot()).toBe(opened);
+    // …and the clef that IS written there, asked for again: no step that changes nothing
+    d.run(new EndClefCommand(1, 1, F));
+    const withF = d.snapshot();
+    expect(() => d.run(new EndClefCommand(1, 1, F))).toThrow(/already written there/);
+    expect(d.snapshot()).toBe(withF);
+  });
+
+  it("a measure added after it begins under it, and a clef picked at that measure changes this very element", () => {
+    const d = open(doc(V1, TWO, LAST, LOW));
+    d.run(new EndClefCommand(1, 1, F));
+    const id = clefEndingVoice(staffOf(d.score, 1))!.el.attrs["xml:id"];
+    d.run(new InsertMeasuresCommand(2, 1));
+    expect(d.score.measures.length).toBe(3);
+    expect(resolveContexts(d.score).map((c) => `${c.get(1)!.clef.shape}${c.get(1)!.clef.line}`)).toEqual(["G2", "G2", "F4"]);
+    expect(() => d.run(new EndClefCommand(1, 1, C3))).toThrow(/the next measure's/); // no longer the last: one way to write it
+    d.run(new ChangeContextCommand(2, { clef: C3, staffN: 1 }));
+    expect(voicesOf(d.score, 1)).toEqual(["n1 n2 [C3]", "o1"]);
+    expect(clefEndingVoice(staffOf(d.score, 1))!.el.attrs["xml:id"]).toBe(id);
+    expect(findAll(d.score.scoreEl, "clef").length).toBe(1);
+  });
+
+  it("it stays last: the last note shortened and the rest that fills it, a note entered on that rest, the last notes beamed by hand", () => {
+    const FIVE = `<note xml:id="n1" pname="c" oct="4" dur="4"/><note xml:id="n2" pname="d" oct="4" dur="4"/><note xml:id="n3" pname="e" oct="4" dur="4"/><note xml:id="n4" pname="f" oct="4" dur="4"/>`;
+    const d = open(doc(V1, TWO, FIVE, LOW));
+    d.run(new EndClefCommand(1, 1, F));
+    const last = () => voicesOf(d.score, 1)[0]!;
+    d.run(new ChangeDurationCommand("n4", "8", 0, frac(4, 4)));
+    expect(last()).toMatch(/ \[F4\]$/);
+    const filled = buildEventIndex(d.score).eventsAt(1, 1, 1);
+    expect(filled.length).toBe(5); // the eighth and the rest that fills its other half
+    const entered = d.run(new ReplaceEntryCommand(filled[4]!, { kind: "note", pname: "g", oct: 4, dur: "8" }, frac(4, 4)));
+    expect(last()).toMatch(/ \[F4\]$/);
+    d.run(new JoinBeamCommand(["n4", entered.enteredId!]));
+    expect(last()).toMatch(/ \[F4\]$/);
+    expect(clefEndingVoice(staffOf(d.score, 1))).not.toBeNull();
+    expect(["n1", "n4", entered.enteredId!].map(d.clefAt)).toEqual(["G2", "G2", "G2"]);
+  });
+});
+

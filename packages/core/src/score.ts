@@ -192,6 +192,42 @@ export function marksOn(measure: CoreElement, els: readonly CoreElement[]): Core
 }
 
 /**
+ * An ossia's marks as the FILE has them (2026-12-05; the third transcription
+ * round: a dynamic on an ossia note was drawn under the MAIN staff, and a
+ * fermata on its rest beside the main rest's): without `@staff`. An
+ * `<oStaff>` has no number of its own — the number a mark carried was the
+ * main staff's — and a reader draws a mark by the staff its `@staff` names.
+ * With none, Verovio draws it by the staff its note stands in, which is the
+ * small one (6.2, rendered: a dynamic, a fingering, a fermata, words, a
+ * tempo word, a hairpin, a slur, a tie, a trill, a breath mark, a pedal).
+ *
+ * Only a mark that NAMES its start note can go without: one placed by time
+ * is not drawn at all with no staff. So the second half of a swell keeps
+ * its number, and the first half keeps it too — the two stay together,
+ * under the main staff (a limit, logged). A mark that says ANOTHER staff
+ * was put by that staff on purpose, and keeps its word.
+ *
+ * Held, every mark has its staff's number, as every mark of the editor
+ * has: `staffedMarks` gives it back when a file is read.
+ */
+function fileMarks(marks: readonly CoreElement[], staffN: string): CoreElement[] {
+  const holder: CoreElement = { tag: "measure", attrs: {}, children: [...marks] };
+  return marks.map((m) => {
+    if (m.attrs["staff"] !== staffN || m.attrs["startid"] === undefined || swellPartner(holder, m)) return m;
+    const { staff: _staff, ...attrs } = m.attrs;
+    return { ...m, attrs };
+  });
+}
+function staffedMarks(marks: readonly CoreElement[], staffN: string): void {
+  for (const m of marks) {
+    if (m.attrs["staff"] !== undefined) continue;
+    // where a mark of the editor has it: after its id
+    const { "xml:id": id, ...rest } = m.attrs;
+    m.attrs = { ...(id !== undefined ? { "xml:id": id } : {}), staff: staffN, ...rest };
+  }
+}
+
+/**
  * An ossia in the file is taken apart when a score is built: the main
  * text's staff is the measure's own child, where the whole editor expects
  * it, and the alternative, with the marks that hang on it, is held beside
@@ -223,6 +259,7 @@ function liftOssias(score: CoreScore): void {
       const layers = childElements(oStaff).filter((c) => c.tag === "layer");
       for (const layer of layers) layer.tag = "oLayer"; // held: not the measure's text
       const marks = marksOn(measure, layers);
+      staffedMarks(marks, staff.attrs["n"] ?? "1");
       measure.children = measure.children.filter((c) => typeof c === "string" || !marks.includes(c));
       const more = childElements(ossia).filter((c) => c !== staff && c !== oStaff);
       score.ossias.set(staff, { attrs: { ...ossia.attrs }, layers, marks, staffAttrs: { ...oStaff.attrs }, ...(more.length ? { more } : {}) });
@@ -236,6 +273,7 @@ function liftOssias(score: CoreScore): void {
       const main = childElements(ossia).filter((c) => c.tag !== "oLayer");
       staff.children = staff.children.flatMap((c) => (c === ossia ? main : [c]));
       const marks = marksOn(measure, layers);
+      staffedMarks(marks, staff.attrs["n"] ?? "1");
       measure.children = measure.children.filter((c) => typeof c === "string" || !marks.includes(c));
       score.ossias.set(staff, { attrs: { ...ossia.attrs }, layers, marks });
     }
@@ -246,7 +284,8 @@ function liftOssias(score: CoreScore): void {
  * Run `fn` with every ossia back in the tree as a file has it — the
  * `<ossia>` in its staff's place in the measure, holding the alternative
  * as an `<oStaff>` and then the main text's `<staff>`, and its marks in
- * the measure — and take them out again, exactly. This is how the
+ * the measure, without a staff's number (`fileMarks`) — and take them out
+ * again, exactly. This is how the
  * document is SAVED; nothing else may see the tree in this state.
  */
 export function withOssias<T>(score: CoreScore, fn: () => T): T {
@@ -259,7 +298,7 @@ export function withOssias<T>(score: CoreScore, fn: () => T): T {
       // the alternative's voices are plain layers of its own small staff (shallow: only the tag differs)
       const oStaff: CoreElement = { tag: "oStaff", attrs: { ...(held.staffAttrs ?? { n: staff.attrs["n"] ?? "1" }) }, children: held.layers.map((l) => ({ ...l, tag: "layer" })) };
       const ossia: CoreElement = { tag: "ossia", attrs: { ...held.attrs }, children: [oStaff, ...(held.more ?? []), staff] };
-      measure.children = [...before.map((c) => (c === staff ? ossia : c)), ...held.marks];
+      measure.children = [...before.map((c) => (c === staff ? ossia : c)), ...fileMarks(held.marks, staff.attrs["n"] ?? "1")];
       undo.push(() => {
         measure.children = before;
       });

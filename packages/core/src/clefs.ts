@@ -147,12 +147,37 @@ export function clefInForceAt(staff: CoreElement, eventId: string, not: CoreElem
  * there), else the last one that took effect in it. Null: none here.
  */
 export function clefAtEnd(staff: CoreElement): CoreElement | null {
+  return clefEndingVoice(staff)?.el ?? lastClefInside(staff);
+}
+
+/**
+ * The `<clef>` that ENDS a voice of this staff's measure — no event after
+ * it — with the element it is a child of: the change at the next barline,
+ * or, in the piece's last measure, the clef a da capo goes back to. Null:
+ * none.
+ */
+export function clefEndingVoice(staff: CoreElement): { el: CoreElement; parent: CoreElement } | null {
   if (!hasClef(staff)) return null;
   let trailing: CoreElement | null = null;
   for (const layer of layersOf(staff)) {
     for (const c of timesIn(layer).clefs) if (c.moment === null && !isClefCopy(c.el)) trailing = c.el;
   }
-  if (trailing) return trailing;
+  if (!trailing) return null;
+  const parentOf = (el: CoreElement): CoreElement | null => {
+    for (const c of childElements(el)) {
+      if (c === trailing) return el;
+      const hit = parentOf(c);
+      if (hit) return hit;
+    }
+    return null;
+  };
+  const parent = parentOf(staff);
+  return parent ? { el: trailing, parent } : null;
+}
+
+/** The last `<clef>` that took effect INSIDE this staff's measure, in any voice (one that ends a voice is not one of them). Null: the measure's own clef holds to its end. */
+export function lastClefInside(staff: CoreElement): CoreElement | null {
+  if (!hasClef(staff)) return null;
   const all = timeline(staff);
   return all[all.length - 1]?.el ?? null;
 }

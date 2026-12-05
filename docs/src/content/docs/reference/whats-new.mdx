@@ -11,6 +11,115 @@ A user-facing digest. The full engineering record — every phase, every fix, ev
 probed Verovio behaviour — lives in
 [CHANGELOG.md](https://github.com/vibetuned/battuta/blob/main/CHANGELOG.md).
 
+## 1.4.0 — 2026-12-05
+
+Two albums were typed into battuta through its own keys to find what it could
+not write: Schumann's *Album für die Jugend* and Concone's fifty lessons op. 9,
+93 pieces. This release is what they asked for.
+
+### New
+
+- **Pickups and short measures**: <kbd>alt</kbd> + <kbd>c</kbd> cuts the
+  caret's measure to what it holds — an upbeat, numbered 0, or a short close
+  before a repeat — and two short measures that fill one bar count as one.
+  [Structure →](../../guide/structure/#pickups-and-short-measures)
+- **Barlines**: <kbd>alt</kbd> + <kbd>l</kbd> makes the measure's barline
+  double or final, or puts one inside the measure before the caret's note.
+  The meter select has **C** and **¢**.
+  [Structure →](../../guide/structure/#barlines)
+- **A clef inside a measure**, written before the caret's note; a clef
+  before the piece's first note; and a clef after its last note, the one a
+  da capo or a dal segno goes back to.
+  [Structure →](../../guide/structure/#clef-key-and-meter)
+- **Beams the way the print has them**: the automatic beams follow the meter;
+  <kbd>alt</kbd> + <kbd>b</kbd> on a selection in one voice puts those notes
+  under one beam, with the rests between them, and over one barline too;
+  <kbd>alt</kbd> + <kbd>shift</kbd> + <kbd>b</kbd> breaks a beam before the
+  caret's note. [Rhythm →](../../guide/rhythm/#one-beam-and-a-break)
+- **Notes drawn on the other staff**: a run of one hand that climbs into the
+  other staff, the rests between its notes with it, and one note of a chord
+  by itself. [Rhythm →](../../guide/rhythm/#across-the-staves)
+- **Hidden rests** (<kbd>u</kbd>) for a voice that is there for part of a
+  measure; on a note of a tuplet the same key hides the tuplet's number.
+  [Structure →](../../guide/structure/#a-voice-for-part-of-a-measure)
+- **Small notes**: a grace note can be a chord or stand before one, several
+  make a group, and <kbd>shift</kbd> + <kbd>m</kbd> writes the small note
+  *after* a note. [Rhythm →](../../guide/rhythm/#grace-notes)
+- **A third dot, the double flat** (<kbd>shift</kbd> + <kbd>v</kbd>), **a
+  note under its other name** (<kbd>j</kbd>: G♯ ↔ A♭), and one note of a
+  chord moved by an octave (<kbd>shift</kbd> + <kbd>j</kbd>).
+  [Note entry →](../../guide/note-entry/#the-other-name-of-a-note)
+- **Every dynamic, in a grid** on <kbd>alt</kbd> + <kbd>p</kbd>: *pp* to
+  *fff*, *fp*, *sfp*, *sf*, *sfz*, *fz*, *rf*, *rinf*, *rfz*, a hairpin or a
+  swell under a single note, and a hairpin that starts or ends inside a
+  note. A hairpin over a selection can now begin or end on a rest, and run
+  between two voices or two staves.
+  [Marks →](../../guide/marks/#every-dynamic-the-grid)
+- **The other side of the staff**: <kbd>k</kbd> turns a fingering, a
+  fermata, a dynamic, a hairpin, words, an articulation, a slur, a tie, a
+  tuplet's number or a stem to the other side, and asks which when the note
+  has several. New fingerings go below for the left hand and the lower voice.
+  [Marks →](../../guide/marks/#the-other-side-of-the-staff)
+- **Words**: two lanes in the status bar's lane box, a direction below the
+  staff (*dolce*, *cresc.*) and a tempo word above it (*Lento*);
+  <kbd>q</kbd> draws the dashed line after a direction.
+  [Marks →](../../guide/marks/#words-directions-and-tempo)
+- **A tempo that changes inside the piece**: the **+** beside the tempo
+  button writes a metronome mark at the caret's note, and playback follows it.
+  [Playback →](../../guide/playback/#a-tempo-that-changes-inside-the-piece)
+- **More marks**: breath marks and caesuras (<kbd>y</kbd>); fingers in a row
+  over one note (<kbd>shift</kbd> + <kbd>k</kbd>); a tie between two voices;
+  a slur or a tie open at one end, for a repeat or an ending
+  (<kbd>alt</kbd> + <kbd>s</kbd>, <kbd>alt</kbd> + <kbd>t</kbd>); a line
+  from note to note (<kbd>shift</kbd> + <kbd>l</kbd>); a bracket beside a
+  chord (<kbd>z</kbd>); editorial parentheses and a dashed hairpin
+  (<kbd>)</kbd>); an accidental above an ornament and a tremolo's slashes
+  (<kbd>shift</kbd> + <kbd>w</kbd>); a fermata over the barline
+  (<kbd>shift</kbd> + <kbd>h</kbd>); Ped. and ✱ on a single note.
+  [Marks →](../../guide/marks/)
+- **An ossia**: an alternative for one staff of a measure, drawn small above
+  it, swapped in with a click to be edited, and printed by the page view.
+  [Structure →](../../guide/structure/#an-ossia)
+- **The score's texts**: beside the title, a subtitle, a dedication, the
+  composer and a footnote for the first page.
+  [Structure →](../../guide/structure/#the-score-title)
+
+### Changed
+
+- **The pitch you enter is the pitch that is saved.** A MIDI key keeps its
+  pitch whatever the measure has before it; an edit never changes the pitch
+  of a note it does not touch; an accidental battuta wrote for you goes
+  again when it is no longer needed; a tied note prints no accidental of its
+  own. [Files →](../../guide/files/#sounding-accidentals)
+- **Marks go with their notes** when measures are copied, pasted or
+  duplicated, and stay behind when their note does not come.
+- **Saving does not lose work.** A restored tab whose file changed while
+  battuta was closed is settled when it is restored: reloaded if you had
+  nothing unsaved, asked once if you had.
+  [Files →](../../guide/files/#external-changes)
+- **In the desktop app battuta saves without asking only where you pointed
+  it.** After updating from 1.3.0, the folder view asks for its folder once
+  more, and battuta names the restored tabs it could not check against their
+  files. [Files →](../../guide/files/#saving)
+- The dot key goes one → two → three → none. A triplet is made where the
+  caret stands, and a grace note takes no time from its measure.
+- A click in the middle of a half note or a whole note selects that note,
+  also when another voice has a note beside it.
+- A long selection is about ten times cheaper to work with.
+- The keyboard shortcut editor asks before it takes a key that another
+  action has.
+- On a tablet, every new action has a named button on the on-screen panel,
+  and every box that asks a question can be answered by a tap.
+
+### For plugin authors
+
+- `@battuta/api` **1.3.13**: the command message `core.setWords` and the
+  query `wordsAt`, for a direction or a tempo word at an event.
+  [Writing a plugin →](../writing-a-plugin/)
+- A new bundled plugin, **Words** (`@battuta/plugin-words` 1.0.0): the two
+  lanes above, written against the API alone. The folder view and the
+  on-screen keyboard are 1.2.1. [Plugins →](../plugins/)
+
 ## 1.3.0 — 2026-11-12
 
 ### New

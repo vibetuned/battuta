@@ -314,4 +314,63 @@ ${m(3, `<note xml:id="z" pname="g" oct="4" dur="2"/>`, `<note xml:id="zz" pname=
     count(after, "beamSpan") === 0 && count(after, "beam") === 7 && count(after, "flag") === 2);
 }
 
+// --- An ossia's marks, DRAWN (2026-12-05; the third round: a dynamic on an ossia note stood under the MAIN staff, a fermata on its rest beside the main rest's) ---
+{
+  const core = await import("../packages/core/dist/index.js");
+  const { serialize, withOssias, buildEventIndex } = core;
+  const xml = (marks) => `<?xml version="1.0"?>
+<mei xmlns="http://www.music-encoding.org/ns/mei" meiversion="5.0"><music><body><mdiv><score>
+<scoreDef meter.count="4" meter.unit="4" keysig="0"><staffGrp symbol="brace"><staffDef n="1" lines="5" clef.shape="G" clef.line="2"/><staffDef n="2" lines="5" clef.shape="F" clef.line="4"/></staffGrp></scoreDef>
+<section><measure n="1" xml:id="om1">
+<ossia xml:id="oss"><oStaff n="1"><layer n="1"><note xml:id="oo1" pname="e" oct="5" dur="2"/><rest xml:id="oo2" dur="2"/></layer></oStaff>
+<staff n="1"><layer n="1"><note xml:id="on1" pname="c" oct="5" dur="2"/><rest xml:id="on2" dur="2"/></layer></staff></ossia>
+<staff n="2"><layer n="1"><note xml:id="ob1" pname="c" oct="3" dur="1"/></layer></staff>
+${marks}
+</measure></section></score></mdiv></body></music></mei>`;
+  // as battuta wrote them until now: every mark with the main staff's number
+  const OLD = `<dynam xml:id="odm" staff="1" startid="#on1">p</dynam><dynam xml:id="odo" staff="1" startid="#oo1">f</dynam><fermata xml:id="ofm" staff="1" startid="#on2"/><fermata xml:id="ofo" staff="1" startid="#oo2"/>`;
+  const ys = (el) => {
+    const out = [];
+    (function walk(n) {
+      if (n.nodeType !== 1) return;
+      for (const a of ["d", "points"]) { const v = n.getAttribute(a); if (v) { const nums = v.match(/-?[\d.]+/g).map(Number); for (let i = 1; i < nums.length; i += 2) out.push(nums[i]); } }
+      const m = /translate\(\s*-?[\d.]+[ ,]+(-?[\d.]+)/.exec(n.getAttribute("transform") ?? ""); if (m) out.push(Number(m[1]));
+      if (n.getAttribute("y")) out.push(Number(n.getAttribute("y")));
+      for (let c = n.firstChild; c; c = c.nextSibling) walk(c);
+    })(el);
+    return out;
+  };
+  /** Where each mark stands against the two staves: "above the ossia", "under the ossia" (between the two), "under the main staff" … */
+  const places = (mei) => {
+    toolkit.setOptions({ pageWidth: 2100, pageHeight: 2970, scale: 40, adjustPageHeight: true, breaks: "auto" });
+    toolkit.loadData(mei);
+    const svg = new DOMParser().parseFromString(toolkit.renderToSVG(1), "image/svg+xml");
+    toolkit.setOptions(TILE_OPTIONS);
+    const gs = [...svg.getElementsByTagName("g")];
+    const lines = (g) => [...g.childNodes].filter((c) => c.nodeName === "path").flatMap(ys);
+    const small = lines(gs.find((g) => g.getAttribute("class") === "oStaff"));
+    const main = lines(gs.filter((g) => g.getAttribute("class") === "staff")[0]);
+    const where = (id) => {
+      const g = gs.find((x) => x.getAttribute("id") === id);
+      const v = g ? ys(g) : [];
+      if (!v.length) return "not drawn";
+      const y = (Math.min(...v) + Math.max(...v)) / 2;
+      return y < Math.min(...small) ? "above the ossia" : y <= Math.max(...small) ? "in the ossia" : y < Math.min(...main) ? "under the ossia" : y <= Math.max(...main) ? "in the main staff" : "under the main staff";
+    };
+    return Object.fromEntries(["odm", "odo", "ofm", "ofo"].map((id) => [id, where(id)]));
+  };
+  const wrap = (scoreXml) => `<?xml version="1.0"?><mei xmlns="http://www.music-encoding.org/ns/mei" meiversion="5.0"><music><body><mdiv>${scoreXml}</mdiv></body></music></mei>`;
+  const old = places(xml(OLD));
+  check(`the file as it was written until now, for the record: the ossia's dynamic stands ${old.odo} and its fermata ${old.ofo} — both by the main staff`, old.odo === "under the main staff" && old.ofo !== "above the ossia");
+  const s = buildScore(fromDom(new DOMParser().parseFromString(xml(OLD), "application/xml").documentElement));
+  const saved = () => wrap(withOssias(s, () => serialize(s.scoreEl)));
+  const now = places(saved());
+  check(`read and saved, the same marks name no staff, and each is drawn by the staff its note stands in: the ossia's dynamic ${now.odo}, its fermata ${now.ofo}; the main text's dynamic ${now.odm}, its fermata ${now.ofm}`,
+    now.odo === "under the ossia" && now.ofo === "above the ossia" && now.odm === "under the main staff" && now.ofm === "under the ossia");
+  // the other way round: swapped, the marks that were the main text's are the ones drawn by the small staff
+  new core.SwapOssiaCommand(0, 1).apply({ score: s, index: buildEventIndex(s) });
+  const swapped = places(saved());
+  check(`swapped, the two texts change staves and each takes its marks along: what was the main text's dynamic stands ${swapped.odm}, what was the ossia's ${swapped.odo}`, swapped.odm === "under the ossia" && swapped.odo === "under the main staff" && swapped.ofm === "above the ossia");
+}
+
 process.exit(failures ? 1 : 0);

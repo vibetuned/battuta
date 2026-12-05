@@ -584,6 +584,17 @@ export class DocumentSession {
     this.execute(cmd);
     return cmd.made!;
   }
+  /**
+   * The clef AFTER the piece's last note, before the last barline (the
+   * user, 2026-12-05: "mainly … when we have a da capo or a da segno") —
+   * the clef the music goes back to. Asked for the clef the last note is
+   * under, the clef written there is taken away.
+   */
+  clefAfterLast(measureIndex: number, staffN: number, clef: ClefSpec): "set" | "changed" | "removed" {
+    const cmd = new (rare().EndClefCommand)(measureIndex, staffN, clef);
+    this.execute(cmd);
+    return cmd.made!;
+  }
   /** The clef a reader is under at an event — its measure's, or one written before it in its voice. */
   clefAt(eventId: string): ClefContext | null {
     return clefInForce(this.score, this.contexts, this.index, eventId);

@@ -50,7 +50,7 @@ battuta is a music notation editor that works the way a text editor does: a care
 
 • Arrange in blocks: select measures and staves, copy them, paste them into another staff or another score, transpose them.
 
-• Ties, slurs, articulations, ornaments, dynamics, hairpins, pedal and fingering; tuplets and grace notes; lyrics, chord symbols and Roman numerals.
+• Ties, slurs, articulations, ornaments, dynamics, hairpins, pedal, fingering and breath marks, each on the side of the staff you choose; tuplets, grace notes, pickups and an ossia; words and tempo changes; lyrics, chord symbols and Roman numerals.
 
 • Repeats, voltas, segno and coda, with playback that takes the jumps you wrote, on the built-in piano or on your own MIDI instrument or app.
 
@@ -76,7 +76,7 @@ battuta is a music notation editor that works the way a text editor does: a care
 
 • Arrange in blocks: select measures and staves, copy them, paste them into another staff or another score, transpose them.
 
-• Ties, slurs, articulations, ornaments, dynamics, hairpins, pedal and fingering; tuplets and grace notes; lyrics, chord symbols and Roman numerals.
+• Ties, slurs, articulations, ornaments, dynamics, hairpins, pedal, fingering and breath marks, each on the side of the staff you choose; tuplets, grace notes, pickups and an ossia; words and tempo changes; lyrics, chord symbols and Roman numerals.
 
 • Repeats, voltas, segno and coda, with playback that takes the jumps you wrote, on the built-in piano or on your own MIDI instrument or app.
 
@@ -105,6 +105,36 @@ The App Store's promotional text and keywords, and Google Play's tags:
 release → *Release notes*), 500 characters per language, between language
 tags, pasted as is. **App Store** — *What's New in This Version* (4,000
 characters), asked from the second version on.
+
+### 1.4.0 — the Album
+
+Google Play (461 characters):
+
+```
+<en-US>
+New in 1.4: battuta writes a piano book as it is printed. Pickups and short measures, double and final barlines, a clef inside a measure, beams by hand and over a barline. Every dynamic in a grid, hairpins under a single note, marks on either side of the staff, breath marks, words and tempo changes, an ossia, a composer line and a footnote. The pitch you enter is always the pitch that is saved, and every new action has a named button on the on-screen panel.
+</en-US>
+```
+
+App Store:
+
+```
+battuta now writes a book of piano pieces as it is printed. Two albums, 93 pieces, were typed into it to find what was missing.
+
+• Pickups and short measures, double and final barlines, and a barline or a clef inside a measure.
+
+• Beams as the print has them: by the meter, by hand, and over a barline.
+
+• Every dynamic in a grid, hairpins under a single note or ending inside one, and marks on the side of the staff you choose: fingerings, slurs, ties, articulations and stems.
+
+• Words under the staff and tempo words above it, tempo changes inside a piece, breath marks, hidden rests, and an ossia.
+
+• A subtitle, a dedication, the composer and a footnote for the first page.
+
+• The pitch you enter is always the pitch that is saved, and a score whose file changed while battuta was closed is settled when it is restored.
+
+• Every new action has a named button on the on-screen panel.
+```
 
 ### 1.3.0 — the stylus
 
@@ -171,6 +201,11 @@ rulers over the Melodie, zoomed in (a browser has no pen: the stylus's
 commands are answered and a stroke replayed through the shell's event —
 the cross is the app's). For 1.3.0, put `06-pen` first in both tablet
 galleries: it is the release.
+
+For 1.4.0 the scenes and their order are the same, made again from the
+1.4.0 tree (2026-12-05): the header has the **+** beside the tempo, and the
+on-screen panel the new actions' buttons (*hide*, *respell*, *chord note*).
+Nothing of the release is a scene of its own.
 
 | Folder | Size | For |
 |---|---|---|

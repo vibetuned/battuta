@@ -9,8 +9,9 @@ Each phase ends in something usable day-to-day; nothing in a later phase is requ
 > context bar, playback to MIDI devices).** Plans, exit criteria,
 > triage and progress notes live in [CHANGELOG.md](CHANGELOG.md).
 > **Phase 9 below shipped as 1.0.0, Phase 10 — tablets — as 1.2.0,
-> Phase 11 — the stylus — as 1.3.0. Phase 12 — hardening — is the open
-> one.** Still carried into Phase 9 from earlier
+> Phase 11 — the stylus — as 1.3.0, Phase 12 — hardening — and Phase 14 —
+> the Album — together as 1.4.0. Phase 13 — correction — is proposed, not
+> decided.** Still carried into Phase 9 from earlier
 > rounds: live (rather than save-time) file watching, which ships in
 > the folder-view slice; splice-at-caret and overlay-as-new-layer paste
 > policies; split view; MusicXML *export* (no Verovio support — needs
@@ -1380,6 +1381,113 @@ as the four gestures named above. Neither the stale-naturals rule nor
 the rows were checked against a replay of the transcribers' driver —
 the first rests on a mechanism I reproduced, the rows on their own
 tests and pages.
+
+**The third round, and the release (2026-12-05).** The campaign was run
+again by the user's transcribers on the build of everything above: 93
+pieces, every note in, the accidentals check at none missing, none extra
+and none printed again after a tie, nothing worse than before. The user:
+"I think we are in good shape we only need to check for the blocking
+parts and I think we can create a new release". Read by one rule — the
+saved file says something other than what was entered, something is
+lost, the app fails, or something that worked stopped working — the
+report has ONE blocking finding: an ossia's marks were written with the
+main staff's number and drawn there. They are written without one now,
+and drawn by the small staff. Closed with it, small: the flip key on the
+end note of a slur that came over the barline; a click in the middle of
+a half note's head, which went to another voice's note; 𝄪 typed into
+the words. Said and not changed: a rest that leads a tuplet goes under a
+hand beam with its tuplet. The rest of the report is gaps, and stays
+logged (the CHANGELOG has the list). The startup bundle: 492.4 kB of
+500, 7.6 kB of room, the ceiling where it was.
+
+Phases 12 and 14 are released together as **1.4.0**: nothing was tagged
+between them, and Phase 12's own text held its versions "until the
+phase is released".
+
+*Mine, to veto:*
+- the number, 1.4.0 — a phase's release has been a minor one each time;
+- the folder view and the on-screen keyboard move to 1.2.1: both changed
+  since 1.2.0, and Phase 12 said the folder view's version "moves with
+  the release". The other plugins keep theirs, Words is new at 1.0.0,
+  `@battuta/api` stays 1.3.13;
+- the store texts name "words": on a tablet the text of a lane comes
+  from a hardware keyboard only (read in the code, then seen on both
+  tablets, below), as lyrics, chord symbols and Roman numerals have
+  since 1.2.0, and the descriptions have named those since then;
+- a swell on one note of an ossia is still drawn under the main staff:
+  its second half is placed by time, which no reader draws on the small
+  staff, and the two halves were kept together (none in the 93 pieces);
+- the print's beam over a rest-led triplet pair — from the first note —
+  can be written as a `<beamSpan>` inside the measure (rendered) and is
+  not built.
+
+**The user, 2026-12-05,** to the hand-over's five questions (words in
+the store texts; a lane not left by touch alone; the numbers; the
+triplet's beam; where `FIXES.md` is): "ok for the 5 point the tablet
+with be a limited version so that is ok". Read by me as: the first four
+stand as built; the fifth was a question and is still open.
+
+**The tablets (2026-12-05, once, with the release).** Debug builds of
+this tree, installed over the apps on both tablets; the user's scores
+listed before and after, the same. The hand-over's fifteen-item
+checklist, run this time from here at the user's word ("can you install
+and make the 15 checklist, you can use adb and the device hub for the
+check"), every action a tap, on a score made for the run. The Galaxy:
+finger taps through adb, each result read from the score in the
+WebView, 15 of 15 — the text of two items sent as key events once the
+system's keyboard was up, not typed on its keys; its session and
+settings back as they were. The iPad: in-memory storage, taps through
+the screen view of Xcode's Device Hub, each result read from the iPad's
+own screenshots, text typed on its own on-screen keyboard, 15 of 15;
+nothing of the run stored, and a plain launch afterwards showed the
+user's two tabs as before. The changelog has the items one by one.
+
+*Found, not fixed — nothing of the app was changed in the run:*
+- a notice lies over the lower row of the on-screen panel for six
+  seconds or until its × is tapped, and what it covers cannot be tapped
+  meanwhile (the Galaxy's shift latch, twice);
+- the notices and the dynamics grid's hint name keys a tablet does not
+  have;
+- the panel's **input** turns note input on and not off (seen on the
+  iPad; in the code the `i` key does the same on a desktop);
+- on the iPad: the arrow of **flip ↕** is drawn as an emoji, and the
+  strip of buttons keeps moving for about a second after a swipe, so a
+  tap in that second lands on a neighbour.
+
+*Not seen:* the pen; the Galaxy's on-screen keyboard keys; a tablet
+with a hardware keyboard attached; on the iPad, the file itself.
+
+**A clef after the piece's last note (2026-12-05, after the tablets'
+run).** The user: "I final think I will like to add before the release
+is the ability to add a change of key at the end of the last measure,
+this will be mainly do when we have a da capo or a da segno" — and
+then: "I mean a clef". Built as the other end of "before the 1st note":
+with the caret on a staff's last note of the piece the clef select has a
+group "after the last note", and a clef of it is written after that
+note, before the last barline — the clef the music goes back to. The
+file has nothing new: it is the clef that ends a voice, which a change
+at a barline already is, and Verovio draws it there. It is part of
+1.4.0 and the number does not move. The tablets' builds are of the tree
+before it; they were not made again and the checklist was not run
+again. The startup bundle: 493.3 kB of 500.
+
+*Mine, to veto:*
+- one home for it, the end of the staff's first voice, whichever voice
+  the caret is in;
+- the last measure only: anywhere else the clef after a measure's last
+  note is the next measure's — set on that measure's first note, drawn
+  in the same place;
+- taken away by choosing, in the group, the clef in force there — as
+  the first-note group does.
+
+*Outside it:* a D.C. or D.S. in a measure that is not the last cannot
+show a clef other than the one the next measure begins under. A key
+signature or a meter after the last note (the first wording) is not
+built.
+
+**Still not done:** the transcribers' file (`FIXES.md`) was not in
+their folder on 2026-12-05 and has none of this round, nor the clef
+after the last note.
 
 ### Exit criteria
 

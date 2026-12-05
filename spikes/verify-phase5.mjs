@@ -3188,6 +3188,56 @@ ${m(10, ["f5", "e5", "d5", "c5", "b4", "a4"].map((p, i) => `<note xml:id="k${i +
     groupAtFirst && !groupElsewhere && firstClef.own && firstClef.before && /^clef set before the first note, after the staff's own/.test(firstSaid) && firstDrawn === 1 && firstGone);
   await unwind();
 
+  // a clef AFTER the piece's last note (the user, 2026-12-05: at the end of the last measure, for a da capo or a dal
+  // segno): the clef select's group "after the last note", only with the caret there; written after the note, drawn
+  // before the last barline; nothing before it reads it; the last note's own clef chosen there takes it away
+  const endGroupThere = () => page.evaluate((s) => !!document.querySelector(`${s} optgroup[label="after the last note"]`), clefSel);
+  await at("k1"); // the last measure, not its last note
+  const endGroupEarlier = await endGroupThere();
+  await at("g6"); // the last note of the measure before
+  const endGroupBefore = await endGroupThere();
+  await at("k6");
+  await page.waitForFunction((s) => !!document.querySelector(`${s} optgroup[label="after the last note"]`), clefSel, { timeout: 5000 }).catch(() => null);
+  const endGroupAtLast = await endGroupThere();
+  await page.selectOption(clefSel, "last:F4");
+  await depthIs(1);
+  const endClef = await page.evaluate(() => {
+    const s = window.__SESSION__;
+    const x = s.saveDocument().replace(/>\s+</g, "><");
+    const under = s.clefAt("k6");
+    return { after: /<note xml:id="k6"[^>]*\/>(?:<\/beam>)?<clef [^>]*shape="F"[^>]*line="4"[^>]*\/><\/layer>/.test(x), clefs: (x.match(/<clef /g) ?? []).length, lastNoteUnder: under ? `${under.shape}${under.line}` : null };
+  });
+  const endSaid = await said();
+  await page.waitForFunction(() => document.querySelectorAll('.tile[data-index="9"] svg g.layer g.clef').length === 1, null, { timeout: 15000 }).catch(() => null);
+  const endDrawn = await page.evaluate(() => {
+    const tile = document.querySelector('.tile[data-index="9"] svg');
+    const clefs = [...(tile?.querySelectorAll("g.layer g.clef") ?? [])];
+    const head = tile?.querySelector('g[id="k6"] g.notehead')?.getBoundingClientRect();
+    return { count: clefs.length, afterTheNote: clefs.length === 1 && !!head && clefs[0].getBoundingClientRect().left > head.right };
+  });
+  await at("k6");
+  await page.selectOption(clefSel, "last:F4"); // the clef written there, asked for again (the box shows the note's own): refused, no step for nothing
+  await page.waitForFunction(() => /already written there/.test(document.querySelector("[data-notice]")?.textContent ?? ""), null, { timeout: 5000 }).catch(() => null);
+  const endAgain = { said: await said(), depth: await depthNow() };
+  await at("z5"); // the lower staff's one note of that measure is its first and its last: the group is there too
+  const endGroupOtherStaff = await endGroupThere();
+  await at("k6");
+  await page.selectOption(clefSel, "last:C3");
+  await depthIs(2);
+  const endChanged = await page.evaluate(() => { const x = window.__SESSION__.saveDocument(); return (x.match(/<clef /g) ?? []).length === 1 && /<clef [^>]*shape="C"[^>]*line="3"/.test(x); });
+  await at("k6");
+  await page.selectOption(clefSel, "last:G2");
+  await depthIs(3);
+  const endGone = await page.evaluate(() => !/<clef /.test(window.__SESSION__.saveDocument()));
+  const endGoneSaid = await said();
+  await at("k6");
+  await page.selectOption(clefSel, "last:G2"); // nothing there now, and it is the clef in force: refused, said, nothing written
+  await page.waitForFunction(() => /refused/.test(document.querySelector("[data-notice]")?.textContent ?? ""), null, { timeout: 5000 }).catch(() => null);
+  const endRefused = await said();
+  check(`with the caret on the piece's last note the clef select has a group "after the last note" (${endGroupAtLast}; on the other staff's last note ${endGroupOtherStaff}; earlier in the measure ${endGroupEarlier}; on the measure before's last note ${endGroupBefore}); its bass clef is written after the note and the note stays under its own (${JSON.stringify(endClef)}; "${endSaid.slice(0, 40)}…"), drawn once, after the note (${JSON.stringify(endDrawn)}); the same clef asked for again is refused and makes no step (${JSON.stringify(endAgain)}); another clef there replaces it (${endChanged}); the last note's own takes it away (${endGone}; "${endGoneSaid.slice(0, 44)}"), and asked again is refused ("${endRefused.slice(0, 60)}"; depth ${await depthNow()})`,
+    endGroupAtLast && endGroupOtherStaff && !endGroupEarlier && !endGroupBefore && endClef.after && endClef.clefs === 1 && endClef.lastNoteUnder === "G2" && /^clef set after the last note, before the barline/.test(endSaid) && endDrawn.count === 1 && endDrawn.afterTheNote && /clef change refused: that clef is already written there/.test(endAgain.said) && endAgain.depth === 1 && endChanged && endGone && /^the clef after the last note is removed/.test(endGoneSaid) && /clef change refused: that is the clef already in force there/.test(endRefused) && (await depthNow()) === 3);
+  await unwind();
+
   // a tempo change PLAYED and NOT PRINTED: "(72)" in the + box; the piece's own tempo box refuses it and says where it goes
   await at("h");
   await page.locator("[data-tempo-at-button]").click();
@@ -3321,6 +3371,58 @@ check(`its staff count reads correctly (${await stavesLabel()})`, (await stavesL
   check(`no duplicate ids after editing a re-saved file (${idReport.total} ids)`, idReport.dups.length === 0);
   check("the caret is really in the new measure (no id aliasing)", idReport.caretMeasure === 2);
   check(`fresh measures carry no foreign slurs or dynamics ([${idReport.strays}])`, idReport.strays.length === 0);
+}
+
+// --- 7z3. A click in the MIDDLE of a hollow notehead (the third transcription round, 2026-12-05): a half note's
+// head is not painted there, so the click met nothing and went to the nearest event BOX — which counts the stem,
+// and reached for the other voice's note on the same beat. A tie between two voices was refused for it. ---
+{
+  const { mkdtempSync, writeFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const m = (n, v1, v2) => `<measure n="${n}" xml:id="k-m${n}"><staff n="1"><layer n="1">${v1}</layer><layer n="2">${v2}</layer></staff></measure>`;
+  const CLICK = `<?xml version="1.0" encoding="UTF-8"?>
+<mei xmlns="http://www.music-encoding.org/ns/mei" meiversion="5.0"><meiHead><fileDesc><titleStmt><title>Click</title></titleStmt><pubStmt/></fileDesc></meiHead><music><body><mdiv><score>
+<scoreDef meter.count="4" meter.unit="4" keysig="0"><staffGrp><staffDef n="1" lines="5" clef.shape="G" clef.line="2"/></staffGrp></scoreDef>
+<section>
+${m(1, `<note xml:id="ka1" pname="e" oct="5" dur="2"/><note xml:id="ka2" pname="d" oct="5" dur="2"/>`, `<rest xml:id="kb1" dur="2"/><note xml:id="kb2" pname="e" oct="5" dur="2"/>`)}
+${m(2, `<note xml:id="kc1" pname="b" oct="4" dur="1"/>`, `<chord xml:id="kd1" dur="1"><note xml:id="kd1a" pname="e" oct="4"/><note xml:id="kd1b" pname="g" oct="4"/></chord>`)}
+</section></score></mdiv></body></music></mei>`;
+  const dir = mkdtempSync(join(tmpdir(), "battuta-click-"));
+  writeFileSync(join(dir, "click.mei"), CLICK);
+  await page.setInputFiles('input[type="file"]', join(dir, "click.mei"));
+  await page.waitForFunction(() => document.querySelector('.tile svg g[id="ka1"]') && window.__SESSION__.stack.undoDepth === 0 && window.__SESSION__.index.byId.has("kd1"), null, { timeout: 60000 });
+  await page.waitForTimeout(600); // the rows settle: the points below are read once
+  /** The middle of a note's head, what is painted there, and where the caret is after a click on it. */
+  const middle = async (id, shift = false) => {
+    const at = await page.evaluate((id) => {
+      const r = document.querySelector(`.tile svg g[id="${id}"]`).querySelector("g.notehead").getBoundingClientRect();
+      const [x, y] = [r.left + r.width / 2, r.top + r.height / 2];
+      let hit = document.elementFromPoint(x, y)?.closest("g[id]") ?? null;
+      while (hit && !window.__SESSION__.index.byId.has(hit.id)) hit = hit.parentElement?.closest("g[id]") ?? null;
+      return { x, y, painted: hit?.id ?? null };
+    }, id);
+    if (shift) await page.keyboard.down("Shift");
+    await page.mouse.click(at.x, at.y);
+    if (shift) await page.keyboard.up("Shift");
+    await page.waitForTimeout(120);
+    return { painted: at.painted, caret: await page.evaluate(() => document.querySelector("main").dataset.caret) };
+  };
+  const b2 = await middle("kb2");
+  check(`the middle of a half note's head is not painted (under the pointer: ${b2.painted ?? "no note"}) — and the click is still that note's: the lower voice's E, not the upper voice's D beside it (caret ${b2.caret})`, b2.painted === null && b2.caret === "kb2");
+  const a2 = await middle("ka2");
+  check(`… and the upper voice's D, clicked in ITS middle, is the upper voice's (caret ${a2.caret})`, a2.caret === "ka2");
+  const whole = await middle("kc1");
+  check(`a whole note beside another voice's chord: its own (caret ${whole.caret})`, whole.caret === "kc1");
+  const chordNote = await middle("kd1b");
+  check(`the head of a chord's note is the chord's (caret ${chordNote.caret})`, chordNote.caret === "kd1");
+  // the gesture the round could not make: the upper voice's E tied to the lower voice's — click one, shift-click the other, t
+  await middle("ka1");
+  const end = await middle("kb2", true);
+  await page.keyboard.press("t");
+  const tied = await page.waitForFunction(() => window.__SESSION__.stack.undoDepth === 1, null, { timeout: 5000 }).then(() => true).catch(() => false);
+  const tie = await page.evaluate(() => window.__SESSION__.score.measures[0].children.filter((c) => typeof c !== "string" && c.tag === "tie").map((c) => `${c.attrs.startid}→${c.attrs.endid}`).join(" "));
+  check(`the tie from one voice to the other is made by clicking its two notes (shift-click landed on ${end.caret}; ${tie || `no tie — ${await page.evaluate(() => document.querySelector("[data-notice]")?.textContent ?? "no notice")}`})`, tied && end.caret === "kb2" && tie === "#ka1→#kb2");
 }
 
 } finally {

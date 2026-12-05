@@ -196,6 +196,25 @@ describe("the key protocol", () => {
     expect(step.active()).toBe(false);
   });
 
+  // The third transcription round (2026-12-05): 𝄪 typed into the words was dropped — a string counts it as two.
+  it("a character beyond U+FFFF is ONE character: 𝄪 is taken, Backspace takes it whole, and it is written whole", () => {
+    const doc = fakeDocument(["note", "note"]);
+    const { store, executed } = makeStore(doc);
+    store.register(lyricsLike(doc));
+    store.open("lyrics");
+    const step = store.modalStep();
+    for (const k of ["a", "𝄪", "⊕"]) step.handle(key(k));
+    expect(store.state.get()?.buffer).toBe("a𝄪⊕");
+    step.handle(key("Backspace"));
+    step.handle(key("Backspace"));
+    expect(store.state.get()?.buffer).toBe("a"); // not "a" and half a sign
+    step.handle(key("𝄪"));
+    for (const named of ["F1", "Dead", "Unidentified", "Process", "Shift"]) step.handle(key(named)); // a key's NAME is no character
+    expect(store.state.get()?.buffer).toBe("a𝄪");
+    step.handle(key("Enter"));
+    expect(executed.at(-1)).toMatchObject({ type: "core.setSyl", value: { text: "a𝄪" } });
+  });
+
   it("an advance key commits as a message and moves to the next NOTE over a rest; `-` reaches the spec as the key", () => {
     const doc = fakeDocument(["note", "rest", "note", "other"]);
     const { store, executed, notices } = makeStore(doc);

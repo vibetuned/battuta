@@ -214,6 +214,29 @@ describe("beams by hand", () => {
     expect(serialize(again.scoreEl)).toBe(before);
   });
 
+  // The third transcription round (2026-12-05; Concone 7 m2, 37 m5): "an edge rest is left outside" does not hold
+  // for a rest INSIDE a tuplet. A tuplet goes under a beam whole or not at all, so its rest goes with it and the
+  // beam is drawn from the rest, where the print starts it on the first note. Said in the guide since; the form
+  // that would draw the print's beam (a <beamSpan> naming the five notes: rendered, 6.2) is not built.
+  it("a rest that LEADS a tuplet is not at the beam's edge: the tuplet goes under the beam whole, its rest with it", () => {
+    const LED = `<tuplet num="3" numbase="2" xml:id="t"><rest dur="8" xml:id="r"/><note pname="c" oct="4" dur="8" xml:id="t2"/><note pname="d" oct="4" dur="8" xml:id="t3"/></tuplet>`;
+    const SECOND = `<tuplet num="3" numbase="2" xml:id="u"><note pname="e" oct="4" dur="8" xml:id="u1"/><note pname="f" oct="4" dur="8" xml:id="u2"/><note pname="g" oct="4" dur="8" xml:id="u3"/></tuplet>`;
+    const score = bar(`${LED}${SECOND}<note pname="c" oct="5" dur="4" xml:id="q"/>`);
+    const before = serialize(score.scoreEl);
+    const join = new JoinBeamCommand(["r", "u3"]); // selected from the rest, as a print's group reads
+    join.apply(ctxFor(score));
+    expect(voice(score)).toBe("({r t2 t3} {u1 u2 u3}) q");
+    join.revert(ctxFor(score));
+    expect(serialize(score.scoreEl)).toBe(before);
+    // from the first NOTE it is the same beam: the selection's edge is not what puts the rest under it
+    new JoinBeamCommand(["t2", "u3"]).apply(ctxFor(score));
+    expect(voice(score)).toBe("({r t2 t3} {u1 u2 u3}) q");
+    // the two notes of the first triplet alone: a beam inside the tuplet, from the first note
+    const alone = bar(`${LED}${SECOND}<note pname="c" oct="5" dur="4" xml:id="q"/>`);
+    new JoinBeamCommand(["t2", "t3"]).apply(ctxFor(alone));
+    expect(voice(alone)).toBe("{r (t2 t3)} {u1 u2 u3} q");
+  });
+
   it("a rest between the notes goes under the beam with them; a rest at the selection's edge is left outside (2026-12-02)", () => {
     const score = bar(`${eighths(2)}<rest dur="8" xml:id="r"/>${eighths(3, 3)}`);
     new AutoBeamCommand([0]).apply(ctxFor(score));

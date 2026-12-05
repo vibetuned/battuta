@@ -1451,7 +1451,19 @@ export default function App() {
           // after the staff's own, which the plain options set there.
           const first = value.startsWith("first:");
           if (first) value = value.slice(6);
+          // "last:F4" — the select's group at the piece's last note (the user, 2026-12-05: a change of clef at the end
+          // of the last measure, "mainly … when we have a da capo or a da segno"): a clef AFTER that note, before the
+          // last barline. In the file it is what a change at a barline is; after the last measure nothing else asks for it.
+          const last = value.startsWith("last:");
+          if (last) value = value.slice(5);
           if (!CLEFS[value]) return;
+          if (last) {
+            const made = session.clefAfterLast(caret.measureIndex, caret.staffN, CLEFS[value]!);
+            afterCommand(session);
+            const where = `m${caret.measureIndex + 1}, staff ${caret.staffN}`;
+            setNotice(made === "removed" ? `the clef after the last note is removed (${where})` : `clef ${made === "changed" ? "changed" : "set"} after the last note, before the barline (${where}) — the last note's own clef, chosen there again, takes it away`);
+            return;
+          }
           // The clef goes where the caret is (the user, 2026-11-27): on the first event of its voice's
           // measure it is the measure's, as it always was; on a later one it is written before that
           // event, inside the measure (until then a clef could only change at a barline).
@@ -3511,11 +3523,25 @@ export default function App() {
       const tile = (e.target as globalThis.Element).closest(".tile");
       if (!tile) return;
       let best: { el: globalThis.Element; d: number } | null = null;
-      for (const cand of tile.querySelectorAll("g[id]")) {
-        if (!session.index.byId.has(cand.id)) continue;
-        const r = cand.getBoundingClientRect();
+      // A half note's head, and a whole note's, is not painted in its middle: a click there meets nothing and comes
+      // here. The head whose box holds the point IS the note clicked — asked before the nearest box below, which
+      // counts a stem into its distance and so reached for another voice's note on the same beat (the third
+      // transcription round, 2026-12-05: a tie between two voices was refused, the click having landed elsewhere).
+      for (const head of tile.querySelectorAll("g.notehead")) {
+        const r = head.getBoundingClientRect();
+        if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) continue;
+        let owner = head.closest("g[id]");
+        while (owner && !session.index.byId.has(owner.id)) owner = owner.parentElement?.closest("g[id]") ?? null;
         const d = Math.hypot(e.clientX - (r.left + r.width / 2), e.clientY - (r.top + r.height / 2));
-        if (!best || d < best.d) best = { el: cand, d };
+        if (owner && (!best || d < best.d)) best = { el: owner, d };
+      }
+      if (!best) {
+        for (const cand of tile.querySelectorAll("g[id]")) {
+          if (!session.index.byId.has(cand.id)) continue;
+          const r = cand.getBoundingClientRect();
+          const d = Math.hypot(e.clientX - (r.left + r.width / 2), e.clientY - (r.top + r.height / 2));
+          if (!best || d < best.d) best = { el: cand, d };
+        }
       }
       if (!best || best.d > 60) return;
       g = best.el;
@@ -3811,6 +3837,16 @@ export default function App() {
         <optgroup label="before the 1st note">
           {Object.keys(CLEFS).map((k) => (
             <option key={k} value={`first:${k}`}>
+              {CLEF_LABELS[k]}
+            </option>
+          ))}
+        </optgroup>
+      )}
+      {/* at the piece's last note: a change AFTER it, before the last barline — what a da capo goes back to (2026-12-05) */}
+      {session && caret && caret.measureIndex === session.score.measures.length - 1 && caret.eventIndex === session.index.eventsAt(caret.measureIndex, caret.staffN, caret.layerN).length - 1 && (
+        <optgroup label="after the last note">
+          {Object.keys(CLEFS).map((k) => (
+            <option key={k} value={`last:${k}`}>
               {CLEF_LABELS[k]}
             </option>
           ))}

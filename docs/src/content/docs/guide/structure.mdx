@@ -208,7 +208,11 @@ as a small staff above the main one. (Files saved before December 2026 have the
 other MEI form, which other programs draw as an empty staff: open and save them
 once.) Each text keeps the marks that belong to its own
 notes within the measure — fingerings, dynamics, a slur between two of its
-notes — through a swap. What crosses the barline does not: a tie or a slur
+notes — through a swap, and each mark is drawn by the staff its note stands on:
+the ossia's dynamic under the small staff, not under the measure's own. (One
+exception: a hairpin placed by time and not by a note — a swell on one note of
+the ossia, or a hairpin that starts inside one — is drawn under the main
+staff.) What crosses the barline does not: a tie or a slur
 between the measure and its neighbour comes off when the text is set aside, and
 is entered again after swapping back. A copy or duplicate of the measure does
 not take the ossia with it, and pasting over the measure replaces it, ossia
@@ -253,6 +257,21 @@ written after the staff's own, in front of the first note; both are drawn. Pick
 the staff's own clef in that group to take it away. (The first group still
 changes the staff's own clef, as it always did.) The group is only there with
 the caret on a staff's first note of the piece.
+
+**A clef after the piece's last note.** The other end, for a piece that goes
+back: when a *da capo* or a *dal segno* returns to music under another clef than
+the one the piece ends in, the print puts that clef after the last note, before
+the last barline. With the caret on the **last note of the last measure**, the
+clef select has a group **after the last note**: pick the clef there and it is
+written after that note, which keeps its own clef, as does everything before it.
+Pick another clef in the group to replace it; pick the clef the last note is
+under, in that group, to take it away. The group is only there with the caret on
+a staff's last note of the piece. In a measure that is not the last, a clef
+after its last note is the next measure's: set it on the next measure's first
+note and it is drawn in that same place. A measure added after the last one
+begins under that clef.
+
+<Figure name="clef-da-capo" caption="The piece begins in the bass clef and ends in the treble: after the last note, the bass clef the da capo goes back to." />
 
 The clef is the **staff's**, whichever voice you put it in: every voice of the
 staff reads it from that moment, and one clef is drawn. (In the saved file the

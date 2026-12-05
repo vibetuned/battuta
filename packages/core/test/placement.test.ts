@@ -376,6 +376,39 @@ describe("FlipPlaceCommand turns the mark it is told to — and a slur, a tuplet
     expect(findAll(score.measures[0]!, "tuplet")[0]!.attrs).toMatchObject({ "num.place": "above", "bracket.place": "above" });
   });
 
+  // The third transcription round (2026-12-05; Concone 47 m34): a slur is written in its FIRST note's measure, and
+  // the key looked for one only in the measure of the note it was pressed on — the end note of a slur that came
+  // over the barline offered its stem and nothing else.
+  it("a slur over a barline turns from its END note too, two measures on as well — and each turn reverts to the byte", () => {
+    const bar = (n: number, ids: [string, string]) => `<measure n="${n}" xml:id="m${n}"><staff n="1"><layer n="1"><note xml:id="${ids[0]}" pname="e" oct="5" dur="2"/><note xml:id="${ids[1]}" pname="d" oct="5" dur="2"/></layer></staff><staff n="2"><layer n="1"><rest xml:id="r${n}" dur="1"/></layer></staff></measure>`;
+    const { score } = scoreFrom(mei(bar(1, ["a", "b"]) + bar(2, ["c", "d"]) + bar(3, ["e", "f"])));
+    new ToggleSlurCommand("b", "c").apply(ctxFor(score)); // over one barline
+    new ToggleSlurCommand("d", "f").apply(ctxFor(score)); // from the second measure to the END of the third
+    const slurs = () => score.measures.map((m) => childElements(m).filter((x) => x.tag === "slur").map((x) => `${x.attrs["startid"]}→${x.attrs["endid"]}:${x.attrs["curvedir"] ?? "auto"}`).join(" "));
+    expect(slurs()).toEqual(["#b→#c:auto", "#d→#f:auto", ""]); // each in its first note's measure
+    const offered = (id: string) => flippableAt(score, buildEventIndex(score), id).map((f) => `${f.kind}:${f.side}`).join(" ");
+    expect([offered("b"), offered("c"), offered("d"), offered("f")]).toEqual(["slur:auto stem:auto", "slur:auto stem:auto", "slur:auto stem:auto", "slur:auto stem:auto"]);
+    expect(offered("e")).toBe("stem:auto"); // a note the slur only passes over has none of it
+    const before = serialize(score.scoreEl);
+    const flip = new FlipPlaceCommand("c", "slur");
+    const region = flip.apply(ctxFor(score));
+    expect(flip.said).toBe("slur above");
+    expect(slurs()).toEqual(["#b→#c:above", "#d→#f:auto", ""]);
+    expect(offered("c")).toBe("slur:above stem:auto"); // and the box shows the side it stands on now
+    expect(region.map((r) => r.measureIndex).sort()).toEqual([0, 1]); // both tiles it runs through are drawn again
+    flip.revert(ctxFor(score));
+    expect(serialize(score.scoreEl)).toBe(before);
+    const far = new FlipPlaceCommand("f", "slur");
+    far.apply(ctxFor(score));
+    expect(slurs()).toEqual(["#b→#c:auto", "#d→#f:above", ""]);
+    far.revert(ctxFor(score));
+    expect(serialize(score.scoreEl)).toBe(before);
+    // with no kind named, the key takes the first thing there is: on an end note with nothing else, that slur
+    const first = new FlipPlaceCommand("c");
+    first.apply(ctxFor(score));
+    expect(first.said).toBe("slur above");
+  });
+
   it("the stems of a selection turn together — a beam's notes do not pull against each other", () => {
     const { score } = setUp();
     const flip = new FlipPlaceCommand("t1", "stem", ["t2", "t3", "lh"]);

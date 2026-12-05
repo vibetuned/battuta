@@ -76,8 +76,22 @@ function tieLinks(score: CoreScore, index: EventIndex, ref: EventRef): TieLink[]
   return links;
 }
 
-/** What `kind` is made of at an event: the elements that turn together, and how. */
-function flipParts(measure: CoreElement, targetId: string, mid?: CoreElement): Record<FlipKind, { els: CoreElement[]; label: string }> {
+/**
+ * The slurs that END on an event and began in an earlier measure: a slur is
+ * written in its first note's measure, so the end note's own measure does
+ * not hold it (the third transcription round, 2026-12-05: the flip key
+ * offered no slur on the end note of one that came over the barline).
+ */
+function slursInto(score: CoreScore, measureIndex: number, targetId: string): CoreElement[] {
+  const out: CoreElement[] = [];
+  for (let m = 0; m < measureIndex; m++) {
+    for (const c of childElements(score.measures[m]!)) if (c.tag === "slur" && c.attrs["endid"] === `#${targetId}`) out.push(c);
+  }
+  return out;
+}
+
+/** What `kind` is made of at an event: the elements that turn together, and how. `into`: the slurs that end on it from an earlier measure. */
+function flipParts(measure: CoreElement, targetId: string, mid?: CoreElement, into: readonly CoreElement[] = []): Record<FlipKind, { els: CoreElement[]; label: string }> {
   const on = (tag: string) => childElements(measure).filter((c) => c.tag === tag && (c.attrs["startid"] ?? "").replace(/^#/, "") === targetId);
   const text = (el: CoreElement) => el.children.filter((c): c is string => typeof c === "string").join("").trim();
   // a swell under one note is two hairpins, and the second names no note (swell.ts): it turns with the first
@@ -97,7 +111,7 @@ function flipParts(measure: CoreElement, targetId: string, mid?: CoreElement): R
   const stemmed = event && (event.el.tag === "note" || event.el.tag === "chord") && event.el.attrs["dur"] !== "1" && event.el.attrs["dur"] !== "breve" && event.el.attrs["dur"] !== "long";
   const tuplet = event ? [...event.path].reverse().find((p) => p.tag === "tuplet") : undefined;
   // a slur is its two ends': it turns from either
-  const slurs = childElements(measure).filter((c) => c.tag === "slur" && (c.attrs["startid"] === `#${targetId}` || c.attrs["endid"] === `#${targetId}`));
+  const slurs = [...into, ...childElements(measure).filter((c) => c.tag === "slur" && (c.attrs["startid"] === `#${targetId}` || c.attrs["endid"] === `#${targetId}`))];
   const fings = on("fing");
   const dynams = on("dynam");
   // a tempo that is played and not printed ("(72)") draws nothing: there is nothing of it to turn
@@ -132,7 +146,7 @@ export function flippableAt(score: CoreScore, index: EventIndex, targetId: strin
   const ref = index.byId.get(targetId);
   const measure = ref && score.measures[ref.measureIndex];
   if (!ref || !measure) return [];
-  const parts = flipParts(measure, targetId, hairpinInsideAt(score, ref, "from")?.el);
+  const parts = flipParts(measure, targetId, hairpinInsideAt(score, ref, "from")?.el, slursInto(score, ref.measureIndex, targetId));
   const ties = tieLinks(score, index, ref);
   const sideOfTies = (): "above" | "below" | "auto" => (ties[0]!.el ? flipSide("tie", ties[0]!.el) : "auto");
   const fingerText = (el: CoreElement) => el.children.filter((c): c is string => typeof c === "string").join("").trim();
@@ -203,7 +217,7 @@ export class FlipPlaceCommand implements Command {
     const ref = ctx.index.byId.get(this.targetId);
     const measure = ref && ctx.score.measures[ref.measureIndex];
     if (!ref || !measure) throw new Error("flip target not found");
-    const parts = flipParts(measure, this.targetId, hairpinInsideAt(ctx.score, ref, "from")?.el);
+    const parts = flipParts(measure, this.targetId, hairpinInsideAt(ctx.score, ref, "from")?.el, slursInto(ctx.score, ref.measureIndex, this.targetId));
     const ties = tieLinks(ctx.score, ctx.index, ref);
     const kind = this.kind ?? FLIP_ORDER.find((k) => (k === "tie" ? ties.length > 0 : parts[k].els.length > 0));
     if (!kind) throw new Error("nothing on this note takes a side of the staff (a fingering, a fermata, a dynamic, words, an articulation, a slur, a tie, a stem)");

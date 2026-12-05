@@ -11,6 +11,40 @@ below, and changes since the last tag gather under *Unreleased*.
 
 ## Unreleased
 
+Nothing since 1.4.0.
+
+## 1.4.0 — 2026-12-05 (Phase 12 — Hardening, Phase 14 — The Album)
+
+Two phases released together, nothing having been tagged between them.
+**Hardening** (Phase 12, decided 2026-11-20) has no feature: it is what a
+review of 1.3.0 found where no gate looked, slice by slice, each with the
+test that would have caught it — redo as the same edit, revert to the
+byte, saving that does not lose work, what the editor renders and what
+the shell accepts, a loader that keeps what it reads, and the path up
+from 1.3.0. **The Album** (Phase 14) began with the user's campaign of
+2026-11-26: all 43 pieces of Schumann's *Album für die Jugend* typed into
+battuta through its own UI, and a log of everything that could not be
+entered. Two more rounds typed them again on each round's fixes
+(2026-12-02, with Concone's fifty lessons op. 9 beside them, and
+2026-12-05). battuta now writes a book of piano pieces much as it is
+printed — pickups and short measures, barlines, a clef inside a measure,
+beams by the meter, by hand and over a barline, notes across the staves,
+hidden rests, every dynamic and hairpins under and inside notes, marks
+on either side of the staff, words and tempo changes, the ossia, the
+score's texts — and saves the pitch that was entered, which the first
+report found it did not always do. At the third round every note of the
+93 pieces is in; bars with something battuta cannot write stand at 7.6 %
+(Concone) and 4.8 % (op. 68), each logged. The plans are in
+[PLANNING.md](PLANNING.md) (Phases 12 and 14); Phase 13 is proposed and
+not begun.
+
+The application, the shell, core and the docs carry 1.4.0. `@battuta/api`
+is 1.3.13 — one approved addition since 1.3.12, the words
+(`core.setWords`, `wordsAt`). The plugins keep their own numbers: Words
+is new at 1.0.0; the folder view and the on-screen keyboard, the two that
+changed, are 1.2.1; Stylus 1.4.0, Screencast keys 1.3.0, Add measure
+1.0.0 and the rest 1.2.0.
+
 **The second transcription round (2026-12-02).** Schumann's op. 68 typed
 again with the fixes below, and a second album, Concone's op. 9 (50
 lessons, a voice over a piano): every note of both is in. The two reports
@@ -755,11 +789,323 @@ told to write the words, keep logging and add no speeds for now.
   drawn, on two staves (33, 28). The recipe given to the transcribers
   is the one those checks press.
 
+**The third transcription round (2026-12-05).** Both albums typed again on
+the build of the four groups above, 93 pieces, by the transcribers'
+driver through the UI: every note of both is in, no accidental is
+missing, extra or printed again after a tie, and nothing got worse. Bars
+with something battuta cannot write: Concone 11.4 % → 7.6 %, op. 68 6.7 %
+→ 4.8 %; logged gaps 699 → 246 and 281 → 90. The user, 2026-12-05: "I
+think we are in good shape we only need to check for the blocking parts
+and I think we can create a new release". The report was read for what
+blocks one, by ONE RULE: the saved file says something other than what
+was entered, something is lost, the app fails, or something that worked
+stopped working. Its logs hold no page error and no entry marked
+"refused or misbehaved". One finding is blocking by that rule; three
+more are defects small enough to close with it; the rest are gaps, and
+stay logged as the user said on 2026-12-02 ("keep logging").
+
+- **BLOCKING, the file: an ossia's marks were written with the main
+  staff's number.** A dynamic on an ossia note was drawn under the MAIN
+  staff and a fermata on an ossia's rest beside the main rest's (Leçons
+  20 m64 and 15 m70) — in the page view and in every other program's
+  drawing of the saved file. An `<oStaff>` has no number of its own; the
+  marks carried the main staff's, and a reader draws a mark by the staff
+  its `@staff` names. Rendered first, Verovio 6.2, every kind battuta
+  hangs on a note: with no `@staff`, a mark that names its note by
+  `@startid` is drawn by the staff that note stands in — the small one —
+  a dynamic, a fingering, a fermata, words, a tempo word, a hairpin, a
+  slur, a tie, a trill, a breath mark, a pedal. So a save writes an
+  ossia's marks WITHOUT `@staff` (`score.ts`: `fileMarks`), and a file
+  read gives each its staff's number back beside the tree
+  (`staffedMarks`), where the small drawing and the swap go by it:
+  nothing else of the editor changes. Kept as they were: a mark placed
+  by TIME — with no staff it is not drawn at all — so the second half of
+  a swell keeps its number and the first half with it, the two together
+  under the main staff (a limit, in the guide); and a mark that names
+  another staff. A file battuta saved before is corrected by a save: of
+  the 93 round-3 files, 7 change, in nothing but those attributes (11
+  marks on the notes of 33 ossias), and a second save writes the same
+  file. The 33 ossias hold 12 marks in all. The twelfth is a tie that
+  arrives over the barline at an ossia's first note (Leçon 15), placed
+  by time: it keeps its number and is drawn at the ossia's note
+  (rendered). No swell stands on an ossia note in the 93 pieces, so the
+  limit above is in none of them.
+- **`k` on the END note of a slur that came over the barline offered no
+  slur** (Leçon 47 m34: "offers: stem"). The guide and the second
+  group's bullet say a slur turns from either end; the key looked for a
+  slur in the measure of the note it was pressed on, and a slur is
+  written in its FIRST note's measure. It is found from its end now, any
+  number of measures on (`flip.ts`: `slursInto`), in the box and by the
+  key alone. GUIDE AND APP: the app moved.
+- **A click in the middle of a hollow notehead went to another voice's
+  note** (the transcribers' item 61, open since the second round as "the
+  click order"; their probe gave the two ids). Reproduced before it was
+  touched: a half note's head, and a whole note's, is not painted in its
+  middle, so the click meets nothing and falls to the nearest event BOX
+  — which counts the stem into its distance, and reached for the other
+  voice's note on the same beat (voice 1 E5 D5 in halves, voice 2 a half
+  rest and E5: a click in the lower E's head put the caret on the D).
+  The tie between the two voices was then refused in both orders, for a
+  note that was never clicked. That branch asks first which note's HEAD
+  holds the point; every click that meets a painted note is as it was.
+  A tap is a click: the same on a tablet.
+- **𝄪 typed into the words was dropped** (the workaround the
+  transcribers were given for a double sharp under a turn). The lane took
+  a key that is one character, and a string counts 𝄪 (U+1D12A), like
+  every sign beyond U+FFFF, as two. It counts characters now, and
+  Backspace takes one whole — half of one left in the buffer would have
+  been written into the file. Still true, and not new: the lane has no
+  paste, so a sign no key types reaches it only from a keyboard layout
+  that has it.
+- **A rest that leads a tuplet goes under a hand beam — said, not
+  changed.** The report: a rest and five eighths (two triplets, Leçons 7
+  and 37) are beamed FROM THE REST, where the guide said a rest at the
+  edge is left outside. Both true: a tuplet goes under a beam whole or
+  not at all, and its rest is inside it. GUIDE AND APP: the guide moved
+  (`guide/rhythm.mdx` says so), and `beam.test.ts` holds what happens.
+  The form that would draw the print's beam was rendered — a
+  `<beamSpan>` in the measure naming the five notes starts on the first
+  note — and is NOT BUILT: it is the "beam that begins inside a tuplet
+  it does not hold whole" of the group above. MINE TO VETO.
+- **Not a defect: "the app wrote 𝄪 on F5" (Leçon 20 m49–50).** Run in a
+  session: an F typed after an F𝄪 in the same measure IS F𝄪, with no
+  sign — the alteration in force carries. The sign appears when the 𝄪
+  key is pressed on it, and the same key takes it off: the driver's own
+  press, as the report says.
+- KEEP LOGGING — read, and nothing built: `k`'s one cell per KIND of
+  mark (two slurs, two hairpins, or an accent and a wedge on one note
+  turn together); a side for a beam between two staves (a stem turned up
+  on each of its notes draws it above, as the round did 300 times); a
+  hairpin's end between two beats, and "to the barline" under a long
+  note; four eighths of 2/4 under one beam by the meter; the other
+  hand's stems when chord notes cross the staves; a pedal that ends on a
+  rest; an ossia for part of a measure; a rest at the edge of a
+  cross-staff run. And two placements the second group's rule costs, one
+  place each: "L.H." under the bass staff at a right-hand note drawn
+  there (No. 42 m3), and tempo words between the staves (Leçon 50) —
+  loudness and words stay with the hand the note is written in.
+- THE TRANSCRIBERS' FILE is not in their folder any more: the folder
+  holds this round's report and nothing else, so nothing was written
+  there. Owed to it when it is back: the five bullets above, and its
+  item 57, which still says a swap drops a tie "without a notice" (item
+  60 has the notice).
+- **The startup bundle: 492.4 kB of 500** (491.6), 7.6 kB of room; the
+  ceiling is where it was. The part that loads after startup: 94.1 kB
+  (93.9).
+- No change to `@battuta/api`. No new key, nothing new to tap. Gates, on
+  the finished tree: core 710 tests (702), the editor 349 (348), the
+  api's 21, the thirteen plugin suites; `tsc`; the docs build and its
+  link check. The property pool, 9 of 9 at 4,000 sequences. The sixteen
+  page scripts: `verify-phase5.mjs` 7z3 — the middle of a half note's
+  head, a whole note beside another voice's chord, a chord's note, and
+  the tie between two voices made by two clicks (414 checks, 409);
+  `verify-core-tiles.mjs` — the ossia's dynamic and fermata DRAWN, by
+  the main staff as the file was, by the small staff as it is saved, and
+  the other way round after a swap (36, 33). The 93 files of the third
+  round open and save the same twice, and the accidentals gate counts 0
+  problems on them. `ossia.test.ts` (21: the file form, the swap, the
+  swell, another staff's mark, a file that came with no number),
+  `placement.test.ts` (a slur over one barline and over two, from the
+  end note), `lanes.test.ts` (𝄪 taken, deleted whole, written whole; a
+  key's name is no character), `beam.test.ts` (the rest-led triplet).
+- **The release (2026-12-05).** The number is 1.4.0, in the eleven
+  places 1.3.0 stood in, and the two lock files follow (version lines
+  only). MINE TO VETO: the number itself — each phase's release has been
+  a minor one; and 1.2.1 for the folder view and the on-screen keyboard,
+  the two plugins whose source changed since their 1.2.0 (the folder
+  view's was promised by Phase 12's opening, below; at 1.3.0 a plugin
+  that had changed, the PDF reference, kept its number). The guide's
+  *What's new* has its 1.4.0. The stores (`store/listing.md`): release
+  notes for each, Google Play's at 461 of 500 characters, each naming
+  only its own platform, plain text; one bullet of the two descriptions
+  now names breath marks, the side of the staff, pickups, the ossia,
+  words and tempo changes; the screenshots were made again from this
+  tree, the same scenes — the header's **+** beside the tempo and the
+  panel's new buttons are in them. The reference's plugin table had no
+  row for the Words lanes and has one. What the store texts name is
+  what the app does on the device WITH A KEYBOARD ATTACHED, as they
+  have since 1.2.0: the text of a lane — lyrics, chord symbols, Roman
+  numerals, and now words and tempo words — comes from a hardware
+  keyboard only (read in the code, then seen on both tablets, next
+  bullet: a lane takes key presses and has nothing the system's
+  keyboard opens for, and the panel's buttons do nothing while a lane
+  is open, so by touch alone a lane picked in the lane box is left by
+  going to another tab). MINE TO VETO: "words" in the two descriptions
+  and the two notes on that footing. Left out of them: notes drawn on
+  the other staff, and the ties, lines and hairpins between two voices
+  — they begin with a click and a shift-click, untried on a tablet with
+  a keyboard.
+  THE USER, 2026-12-05, to the hand-over's five questions (words in the
+  store texts; a lane not left by touch alone; the numbers; the
+  triplet's beam; where `FIXES.md` is): "ok for the 5 point the tablet
+  with be a limited version so that is ok". Read by me as: the first
+  four stand as built; the fifth was a question and is still open.
+  NOT DONE HERE: the commit, the tag and the release builds are the
+  user's.
+- **The tablets, once, with the release (2026-12-05; the user: "I plug
+  the ipad and the tablet can you install and make the 15 checklist,
+  you can use adb and the device hub for the check").** Debug builds of
+  this tree as it then stood, 1.4.0 — the clef after the piece's last
+  note, the last bullet of this list, came after the run and is not in
+  them — installed OVER the apps that were there (never
+  uninstalled: the user's scores live in them — listed before and
+  after, the same files, sizes and dates). The fifteen items below on
+  a score made for the run (12 measures, two staves), never on one of
+  the user's. Every action was a tap; no pen was used.
+  **Galaxy Tab S8 Ultra (Android 16):** every tap a finger's
+  (`adb shell input tap`, seen to arrive as a touch at the point
+  aimed), each result read from the score in the WebView; the system's
+  own lists read with `uiautomator`. The TEXT of items 1 and 4 was NOT
+  typed on the on-screen keys: the box was opened by a tap, the
+  system's keyboard was seen up, and the characters and enter were
+  then sent as key events through adb — what a hardware keyboard
+  sends. 15 of 15 on that footing. Afterwards: the run's tab closed
+  and its file removed, the stored session text for text what it was
+  (three scores, one of them unsaved), every stored setting equal to
+  its snapshot — one, the last folder, had been moved by the run's
+  setup and was put back.
+  **iPad Air 11" (M4), iPadOS 27.2.1:** launched on in-memory storage
+  with the score handed to the launch; taps through the screen view of
+  Xcode's Device Hub, where a click of the Mac's pointer is a touch;
+  each result read from the iPad's own screenshots — what is drawn and
+  what the notices say, since no script reaches the page there; text
+  typed on the iPad's own on-screen keyboard, key by key; no key of
+  the Mac was sent to it. 15 of 15. Afterwards: the app ended, the
+  run's score removed from the app's `tmp`, the two scores in its
+  folder the same files, sizes and dates; then one plain launch, no
+  tap: the user's two tabs back, the unsaved one still starred and in
+  front as in the log from before, no tab of the run's (`shell.log`:
+  4 tiles as before; 10 drawings where the 1.3.0 build counted 8 —
+  not looked into).
+  THE ITEMS, the same on both: (1) the **+** beside the tempo opens its
+  box with the system's keyboard, 60 and enter write the change at the
+  caret's note and print it; (2) **flip ↕** — a fingering, a slur, the
+  box again while a notice shows, one finger of a stack, the end note
+  of a slur from the measure before; (3) a word flipped to the other
+  side; (4) the title box takes dedication, composer and footnote, and
+  the page view prints the three; (5) four notes under one beam by the
+  shift latch and →, **break beam** on the latched button, one beam
+  over a barline (one `<beamSpan>` in the Galaxy's score; drawn as one
+  beam in the iPad's page view); (6) **pickup**
+  twice: the short measure, then the upbeat that keeps the rest the
+  caret was on, one number for the two; (7) **hide** on a note of a
+  triplet hides its number and bracket, again shows them; (8) the
+  latched **♭** reads 𝄫 and writes it; a quarter from the panel's
+  piano takes one, two, three dots, then none; (9) **dyn grid**: 20
+  cells, rf written; a hairpin over a selection, and →½ ends it inside
+  the note; (10) **ornam** on a quarter is a tremolo and
+  **♯♭ orn/trem** steps its slashes 2 → 3 → 1 → 2; (11) the clef box
+  has "before the 1st note" at the first note only, in the system's
+  own list, and a row of it writes the clef before the note; (12) the
+  voices box adds an ossia, a tap on the small one swaps it in, a
+  dynamic goes on its note, a tap swaps back, and the page view prints
+  the dynamic under the small staff; (13) a tap in the middle of a
+  hollow head beside another voice's note is that note's, three times;
+  (14) the late-loaded commands arrive — on the iPad the first press of
+  **flip ↕** after a fresh start opened its box; on the Galaxy the
+  `core-rare` script was in the WebView; (15) the lane box opens
+  *directions (below)* at the note with its word, the system's keyboard
+  does NOT come up, the panel's **esc** leaves the lane open, going to
+  another tab closes it, nothing written.
+  FOUND, AND NOT FIXED — nothing of the app was changed in this run:
+  (a) a notice lies over the lower row of the on-screen panel for its
+  six seconds or until its × is tapped, both tablets, and what it
+  covers cannot be tapped meanwhile: on the Galaxy the shift latch,
+  twice (the beam's notice and the pickup's); on the iPad the
+  right-hand buttons of that row, after most actions;
+  (b) the notices and the grid's hint name keys a tablet does not have
+  ("alt+b", "alt+c", "ctrl+z", "arrows · enter writes", "esc leaves");
+  (c) the panel's **input** turns note input on and not off (seen on
+  the iPad, one tap; read in the code, where the `i` key does the
+  same on a desktop though its row is labelled "toggle") — off is
+  **esc**, at the far end of the strip, or a tap on the status bar's
+  green indicator; (d) on the iPad the arrow of the caption **flip ↕**
+  is drawn as an emoji; (e) on the iPad the strip of buttons keeps
+  moving for about a second after a swipe, and a tap in that second
+  lands on a neighbour — it did once in this run (a breath mark, taken
+  off again by its own button).
+  NOT SEEN: the pen; the Galaxy's on-screen keyboard keys; anything
+  with a hardware keyboard attached to a tablet; on the iPad, the file
+  itself.
+- **A clef after the piece's last note (2026-12-05, after the tablets'
+  run; the user: "I final think I will like to add before the release
+  is the ability to add a change of key at the end of the last measure,
+  this will be mainly do when we have a da capo or a da segno", and
+  then: "I mean a clef").** A da capo or a dal segno goes back to music
+  under another clef than the one the piece ends in, and the print puts
+  that clef after the last note, before the last barline. The clef
+  select has a third group for it, "after the last note", shown only
+  with the caret on the last event of its voice in the piece's last
+  measure — the other end of "before the 1st note". A clef of the group
+  is written after the note; the note and everything before it keep
+  their clef. Another clef of the group replaces it; the clef in force
+  at the measure's end, chosen in the group, takes it away. Refused,
+  with nothing written: that clef when nothing is there to take away,
+  and the clef that is already written there.
+  THE FILE has nothing new. It is the `<clef>` that ends a voice — what
+  a change at a barline has always been, in the measure before — and
+  after the last measure no measure follows to read it. Verovio draws
+  it before the last barline (rendered, 6.2, a tile and a page: alone,
+  before a final barline under a D.C., beside a second voice, after a
+  beam). `EndClefCommand` (`signs.ts`, in the part that loads after
+  startup) writes it as the last child of the staff's FIRST voice,
+  where `ChangeContextCommand` writes a barline's; a file that ends
+  another voice with a clef has that one changed or removed, never a
+  second one made. Held by tests: a measure added after the last one
+  begins under it, and the clef select at that measure's first note
+  changes the same element; it is still the voice's last child after a
+  note before it is lengthened, replaced, or put under a hand beam;
+  undone, the file is the same to the byte.
+  MINE TO VETO: (1) one home, the end of the staff's first voice,
+  whichever voice the caret is in; (2) the last measure only — the
+  command refuses any other ("the clef is the next measure's — set it
+  there"); (3) taken away by choosing the clef in force again, as the
+  first-note group does; (4) the group shows on the last event of any
+  voice of the staff, on either staff.
+  OUTSIDE IT: a D.C. or D.S. in a measure that is not the last. The
+  clef after that measure's last note is the next measure's — set on
+  the next measure's first note, it is drawn in the same place — so it
+  cannot differ from the clef the next measure begins under. A key
+  signature or a meter after the last note (the first wording) is not
+  built.
+  NOT ON THE TABLETS: their builds are of the tree before this, were
+  not made again, and the checklist was not run again. What holds it on
+  a narrow screen is a page check: at the last note the bar is still
+  one folded line and ⋯ has the group to tap. No key and no panel
+  button: the group is rows of the clef box's own list, as "before the
+  1st note" is. No change to `@battuta/api`.
+  The guide: *Structure* has the paragraph and a figure
+  (`clef-da-capo`), *Form* points to it from D.S. and D.C., *What's
+  new* names it. The startup bundle: 493.3 kB of 500 (492.4), 6.7 kB
+  of room, the ceiling where it was; the part that loads after startup
+  96.1 kB (94.1). Gates, on this tree: core 716 tests (710), six of
+  them new in `clef-voices.test.ts`; the editor 349, with
+  `rare-absent.test.ts` naming the new method; the api's 21; the
+  thirteen plugin suites; `tsc`; the docs build and its check (31
+  pages, 46 figures). The sixteen page scripts were run again and
+  pass: `verify-phase5.mjs` 415 checks (414) — the group at the last
+  note and nowhere else, the file, the drawing after the note,
+  replaced, taken away, the two refusals; `verify-onscreen-keyboard.mjs`
+  39 (38) — the folded bar at the last note. (The refusal of a clef
+  already written there came after that run of the sixteen;
+  `verify-phase5.mjs`, `verify-rare.mjs`, the suites and the build were
+  run once more with it.) THE 93 FILES of the third round, because the
+  one function every file's clefs are read through (`clefAtEnd`) was
+  split in two for this: each opens and saves the same twice, and at
+  the end of each of their 10,828 staves of measures the clef read is
+  the very element the function read before the split (152 have one,
+  90 of them a clef that ends a voice — none in a last measure). NOT
+  RUN AGAIN: the property pool at 4,000 sequences (the new command is
+  not in its pool) and the accidentals gate on the 93 files.
+  OWED TO THE TRANSCRIBERS' FILE when it is back, with the rest: this
+  group — a piece that ends before a D.C. or a D.S. under another clef
+  than it goes back to can have that clef now.
+
 Phase 12 — hardening ([PLANNING.md](PLANNING.md)): no feature; what a
 review of 1.3.0 found on 2026-11-20, slice by slice, each with the test
 that would have caught it. No version has moved and `@battuta/api` is
 untouched; one plugin changed, the folder view (slice 9), whose version
-moves with the release.
+moves with the release. (It did: 1.2.1 at 1.4.0, 2026-12-05.)
 
 - **Slice 1: the corpus in the repository, the properties in CI
   (2026-11-20).** The four sample-encodings scores the tests read are

@@ -27,7 +27,7 @@ export { SetHarmCommand, harmTextAt, isChordSymbol, isRomanNumeral, isHarmText }
 export { SetWordsCommand, wordsAt, type WordsKind } from "./words.js";
 export { JoinBeamCommand, BreakBeamCommand } from "./handbeam.js";
 export { CrossStaffCommand, crossStaffRun, CycleLineCommand, ToggleVoiceTieCommand, ToggleArpegAcrossCommand, ChordNoteStaffCommand } from "./cross.js";
-export { OrnamentAccidCycleCommand, BarlineFermataCommand, BracketCycleCommand, InlineBarlineCommand, barlineBefore, CycleBarlinesCommand, ToggleEncloseCommand, EditorialHairpinCommand, FingerRowCommand, AfterGraceCommand, ChordNoteOctaveCommand, TupletNumberCommand, SetScoreTextCommand, SetTempoAtCommand, InlineClefCommand } from "./signs.js";
+export { OrnamentAccidCycleCommand, BarlineFermataCommand, BracketCycleCommand, InlineBarlineCommand, barlineBefore, CycleBarlinesCommand, ToggleEncloseCommand, EditorialHairpinCommand, FingerRowCommand, AfterGraceCommand, ChordNoteOctaveCommand, TupletNumberCommand, SetScoreTextCommand, SetTempoAtCommand, InlineClefCommand, EndClefCommand } from "./signs.js";
 export { RemoveStrandedMarksCommand } from "./repair.js";
 export { MakeOssiaCommand, RemoveOssiaCommand, SwapOssiaCommand, synthesizeOssiaTile } from "./ossia.js";
 export { withOssias, ossiaAt, ossiaStaves, type OssiaHeld } from "./score.js";
@@ -74,7 +74,7 @@ export { PedalSignCommand, OpenArcCommand, HairpinAloneCommand, HairpinMidComman
 export { swellPartner, hairpinAloneOf, isHairpinAlone, beatOfTstamp2, reachOf, insideOf } from "./swell.js";
 export { staffForMark } from "./score.js";
 export { parseTempoMark, tempoMarkText, tempoMarkOf, quarterBpm, type TempoUnit, type TempoMark } from "./commands.js";
-export { addClefCopies, removeClefCopies, withClefCopies, dropClefCopies, isClefCopy, clefInForceAt, clefAtEnd } from "./clefs.js";
+export { addClefCopies, removeClefCopies, withClefCopies, dropClefCopies, isClefCopy, clefInForceAt, clefAtEnd, clefEndingVoice, lastClefInside } from "./clefs.js";
 export type { AutoAccidentals } from "./accidentals.js";
 export { FlipPlaceCommand, flippableAt, type FlipKind, type Flippable } from "./flip.js";
 export { metronomeText } from "./commands.js";

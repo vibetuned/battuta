@@ -13,7 +13,7 @@
  */
 export { JoinBeamCommand, BreakBeamCommand } from "./handbeam.js";
 export { CrossStaffCommand, crossStaffRun, CycleLineCommand, ToggleVoiceTieCommand, ToggleArpegAcrossCommand, ChordNoteStaffCommand } from "./cross.js";
-export { OrnamentAccidCycleCommand, BarlineFermataCommand, BracketCycleCommand, InlineBarlineCommand, CycleBarlinesCommand, ToggleEncloseCommand, EditorialHairpinCommand, FingerRowCommand, AfterGraceCommand, ChordNoteOctaveCommand, TupletNumberCommand, SetScoreTextCommand, SetTempoAtCommand, InlineClefCommand } from "./signs.js";
+export { OrnamentAccidCycleCommand, BarlineFermataCommand, BracketCycleCommand, InlineBarlineCommand, CycleBarlinesCommand, ToggleEncloseCommand, EditorialHairpinCommand, FingerRowCommand, AfterGraceCommand, ChordNoteOctaveCommand, TupletNumberCommand, SetScoreTextCommand, SetTempoAtCommand, InlineClefCommand, EndClefCommand } from "./signs.js";
 export { MakeOssiaCommand, RemoveOssiaCommand, SwapOssiaCommand, synthesizeOssiaTile } from "./ossia.js";
 export { RemoveStrandedMarksCommand } from "./repair.js";
 export { PedalSignCommand, OpenArcCommand, HairpinAloneCommand, HairpinMidCommand, DirExtenderCommand } from "./alone.js";

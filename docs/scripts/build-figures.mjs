@@ -337,6 +337,19 @@ const FIGURES = [
     }),
   },
   {
+    name: "clef-da-capo",
+    alt: "A staff that begins in the bass clef and ends in the treble: a small bass clef after the last note, before the final barline, with D.C. over it",
+    mei: mei({
+      clefs: ["F4"],
+      body:
+        m(1, staff(1, `${n("c3/4 e3/4 g3/4 c4/4")}<clef shape="G" line="2"/>`)) +
+        m(2, staff(1, `${n("e4/4 g4/4")}${note("c5/2", 'xml:id="dc1"')}<clef shape="F" line="4"/>`), {
+          controls: `<repeatMark func="daCapo" startid="#dc1"/>`,
+          right: "end",
+        }),
+    }),
+  },
+  {
     name: "key-meter-change",
     alt: "A key signature and meter change at the start of the second measure",
     mei: mei({

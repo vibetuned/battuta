@@ -72,6 +72,7 @@ const NEEDS: Record<string, (s: Session) => unknown> = {
   toggleArpegAcross: (s) => s.toggleArpegAcross(["a", "c"]),
   crossStaff: (s) => s.crossStaff("c", "d"),
   clefFrom: (s) => s.clefFrom("b", { shape: "F", line: 4 }),
+  clefAfterLast: (s) => s.clefAfterLast(0, 1, { shape: "F", line: 4 }),
   toggleTuplet: (s) => s.toggleTuplet(["a"]),
   simile: (s) => s.simile("b"),
   measureRepeat: (s) => s.measureRepeat({ measureIndex: 0, staffN: 1, layerN: 1, eventIndex: 0 }),

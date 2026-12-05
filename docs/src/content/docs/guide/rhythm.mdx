@@ -130,6 +130,12 @@ shorter one — as a print draws it. A beam begins and ends on a note, so rests 
 the edges of the selection are left outside it; a longer rest among the notes is
 refused, as a longer note is.
 
+One rest is not at the edge even when it looks it: a rest **inside a tuplet**. A
+tuplet goes under a beam whole or not at all, so a triplet that opens with a rest
+takes its rest under the beam, and the beam is drawn from the rest where a print
+starts it on the first note. The two notes of that triplet beamed by themselves
+do start on the note.
+
 **Break.** Put the caret on the note the **next** beam should begin with and
 press <kbd>alt</kbd> + <kbd>shift</kbd> + <kbd>b</kbd>: the beam ends before
 that note, and each side stays a beam when it has two notes.

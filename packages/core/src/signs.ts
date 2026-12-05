@@ -19,7 +19,7 @@ import { spansIn } from "./cross.js";
 import { CycleBarlineCommand } from "./arrange.js";
 import { writtenAccid, accidChild } from "./accidentals.js";
 import { inlineClef } from "./context.js";
-import { clefInForceAt } from "./clefs.js";
+import { clefInForceAt, clefEndingVoice, lastClefInside } from "./clefs.js";
 import { tempoMarkOf, tempoMarkText, quarterBpm, metronomeText, composerOf, footnoteOf, isFootnote, dedicationOf, isDedication, type TempoMark } from "./commands.js";
 import { markAt, wordsOf } from "./words.js";
 import { clefsBefore, layerOf, sameClef, setInlineClefAttrs, type ClefSpec } from "./context-edit.js";
@@ -1240,6 +1240,104 @@ export class InlineClefCommand implements Command {
     }
     // the measures after read their clef from this one
     this.region = ctx.score.measures.slice(ref.measureIndex).map((_, i) => ({ measureIndex: ref.measureIndex + i, staffN: ref.staffN }));
+    return this.region;
+  }
+
+  revert(_ctx: CommandContext): DirtyRegion[] {
+    const m = this.memento;
+    if (!m) return [];
+    if (m.before && m.after) m.parent.children[m.at] = m.before;
+    else if (m.before) m.parent.children.splice(m.at, 0, m.before);
+    else m.parent.children.splice(m.at, 1);
+    return this.region;
+  }
+}
+
+/**
+ * The clef AFTER THE PIECE'S LAST NOTE (the user, 2026-12-05: a change of
+ * clef "at the end of the last measure, this will be mainly do when we
+ * have a da capo or a da segno") — the clef the music goes back to,
+ * printed before the last barline.
+ *
+ * It is the `<clef>` that ends a voice: what a change at a barline has
+ * always been in the file (ChangeContextCommand writes it at the end of
+ * the measure BEFORE), what the resolver reads as the clef of whatever
+ * follows, and what Verovio draws before the barline (rendered, 6.2:
+ * alone, after a beam, beside a second voice, before a double bar). After
+ * the last measure nothing follows, so no caret could ask for it: this
+ * command is the way in, and the clef select offers it apart.
+ *
+ * ONE HOME: the last child of the staff's FIRST layer, whichever voice
+ * asks — where ChangeContextCommand looks. A measure added after it begins
+ * under this clef, and a clef picked at that measure changes this very
+ * element. A clef that a file ends another voice with is the one changed
+ * or taken away: there are never two.
+ *
+ * Asked for the clef in force at the end of the measure — its last change
+ * inside, else its own — it takes the clef written there away, and refuses
+ * when there is none. Another clef there is replaced; the clef written
+ * there, asked for again, is refused (no undo step that changes nothing).
+ * `made` says which.
+ * Refused in any measure but the last: there the clef is the next
+ * measure's (one way to write each thing, as InlineClefCommand at a
+ * measure's first event).
+ */
+export class EndClefCommand implements Command {
+  /** The ids this command mints, the same on every apply (ids.ts). */
+  private readonly minted = new MintedIds();
+  readonly label: string;
+  made: "set" | "changed" | "removed" | null = null;
+  private memento: { parent: CoreElement; at: number; before: CoreElement | null; after: CoreElement | null } | null = null;
+  private region: DirtyRegion[] = [];
+
+  constructor(
+    private readonly measureIndex: number,
+    private readonly staffN: number,
+    private readonly clef: ClefSpec,
+  ) {
+    this.label = `clef ${clef.shape}${clef.line} after the last note`;
+  }
+
+  apply(ctx: CommandContext): DirtyRegion[] {
+    this.minted.rewind();
+    this.memento = null;
+    this.made = null;
+    const measureEl = ctx.score.measures[this.measureIndex];
+    if (!measureEl) throw new Error("no measure at the target");
+    if (this.measureIndex !== ctx.score.measures.length - 1) throw new Error("after a measure that is not the last the clef is the next measure's — set it there");
+    const staffEl = childElements(measureEl).find((c) => c.tag === "staff" && Number(c.attrs["n"] ?? "1") === this.staffN);
+    const layer = staffEl && childElements(staffEl).find((c) => c.tag === "layer");
+    if (!staffEl || !layer) throw new Error(`no staff ${this.staffN} to change the clef of`);
+    const existing = clefEndingVoice(staffEl);
+    // what is in force at the end without that clef: the measure's last change inside, in any voice (clefs.ts), else its own
+    const inside = lastClefInside(staffEl);
+    const before = (inside && inlineClef(inside)) ?? resolveContexts(ctx.score)[this.measureIndex]?.get(this.staffN)?.clef;
+    if (!before) throw new Error(`no staff ${this.staffN} to change the clef of`);
+
+    if (sameClef(before, this.clef)) {
+      if (!existing) throw new Error("that is the clef already in force there");
+      const at = existing.parent.children.indexOf(existing.el);
+      existing.parent.children.splice(at, 1);
+      this.memento = { parent: existing.parent, at, before: existing.el, after: null };
+      this.made = "removed";
+    } else if (existing) {
+      // the select shows the last note's clef, not this one: the clef written there can be asked for again — no step for nothing
+      const written = inlineClef(existing.el);
+      if (written && sameClef(written, this.clef)) throw new Error("that clef is already written there");
+      const at = existing.parent.children.indexOf(existing.el);
+      const next: CoreElement = { ...existing.el, attrs: { ...existing.el.attrs } };
+      setInlineClefAttrs(next, this.clef);
+      existing.parent.children[at] = next;
+      this.memento = { parent: existing.parent, at, before: existing.el, after: next };
+      this.made = "changed";
+    } else {
+      const el: CoreElement = { tag: "clef", attrs: { "xml:id": this.minted.next() }, children: [] };
+      setInlineClefAttrs(el, this.clef);
+      layer.children.push(el);
+      this.memento = { parent: layer, at: layer.children.length - 1, before: null, after: el };
+      this.made = "set";
+    }
+    this.region = [{ measureIndex: this.measureIndex, staffN: this.staffN }];
     return this.region;
   }
 
