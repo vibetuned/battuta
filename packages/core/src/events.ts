@@ -4,7 +4,7 @@
  * An "event" is a caret-addressable unit inside a layer: note, chord, rest,
  * mRest, space. Notes inside a chord are not events (the chord is); beams,
  * tuplets and other containers are transparent. The index is rebuilt after
- * every command — a full rebuild is a few ms even on the 313-measure quartet,
+ * every command — a full rebuild is a few ms even on a 313-measure quartet,
  * which is far simpler than incremental maintenance.
  */
 import { CoreElement, childElements } from "./xml.js";

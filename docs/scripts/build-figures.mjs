@@ -49,6 +49,19 @@ function mei({ staves = 1, clefs = ["G2"], keysig, meter = "4/4", body, expansio
   </score></mdiv></body></music></mei>`;
 }
 
+/**
+ * A score as battuta saved it: the file's `<scoreDef>` and `<section>`, and —
+ * for the page's header — what its title statement holds. Used by the 1.4.0
+ * figures, which are made by the editor's own commands and not written by
+ * hand (make-editor-figures.mjs).
+ */
+const saved = (score, titleStmt = "<title/>") => `<?xml version="1.0" encoding="UTF-8"?>
+<mei xmlns="http://www.music-encoding.org/ns/mei" meiversion="5.0">
+  <meiHead><fileDesc><titleStmt>${titleStmt}</titleStmt><pubStmt/></fileDesc></meiHead>
+  <music><body><mdiv><score>
+    ${score}
+  </score></mdiv></body></music></mei>`;
+
 /** One measure. `content` is staff/layer markup; `controls` are its control events. */
 const m = (n, content, { controls = "", left, right } = {}) =>
   `<measure n="${n}"${left ? ` left="${left}"` : ""}${right ? ` right="${right}"` : ""}>${content}${controls}</measure>`;
@@ -73,6 +86,9 @@ const ids = (prefix, specs, attrs = "") =>
     .split(/\s+/)
     .map((s, i) => note(s, `xml:id="${prefix}${i + 1}"${attrs ? ` ${attrs}` : ""}`))
     .join("");
+
+/** The scores the editor saved (see make-editor-figures.mjs): name, alt, what to engrave. */
+const editorFigures = JSON.parse(readFileSync(join(here, "editor-figures.json"), "utf8")).figures;
 
 // ---------------------------------------------------------------------------
 // The figures. Each one illustrates exactly one documented action.
@@ -477,6 +493,12 @@ const FIGURES = [
         `<ending n="2">${m(3, staff(1, n("e4/2 c4/2")), { right: "end" })}</ending>`,
     }),
   },
+  // --- 1.4.0: what the Album asked for ------------------------------------
+  // Each of these is a score as battuta SAVED it. `make-editor-figures.mjs` makes it with the
+  // editor's own commands (the session's — the keys' — on a few typed notes) and writes the
+  // `<scoreDef>` and the `<section>` of the saved file to editor-figures.json. To change one,
+  // change its recipe there and run `npm run figures:editor`; do not write the MEI by hand.
+  ...editorFigures.map(({ score, titleStmt, ...fig }) => ({ ...fig, mei: saved(score, titleStmt) })),
 ];
 
 /**
@@ -516,6 +538,10 @@ const BASE_OPTIONS = {
   breaks: "none",
   adjustPageWidth: true,
   adjustPageHeight: true,
+  // Verovio's own page size: named here because one figure (a first page with
+  // its header and footer) sets its own through `options`.
+  pageWidth: 2100,
+  pageHeight: 2970,
   header: "none",
   footer: "none",
   pageMarginLeft: 12,
@@ -572,6 +598,9 @@ for (const fig of FIGURES) {
     ...(fig.marginTop ? { pageMarginTop: fig.marginTop } : {}),
     ...(fig.marginLeft ? { pageMarginLeft: fig.marginLeft } : {}),
     ...(fig.spacing ? { spacingLinear: fig.spacing } : {}),
+    // any option at all, for a figure that is a page and not a line of music;
+    // everything it may name has its usual value in BASE_OPTIONS
+    ...(fig.options ?? {}),
   });
   if (!toolkit.loadData(fig.mei)) {
     console.error(`✗ ${fig.name}: Verovio rejected the snippet\n${toolkit.getLog()}`);

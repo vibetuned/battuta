@@ -121,9 +121,36 @@ const doc = (inner: string, rootAttrs = ""): string => `<?xml version="1.0" enco
 /* ----------------------------------------------------------------------- */
 
 describe("the saved file against its source: the corpus", () => {
-  const CORPUS = ["Bach-JS_Ein_feste_Burg.mei", "Beethoven_StringQuartet_Op18_No1.mei", "Beethoven_Hymn_to_joy.mei", "Bach-JS_BrandenburgConcert_No2_I_BWV1047.mei", "synthetic-context-changes.mei"];
+  const CORPUS = ["Bach-JS_Ein_feste_Burg.mei", "Borodin_StringTrio_g-minor.mei", "Beethoven_Hymn_to_joy.mei", "Bach-JS_BrandenburgConcert_No2_I_BWV1047.mei", "synthetic-context-changes.mei"];
   it.each(CORPUS)("%s: every element, attribute, text, comment and instruction is in the saved file", (name) => {
     expectSaved(readFileSync(join(fixtures, name), "utf8"));
+  });
+});
+
+// The corpus held a score in four movements until 2026-12-06 (Beethoven's quartet op. 18 no. 1, taken out:
+// fixtures/README.md); no file of it has more than one now, so the case is made up here.
+describe("a score in several movements", () => {
+  const movement = (id: string, pname: string): string =>
+    `<mdiv xml:id="${id}"><score xml:id="${id}-score"><scoreDef xml:id="${id}-def"><staffGrp xml:id="${id}-grp"><staffDef xml:id="${id}-staff" n="1" lines="5" clef.shape="G" clef.line="2"/></staffGrp></scoreDef>` +
+    `<section xml:id="${id}-section"><measure n="1" xml:id="${id}-m1"><staff xml:id="${id}-s1" n="1"><layer xml:id="${id}-l1" n="1"><note xml:id="${id}-n1" pname="${pname}" oct="4" dur="1"/></layer></staff></measure></section></score></mdiv>`;
+  const source = doc(`<music><body>${movement("first", "c")}${movement("second", "d")}${movement("third", "e")}</body></music>`);
+
+  it("every movement is in the saved file", () => {
+    const saved = expectSaved(source);
+    expect(saved.match(/<mdiv\b/g)).toHaveLength(3);
+  });
+
+  it("…also after the score was built from it: the first movement is the score, the others are kept as they are", () => {
+    const { root, prologue } = load(source);
+    const score = buildScore(root);
+    expect(score.mdivCount).toBe(3);
+    expect(score.measures.map((m) => m.attrs["xml:id"])).toEqual(["first-m1"]);
+    let minted = ensureIds(score.scoreDef);
+    for (const m of score.measures) minted += ensureIds(m);
+    expect(minted).toBe(0); // every element came with an id, so the text below is the source's
+    const saved = serializeDocument(root, prologue);
+    expect(difference(read(source).tree, read(saved).tree)).toBe(null);
+    expect(saved).toContain(`<note xml:id="third-n1" pname="e" oct="4" dur="1"/>`);
   });
 });
 

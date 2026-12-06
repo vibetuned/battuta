@@ -6,6 +6,7 @@ sidebar:
 ---
 
 import { Aside } from "@astrojs/starlight/components";
+import Figure from "../../../components/Figure.astro";
 import Shot from "../../../components/Shot.astro";
 
 Playback in battuta is a checking tool, not a performance engine. It answers two
@@ -55,6 +56,9 @@ above the top staff, and the music plays at that speed from there on. Where the
 note already has [tempo words](../marks/#words-directions-and-tempo), the mark
 follows them on the same line — *Lebhaft. ♩. = 80* — and the words stay the
 words: the tempo lane still opens on them alone.
+
+<Shot name="tempo-change-box" caption="The box the + opens, beside the title and tempo buttons — here with a half note = 66 typed in." />
+<Figure name="tempo-change" caption="A tempo written on the second measure's first note: the mark is printed there, and the music plays at ♩ = 60 from that measure on." />
 
 With the caret on such a note the button shows the change (**2=66 here**); click
 it to alter the number, or empty the box and press <kbd>Enter</kbd> to take the

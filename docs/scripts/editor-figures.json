@@ -1,0 +1,186 @@
+{
+  "about": "Scores as battuta saved them, made by scripts/make-editor-figures.mjs with the editor's own commands. Do not edit: change the recipe there and run `npm run figures:editor`.",
+  "figures": [
+    {
+      "name": "pickup",
+      "alt": "A measure holding one quarter note before the first full measure of a piece in three-four",
+      "score": "<scoreDef meter.count=\"3\" meter.unit=\"4\" keysig=\"0\"><staffGrp><staffDef n=\"1\" lines=\"5\" clef.shape=\"G\" clef.line=\"2\"/></staffGrp></scoreDef><section><measure n=\"0\" metcon=\"false\"><staff n=\"1\"><layer n=\"1\"><note pname=\"g\" oct=\"4\" dur=\"4\"/></layer></staff></measure><measure n=\"1\"><staff n=\"1\"><layer n=\"1\"><note pname=\"c\" oct=\"5\" dur=\"2\"/><note pname=\"e\" oct=\"5\" dur=\"4\"/></layer></staff></measure><measure n=\"2\"><staff n=\"1\"><layer n=\"1\"><note pname=\"d\" oct=\"5\" dur=\"2\" dots=\"1\"/></layer></staff></measure></section>"
+    },
+    {
+      "name": "barlines",
+      "alt": "A double barline after the first measure, a double barline inside the second measure before its third note, and a final barline",
+      "score": "<scoreDef meter.count=\"4\" meter.unit=\"4\" keysig=\"0\"><staffGrp><staffDef n=\"1\" lines=\"5\" clef.shape=\"G\" clef.line=\"2\"/></staffGrp></scoreDef><section><measure n=\"1\" right=\"dbl\"><staff n=\"1\"><layer n=\"1\"><note pname=\"c\" oct=\"5\" dur=\"2\"/><note pname=\"e\" oct=\"5\" dur=\"2\"/></layer></staff></measure><measure n=\"2\"><staff n=\"1\"><layer n=\"1\"><note pname=\"g\" oct=\"5\" dur=\"4\"/><note pname=\"f\" oct=\"5\" dur=\"4\"/><barLine form=\"dbl\"/><note pname=\"e\" oct=\"5\" dur=\"4\"/><note pname=\"d\" oct=\"5\" dur=\"4\"/></layer></staff></measure><measure n=\"3\" right=\"end\"><staff n=\"1\"><layer n=\"1\"><note pname=\"c\" oct=\"5\" dur=\"1\"/></layer></staff></measure></section>"
+    },
+    {
+      "name": "hidden-rests",
+      "alt": "Two voices on one staff: the lower voice enters on the third beat of the first measure and stops after the second beat of the next, with no rest drawn where it is silent",
+      "score": "<scoreDef meter.count=\"4\" meter.unit=\"4\" keysig=\"0\"><staffGrp><staffDef n=\"1\" lines=\"5\" clef.shape=\"G\" clef.line=\"2\"/></staffGrp></scoreDef><section><measure n=\"1\"><staff n=\"1\"><layer n=\"1\"><note pname=\"e\" oct=\"5\" dur=\"2\"/><note pname=\"d\" oct=\"5\" dur=\"2\"/></layer><layer n=\"2\"><space dur=\"2\"/><note pname=\"g\" oct=\"4\" dur=\"4\"/><note pname=\"f\" oct=\"4\" dur=\"4\"/></layer></staff></measure><measure n=\"2\"><staff n=\"1\"><layer n=\"1\"><note pname=\"c\" oct=\"5\" dur=\"1\"/></layer><layer n=\"2\"><note pname=\"e\" oct=\"4\" dur=\"2\"/><space dur=\"2\"/></layer></staff></measure></section>"
+    },
+    {
+      "name": "ossia",
+      "alt": "A small staff above the second measure with an easier version of it: two quarters and a half where the main text has four eighths and a half",
+      "score": "<scoreDef meter.count=\"4\" meter.unit=\"4\" keysig=\"0\"><staffGrp><staffDef n=\"1\" lines=\"5\" clef.shape=\"G\" clef.line=\"2\"/></staffGrp></scoreDef><section><measure n=\"1\"><staff n=\"1\"><layer n=\"1\"><note pname=\"c\" oct=\"5\" dur=\"4\"/><note pname=\"e\" oct=\"5\" dur=\"4\"/><note pname=\"g\" oct=\"5\" dur=\"2\"/></layer></staff></measure><measure n=\"2\"><ossia><oStaff n=\"1\"><layer n=\"1\"><note dur=\"4\" pname=\"f\" oct=\"5\"/><note dur=\"4\" pname=\"d\" oct=\"5\"/><note pname=\"b\" oct=\"4\" dur=\"2\"/></layer></oStaff><staff n=\"1\"><layer n=\"1\"><beam><note pname=\"f\" oct=\"5\" dur=\"8\"/><note pname=\"e\" oct=\"5\" dur=\"8\"/><note pname=\"d\" oct=\"5\" dur=\"8\"/><note pname=\"c\" oct=\"5\" dur=\"8\"/></beam><note pname=\"b\" oct=\"4\" dur=\"2\"/></layer></staff></ossia></measure><measure n=\"3\"><staff n=\"1\"><layer n=\"1\"><note pname=\"c\" oct=\"5\" dur=\"1\"/></layer></staff></measure></section>"
+    },
+    {
+      "name": "meter-symbols",
+      "alt": "The common-time sign at the first measure and the cut-time sign at the second",
+      "score": "<scoreDef meter.count=\"4\" meter.unit=\"4\" keysig=\"0\" meter.sym=\"common\"><staffGrp><staffDef n=\"1\" lines=\"5\" clef.shape=\"G\" clef.line=\"2\"/></staffGrp></scoreDef><section><measure n=\"1\"><staff n=\"1\"><layer n=\"1\"><note pname=\"c\" oct=\"5\" dur=\"2\"/><note pname=\"e\" oct=\"5\" dur=\"2\"/></layer></staff></measure><scoreDef meter.count=\"2\" meter.unit=\"2\" meter.sym=\"cut\"/><measure n=\"2\"><staff n=\"1\"><layer n=\"1\"><note pname=\"g\" oct=\"5\" dur=\"2\"/><note pname=\"e\" oct=\"5\" dur=\"2\"/></layer></staff></measure></section>"
+    },
+    {
+      "name": "clef-inside",
+      "alt": "A bass clef inside a measure, before its third note",
+      "score": "<scoreDef meter.count=\"4\" meter.unit=\"4\" keysig=\"0\"><staffGrp><staffDef n=\"1\" lines=\"5\" clef.shape=\"G\" clef.line=\"2\"/></staffGrp></scoreDef><section><measure n=\"1\"><staff n=\"1\"><layer n=\"1\"><note pname=\"c\" oct=\"5\" dur=\"4\"/><note pname=\"g\" oct=\"4\" dur=\"4\"/><clef shape=\"F\" line=\"4\"/><note pname=\"c\" oct=\"4\" dur=\"4\"/><note pname=\"g\" oct=\"3\" dur=\"4\"/></layer></staff></measure><measure n=\"2\"><staff n=\"1\"><layer n=\"1\"><note pname=\"c\" oct=\"3\" dur=\"1\"/></layer></staff></measure></section>"
+    },
+    {
+      "name": "clef-first-note",
+      "alt": "A piano brace whose lower staff begins with its own bass clef and then a treble clef before the first note; the bass clef returns at the barline",
+      "marginLeft": 60,
+      "score": "<scoreDef meter.count=\"4\" meter.unit=\"4\" keysig=\"0\"><staffGrp symbol=\"brace\" bar.thru=\"true\"><staffDef n=\"1\" lines=\"5\" clef.shape=\"G\" clef.line=\"2\"/><staffDef n=\"2\" lines=\"5\" clef.shape=\"F\" clef.line=\"4\"/></staffGrp></scoreDef><section><measure n=\"1\"><staff n=\"1\"><layer n=\"1\"><note pname=\"e\" oct=\"5\" dur=\"2\"/><note pname=\"d\" oct=\"5\" dur=\"2\"/></layer></staff><staff n=\"2\"><layer n=\"1\"><clef shape=\"G\" line=\"2\"/><note pname=\"c\" oct=\"5\" dur=\"2\"/><note pname=\"b\" oct=\"4\" dur=\"2\"/><clef shape=\"F\" line=\"4\"/></layer></staff></measure><measure n=\"2\"><staff n=\"1\"><layer n=\"1\"><note pname=\"c\" oct=\"5\" dur=\"1\"/></layer></staff><staff n=\"2\"><layer n=\"1\"><note pname=\"c\" oct=\"3\" dur=\"1\"/></layer></staff></measure></section>"
+    },
+    {
+      "name": "score-texts",
+      "alt": "The head of a first page: the title Melodie, a subtitle and a dedication under it, the composer at the right, and a footnote at the foot of the page",
+      "options": {
+        "breaks": "auto",
+        "header": "auto",
+        "footer": "auto",
+        "adjustPageWidth": false,
+        "adjustPageHeight": false,
+        "pageWidth": 1500,
+        "pageHeight": 640,
+        "pageMarginLeft": 60,
+        "pageMarginRight": 60,
+        "pageMarginTop": 50,
+        "pageMarginBottom": 50
+      },
+      "score": "<scoreDef meter.count=\"3\" meter.unit=\"4\" keysig=\"0\"><pgFoot func=\"first\"><rend halign=\"left\" fontsize=\"small\">*) The small notes may be left out.</rend></pgFoot><staffGrp><staffDef n=\"1\" lines=\"5\" clef.shape=\"G\" clef.line=\"2\"/></staffGrp></scoreDef><section><measure n=\"1\"><staff n=\"1\"><layer n=\"1\"><note pname=\"e\" oct=\"5\" dur=\"4\"/><note pname=\"d\" oct=\"5\" dur=\"4\"/><note pname=\"c\" oct=\"5\" dur=\"4\"/></layer></staff></measure><measure n=\"2\"><staff n=\"1\"><layer n=\"1\"><note pname=\"g\" oct=\"5\" dur=\"2\" dots=\"1\"/></layer></staff></measure><measure n=\"3\"><staff n=\"1\"><layer n=\"1\"><note pname=\"f\" oct=\"5\" dur=\"4\"/><note pname=\"e\" oct=\"5\" dur=\"4\"/><note pname=\"d\" oct=\"5\" dur=\"4\"/></layer></staff></measure><measure n=\"4\" right=\"end\"><staff n=\"1\"><layer n=\"1\"><note pname=\"c\" oct=\"5\" dur=\"2\" dots=\"1\"/></layer></staff></measure></section>",
+      "titleStmt": "<title>Melodie</title><title type=\"subordinate\">from the Album for the Young</title><title type=\"dedication\">(To my children.)</title><composer>Robert Schumann</composer>"
+    },
+    {
+      "name": "tuplet-number",
+      "alt": "Two triplets with their 3, then two triplets without it",
+      "score": "<scoreDef meter.count=\"2\" meter.unit=\"4\" keysig=\"0\"><staffGrp><staffDef n=\"1\" lines=\"5\" clef.shape=\"G\" clef.line=\"2\"/></staffGrp></scoreDef><section><measure n=\"1\"><staff n=\"1\"><layer n=\"1\"><tuplet num=\"3\" numbase=\"2\"><beam><note pname=\"c\" oct=\"5\" dur=\"8\"/><note dur=\"8\" pname=\"e\" oct=\"5\"/><note dur=\"8\" pname=\"g\" oct=\"5\"/></beam></tuplet><tuplet num=\"3\" numbase=\"2\"><beam><note pname=\"e\" oct=\"5\" dur=\"8\"/><note dur=\"8\" pname=\"g\" oct=\"5\"/><note dur=\"8\" pname=\"c\" oct=\"6\"/></beam></tuplet></layer></staff></measure><measure n=\"2\"><staff n=\"1\"><layer n=\"1\"><tuplet num=\"3\" numbase=\"2\" num.visible=\"false\" bracket.visible=\"false\"><beam><note pname=\"g\" oct=\"5\" dur=\"8\"/><note dur=\"8\" pname=\"e\" oct=\"5\"/><note dur=\"8\" pname=\"c\" oct=\"5\"/></beam></tuplet><tuplet num=\"3\" numbase=\"2\" num.visible=\"false\" bracket.visible=\"false\"><beam><note pname=\"e\" oct=\"5\" dur=\"8\"/><note dur=\"8\" pname=\"c\" oct=\"5\"/><note dur=\"8\" pname=\"g\" oct=\"4\"/></beam></tuplet></layer></staff></measure></section>"
+    },
+    {
+      "name": "beam-hand",
+      "alt": "Eighth notes: a note, a rest and two notes under one beam; in the next measure a beam of four broken into two and two",
+      "score": "<scoreDef meter.count=\"4\" meter.unit=\"4\" keysig=\"0\"><staffGrp><staffDef n=\"1\" lines=\"5\" clef.shape=\"G\" clef.line=\"2\"/></staffGrp></scoreDef><section><measure n=\"1\"><staff n=\"1\"><layer n=\"1\"><beam><note pname=\"c\" oct=\"5\" dur=\"8\"/><rest dur=\"8\"/><note pname=\"e\" oct=\"5\" dur=\"8\"/><note pname=\"g\" oct=\"5\" dur=\"8\"/></beam><beam><note pname=\"f\" oct=\"5\" dur=\"8\"/><note pname=\"e\" oct=\"5\" dur=\"8\"/><note pname=\"d\" oct=\"5\" dur=\"8\"/><note pname=\"c\" oct=\"5\" dur=\"8\"/></beam></layer></staff></measure><measure n=\"2\"><staff n=\"1\"><layer n=\"1\"><beam><note pname=\"e\" oct=\"5\" dur=\"8\"/><note pname=\"f\" oct=\"5\" dur=\"8\"/></beam><beam><note pname=\"g\" oct=\"5\" dur=\"8\"/><note pname=\"a\" oct=\"5\" dur=\"8\"/></beam><beam><note pname=\"g\" oct=\"5\" dur=\"8\"/><note pname=\"f\" oct=\"5\" dur=\"8\"/><note pname=\"e\" oct=\"5\" dur=\"8\"/><note pname=\"d\" oct=\"5\" dur=\"8\"/></beam></layer></staff></measure></section>"
+    },
+    {
+      "name": "beam-barline",
+      "alt": "Two eighth notes at the end of a measure and two at the start of the next under one beam that crosses the barline",
+      "score": "<scoreDef meter.count=\"2\" meter.unit=\"4\" keysig=\"0\"><staffGrp><staffDef n=\"1\" lines=\"5\" clef.shape=\"G\" clef.line=\"2\"/></staffGrp></scoreDef><section><measure n=\"1\"><staff n=\"1\"><layer n=\"1\"><note pname=\"c\" oct=\"5\" dur=\"4\"/><note xml:id=\"b\" pname=\"d\" oct=\"5\" dur=\"8\"/><note xml:id=\"c\" pname=\"e\" oct=\"5\" dur=\"8\"/></layer></staff><beamSpan staff=\"1\" startid=\"#b\" endid=\"#e\" plist=\"#b #c #d #e\"/></measure><measure n=\"2\"><staff n=\"1\"><layer n=\"1\"><note xml:id=\"d\" pname=\"f\" oct=\"5\" dur=\"8\"/><note xml:id=\"e\" pname=\"g\" oct=\"5\" dur=\"8\"/><note pname=\"e\" oct=\"5\" dur=\"4\"/></layer></staff></measure></section>"
+    },
+    {
+      "name": "cross-staff",
+      "alt": "A left-hand run of eighth notes that climbs onto the upper staff from its third note, the first beam drawn between the two staves; then a chord of the lower staff, and the same chord with its top note drawn on the upper staff, joined by the stem",
+      "marginLeft": 60,
+      "score": "<scoreDef meter.count=\"4\" meter.unit=\"4\" keysig=\"0\"><staffGrp symbol=\"brace\" bar.thru=\"true\"><staffDef n=\"1\" lines=\"5\" clef.shape=\"G\" clef.line=\"2\"/><staffDef n=\"2\" lines=\"5\" clef.shape=\"F\" clef.line=\"4\"/></staffGrp></scoreDef><section><measure n=\"1\"><staff n=\"1\"><layer n=\"1\"><rest dur=\"4\"/><space dur=\"2\" dots=\"1\"/></layer></staff><staff n=\"2\"><layer n=\"1\"><beam><note pname=\"c\" oct=\"3\" dur=\"8\"/><note pname=\"g\" oct=\"3\" dur=\"8\"/><note pname=\"e\" oct=\"4\" dur=\"8\" staff=\"1\"/><note pname=\"g\" oct=\"4\" dur=\"8\" staff=\"1\"/></beam><beam><note pname=\"c\" oct=\"5\" dur=\"8\" staff=\"1\"/><note pname=\"e\" oct=\"5\" dur=\"8\" staff=\"1\"/><note pname=\"g\" oct=\"5\" dur=\"8\" staff=\"1\"/><note pname=\"e\" oct=\"5\" dur=\"8\" staff=\"1\"/></beam></layer></staff></measure><measure n=\"2\"><staff n=\"1\"><layer n=\"1\"><space dur=\"2\"/><space dur=\"2\"/></layer></staff><staff n=\"2\"><layer n=\"1\"><chord dur=\"2\"><note pname=\"c\" oct=\"3\"/><note pname=\"g\" oct=\"3\"/><note pname=\"e\" oct=\"4\"/><note pname=\"c\" oct=\"5\"/></chord><chord dur=\"2\"><note pname=\"c\" oct=\"3\"/><note pname=\"g\" oct=\"3\"/><note pname=\"e\" oct=\"4\"/><note pname=\"c\" oct=\"5\" staff=\"1\"/></chord></layer></staff></measure></section>"
+    },
+    {
+      "name": "grace-more",
+      "alt": "Two small notes in a group before a note, a small chord before a note, and two small notes after a trilled whole note",
+      "score": "<scoreDef meter.count=\"4\" meter.unit=\"4\" keysig=\"0\"><staffGrp><staffDef n=\"1\" lines=\"5\" clef.shape=\"G\" clef.line=\"2\"/></staffGrp></scoreDef><section><measure n=\"1\"><staff n=\"1\"><layer n=\"1\"><note pname=\"d\" oct=\"5\" dur=\"16\" grace=\"acc\"/><note pname=\"e\" oct=\"5\" dur=\"16\" grace=\"acc\"/><note pname=\"f\" oct=\"5\" dur=\"4\"/><note pname=\"e\" oct=\"5\" dur=\"4\"/><note pname=\"d\" oct=\"5\" dur=\"2\"/></layer></staff></measure><measure n=\"2\"><staff n=\"1\"><layer n=\"1\"><chord dur=\"8\" grace=\"unacc\" stem.mod=\"1slash\"><note pname=\"c\" oct=\"5\"/><note pname=\"e\" oct=\"5\"/></chord><note pname=\"d\" oct=\"5\" dur=\"4\"/><note pname=\"c\" oct=\"5\" dur=\"4\"/><note pname=\"b\" oct=\"4\" dur=\"2\"/></layer></staff></measure><measure n=\"3\"><staff n=\"1\"><layer n=\"1\"><note xml:id=\"k\" pname=\"d\" oct=\"5\" dur=\"1\"/><note pname=\"c\" oct=\"5\" dur=\"4\" grace=\"unacc\"/><note pname=\"d\" oct=\"5\" dur=\"8\" grace=\"unacc\"/></layer></staff><trill staff=\"1\" startid=\"#k\"/></measure><measure n=\"4\"><staff n=\"1\"><layer n=\"1\"><note pname=\"e\" oct=\"5\" dur=\"1\"/></layer></staff></measure></section>"
+    },
+    {
+      "name": "double-flat",
+      "alt": "A B with a double flat before it",
+      "score": "<scoreDef meter.count=\"4\" meter.unit=\"4\" keysig=\"0\"><staffGrp><staffDef n=\"1\" lines=\"5\" clef.shape=\"G\" clef.line=\"2\"/></staffGrp></scoreDef><section><measure n=\"1\"><staff n=\"1\"><layer n=\"1\"><note pname=\"b\" oct=\"4\" dur=\"2\" accid=\"ff\"/><note pname=\"a\" oct=\"4\" dur=\"2\"/></layer></staff></measure></section>"
+    },
+    {
+      "name": "other-name",
+      "alt": "A G sharp, then the same key written as A flat",
+      "score": "<scoreDef meter.count=\"4\" meter.unit=\"4\" keysig=\"0\"><staffGrp><staffDef n=\"1\" lines=\"5\" clef.shape=\"G\" clef.line=\"2\"/></staffGrp></scoreDef><section><measure n=\"1\"><staff n=\"1\"><layer n=\"1\"><note pname=\"g\" oct=\"4\" dur=\"2\" accid=\"s\"/><note pname=\"a\" oct=\"4\" dur=\"2\" accid=\"f\"/></layer></staff></measure></section>"
+    },
+    {
+      "name": "chord-octave",
+      "alt": "A C major triad, then the same chord with its top note an octave higher",
+      "score": "<scoreDef meter.count=\"4\" meter.unit=\"4\" keysig=\"0\"><staffGrp><staffDef n=\"1\" lines=\"5\" clef.shape=\"G\" clef.line=\"2\"/></staffGrp></scoreDef><section><measure n=\"1\"><staff n=\"1\"><layer n=\"1\"><chord dur=\"2\"><note pname=\"c\" oct=\"4\"/><note pname=\"e\" oct=\"4\"/><note pname=\"g\" oct=\"4\"/></chord><chord dur=\"2\"><note pname=\"c\" oct=\"4\"/><note pname=\"e\" oct=\"4\"/><note pname=\"g\" oct=\"5\"/></chord></layer></staff></measure></section>"
+    },
+    {
+      "name": "third-dot",
+      "alt": "A quarter note with three dots",
+      "score": "<scoreDef meter.count=\"4\" meter.unit=\"4\" keysig=\"0\"><staffGrp><staffDef n=\"1\" lines=\"5\" clef.shape=\"G\" clef.line=\"2\"/></staffGrp></scoreDef><section><measure n=\"1\"><staff n=\"1\"><layer n=\"1\"><note pname=\"c\" oct=\"5\" dur=\"4\" dots=\"3\"/><rest dur=\"32\"/><note pname=\"e\" oct=\"5\" dur=\"4\"/><rest dur=\"4\"/></layer></staff></measure></section>"
+    },
+    {
+      "name": "tie-voices",
+      "alt": "A quarter note of the lower voice tied to a half note of the same pitch in the upper voice",
+      "score": "<scoreDef meter.count=\"4\" meter.unit=\"4\" keysig=\"0\"><staffGrp><staffDef n=\"1\" lines=\"5\" clef.shape=\"G\" clef.line=\"2\"/></staffGrp></scoreDef><section><measure n=\"1\"><staff n=\"1\"><layer n=\"1\"><note pname=\"e\" oct=\"5\" dur=\"4\"/><note pname=\"d\" oct=\"5\" dur=\"4\"/><note xml:id=\"c\" pname=\"g\" oct=\"4\" dur=\"2\"/></layer><layer n=\"2\"><note pname=\"c\" oct=\"4\" dur=\"4\"/><note xml:id=\"e\" pname=\"g\" oct=\"4\" dur=\"4\"/><note pname=\"c\" oct=\"4\" dur=\"2\"/></layer></staff><tie staff=\"1\" startid=\"#e\" endid=\"#c\"/></measure><measure n=\"2\"><staff n=\"1\"><layer n=\"1\"><note pname=\"c\" oct=\"5\" dur=\"1\"/></layer><layer n=\"2\"><note pname=\"e\" oct=\"4\" dur=\"1\"/></layer></staff></measure></section>"
+    },
+    {
+      "name": "open-arcs",
+      "alt": "A tie that runs from a note out to a repeat barline, and a slur that comes in from the barline to the next measure's first note",
+      "score": "<scoreDef meter.count=\"4\" meter.unit=\"4\" keysig=\"0\"><staffGrp><staffDef n=\"1\" lines=\"5\" clef.shape=\"G\" clef.line=\"2\"/></staffGrp></scoreDef><section><measure n=\"1\" right=\"rptend\"><staff n=\"1\"><layer n=\"1\"><note pname=\"c\" oct=\"5\" dur=\"2\"/><note xml:id=\"b\" pname=\"e\" oct=\"5\" dur=\"2\"/></layer></staff><tie staff=\"1\" startid=\"#b\" tstamp2=\"0m+5\"/></measure><measure n=\"2\"><staff n=\"1\"><layer n=\"1\"><note xml:id=\"c\" pname=\"g\" oct=\"5\" dur=\"2\"/><note pname=\"e\" oct=\"5\" dur=\"2\"/></layer></staff><slur staff=\"1\" tstamp=\"0\" endid=\"#c\"/></measure><measure n=\"3\"><staff n=\"1\"><layer n=\"1\"><note pname=\"c\" oct=\"5\" dur=\"1\"/></layer></staff></measure></section>"
+    },
+    {
+      "name": "other-side",
+      "alt": "A fingering, a slur and a staccato dot above their notes and a stem up; then the same four on the other side",
+      "score": "<scoreDef meter.count=\"4\" meter.unit=\"4\" keysig=\"0\"><staffGrp><staffDef n=\"1\" lines=\"5\" clef.shape=\"G\" clef.line=\"2\"/></staffGrp></scoreDef><section><measure n=\"1\"><staff n=\"1\"><layer n=\"1\"><note xml:id=\"a\" pname=\"c\" oct=\"5\" dur=\"4\"/><note xml:id=\"b\" pname=\"d\" oct=\"5\" dur=\"4\"/><note pname=\"e\" oct=\"5\" dur=\"4\" artic=\"stacc\"/><note pname=\"a\" oct=\"4\" dur=\"4\"/></layer></staff><fing staff=\"1\" startid=\"#a\" place=\"above\">1</fing><slur startid=\"#a\" endid=\"#b\" staff=\"1\"/></measure><measure n=\"2\"><staff n=\"1\"><layer n=\"1\"><note xml:id=\"e\" pname=\"c\" oct=\"5\" dur=\"4\"/><note xml:id=\"f\" pname=\"d\" oct=\"5\" dur=\"4\"/><note pname=\"e\" oct=\"5\" dur=\"4\"><artic artic=\"stacc\" place=\"below\"/></note><note pname=\"a\" oct=\"4\" dur=\"4\" stem.dir=\"down\"/></layer></staff><fing staff=\"1\" startid=\"#e\" place=\"below\">1</fing><slur startid=\"#e\" endid=\"#f\" staff=\"1\" curvedir=\"below\"/></measure></section>"
+    },
+    {
+      "name": "breath",
+      "alt": "A breath mark after a note, and a caesura before a barline",
+      "score": "<scoreDef meter.count=\"4\" meter.unit=\"4\" keysig=\"0\"><staffGrp><staffDef n=\"1\" lines=\"5\" clef.shape=\"G\" clef.line=\"2\"/></staffGrp></scoreDef><section><measure n=\"1\"><staff n=\"1\"><layer n=\"1\"><note pname=\"c\" oct=\"5\" dur=\"4\"/><note xml:id=\"b\" pname=\"e\" oct=\"5\" dur=\"4\"/><note pname=\"g\" oct=\"5\" dur=\"4\"/><note xml:id=\"d\" pname=\"e\" oct=\"5\" dur=\"4\"/></layer></staff><breath staff=\"1\" startid=\"#b\"/><caesura staff=\"1\" startid=\"#d\"/></measure><measure n=\"2\"><staff n=\"1\"><layer n=\"1\"><note pname=\"c\" oct=\"5\" dur=\"1\"/></layer></staff></measure></section>"
+    },
+    {
+      "name": "ornament-accidental",
+      "alt": "A trill with a sharp above it, a mordent with a sharp below it, and tremolo strokes: two, three and one",
+      "score": "<scoreDef meter.count=\"4\" meter.unit=\"4\" keysig=\"0\"><staffGrp><staffDef n=\"1\" lines=\"5\" clef.shape=\"G\" clef.line=\"2\"/></staffGrp></scoreDef><section><measure n=\"1\"><staff n=\"1\"><layer n=\"1\"><note xml:id=\"a\" pname=\"d\" oct=\"5\" dur=\"2\"/><note xml:id=\"b\" pname=\"c\" oct=\"5\" dur=\"2\"/></layer></staff><trill staff=\"1\" startid=\"#a\" accidupper=\"s\"/><mordent staff=\"1\" startid=\"#b\" form=\"upper\" accidlower=\"s\"/></measure><measure n=\"2\"><staff n=\"1\"><layer n=\"1\"><bTrem unitdur=\"16\"><note pname=\"e\" oct=\"5\" dur=\"4\"/></bTrem><bTrem unitdur=\"32\"><note pname=\"e\" oct=\"5\" dur=\"4\"/></bTrem><bTrem unitdur=\"8\"><note pname=\"e\" oct=\"5\" dur=\"2\"/></bTrem></layer></staff></measure></section>"
+    },
+    {
+      "name": "fermata-barline",
+      "alt": "A fermata over a barline",
+      "score": "<scoreDef meter.count=\"4\" meter.unit=\"4\" keysig=\"0\"><staffGrp><staffDef n=\"1\" lines=\"5\" clef.shape=\"G\" clef.line=\"2\"/></staffGrp></scoreDef><section><measure n=\"1\"><staff n=\"1\"><layer n=\"1\"><note pname=\"c\" oct=\"5\" dur=\"2\"/><note pname=\"e\" oct=\"5\" dur=\"2\"/></layer></staff><fermata staff=\"1\" tstamp=\"5\" place=\"above\"/></measure><measure n=\"2\"><staff n=\"1\"><layer n=\"1\"><note pname=\"g\" oct=\"5\" dur=\"1\"/></layer></staff></measure></section>"
+    },
+    {
+      "name": "bracket-chord",
+      "alt": "A square bracket beside a three-note chord",
+      "score": "<scoreDef meter.count=\"4\" meter.unit=\"4\" keysig=\"0\"><staffGrp><staffDef n=\"1\" lines=\"5\" clef.shape=\"G\" clef.line=\"2\"/></staffGrp></scoreDef><section><measure n=\"1\"><staff n=\"1\"><layer n=\"1\"><chord xml:id=\"c1\" dur=\"2\"><note pname=\"e\" oct=\"4\"/><note pname=\"g\" oct=\"4\"/><note pname=\"c\" oct=\"5\"/></chord><chord dur=\"2\"><note pname=\"d\" oct=\"4\"/><note pname=\"g\" oct=\"4\"/><note pname=\"b\" oct=\"4\"/></chord></layer></staff><arpeg staff=\"1\" order=\"nonarp\" startid=\"#c1\"/></measure></section>"
+    },
+    {
+      "name": "editorial",
+      "alt": "A sharp in parentheses, a piano mark in parentheses, and a dashed hairpin",
+      "score": "<scoreDef meter.count=\"4\" meter.unit=\"4\" keysig=\"0\"><staffGrp><staffDef n=\"1\" lines=\"5\" clef.shape=\"G\" clef.line=\"2\"/></staffGrp></scoreDef><section><measure n=\"1\"><staff n=\"1\"><layer n=\"1\"><note pname=\"f\" oct=\"4\" dur=\"4\"><accid accid=\"s\" enclose=\"paren\"/></note><note pname=\"g\" oct=\"4\" dur=\"4\"/><note xml:id=\"c\" pname=\"a\" oct=\"4\" dur=\"4\"/><note pname=\"b\" oct=\"4\" dur=\"4\"/></layer></staff><dynam staff=\"1\" startid=\"#c\" enclose=\"paren\">p</dynam></measure><measure n=\"2\"><staff n=\"1\"><layer n=\"1\"><note xml:id=\"e\" pname=\"c\" oct=\"5\" dur=\"4\"/><note pname=\"b\" oct=\"4\" dur=\"4\"/><note pname=\"a\" oct=\"4\" dur=\"4\"/><note xml:id=\"h\" pname=\"g\" oct=\"4\" dur=\"4\"/></layer></staff><hairpin staff=\"1\" form=\"cres\" startid=\"#e\" endid=\"#h\" lform=\"dashed\"/></measure></section>"
+    },
+    {
+      "name": "line-notes",
+      "alt": "Three lines from one note to the next: solid, dotted and wavy",
+      "score": "<scoreDef meter.count=\"4\" meter.unit=\"4\" keysig=\"0\"><staffGrp><staffDef n=\"1\" lines=\"5\" clef.shape=\"G\" clef.line=\"2\"/></staffGrp></scoreDef><section><measure n=\"1\"><staff n=\"1\"><layer n=\"1\"><note xml:id=\"a\" pname=\"c\" oct=\"4\" dur=\"2\"/><note xml:id=\"b\" pname=\"c\" oct=\"5\" dur=\"2\"/></layer></staff><gliss staff=\"1\" startid=\"#a\" endid=\"#b\" lform=\"solid\"/></measure><measure n=\"2\"><staff n=\"1\"><layer n=\"1\"><note xml:id=\"c\" pname=\"e\" oct=\"5\" dur=\"2\"/><note xml:id=\"d\" pname=\"e\" oct=\"4\" dur=\"2\"/></layer></staff><gliss staff=\"1\" startid=\"#c\" endid=\"#d\" lform=\"dotted\"/></measure><measure n=\"3\"><staff n=\"1\"><layer n=\"1\"><note xml:id=\"e\" pname=\"g\" oct=\"4\" dur=\"2\"/><note xml:id=\"f\" pname=\"g\" oct=\"5\" dur=\"2\"/></layer></staff><gliss staff=\"1\" startid=\"#e\" endid=\"#f\" lform=\"wavy\"/></measure></section>"
+    },
+    {
+      "name": "dynamics-all",
+      "alt": "The fifteen dynamics of the grid under fifteen notes: pp, p, mp, mf, f, ff, fff, fp, sfp, sf, sfz, fz, rf, rinf, rfz",
+      "score": "<scoreDef meter.count=\"5\" meter.unit=\"4\" keysig=\"0\"><staffGrp><staffDef n=\"1\" lines=\"5\" clef.shape=\"G\" clef.line=\"2\"/></staffGrp></scoreDef><section><measure n=\"1\"><staff n=\"1\"><layer n=\"1\"><note xml:id=\"d0\" pname=\"c\" oct=\"5\" dur=\"4\"/><note xml:id=\"d1\" pname=\"c\" oct=\"5\" dur=\"4\"/><note xml:id=\"d2\" pname=\"c\" oct=\"5\" dur=\"4\"/><note xml:id=\"d3\" pname=\"c\" oct=\"5\" dur=\"4\"/><note xml:id=\"d4\" pname=\"c\" oct=\"5\" dur=\"4\"/></layer></staff><dynam staff=\"1\" startid=\"#d0\">pp</dynam><dynam staff=\"1\" startid=\"#d1\">p</dynam><dynam staff=\"1\" startid=\"#d2\">mp</dynam><dynam staff=\"1\" startid=\"#d3\">mf</dynam><dynam staff=\"1\" startid=\"#d4\">f</dynam></measure><measure n=\"2\"><staff n=\"1\"><layer n=\"1\"><note xml:id=\"d5\" pname=\"c\" oct=\"5\" dur=\"4\"/><note xml:id=\"d6\" pname=\"c\" oct=\"5\" dur=\"4\"/><note xml:id=\"d7\" pname=\"c\" oct=\"5\" dur=\"4\"/><note xml:id=\"d8\" pname=\"c\" oct=\"5\" dur=\"4\"/><note xml:id=\"d9\" pname=\"c\" oct=\"5\" dur=\"4\"/></layer></staff><dynam staff=\"1\" startid=\"#d5\">ff</dynam><dynam staff=\"1\" startid=\"#d6\">fff</dynam><dynam staff=\"1\" startid=\"#d7\">fp</dynam><dynam staff=\"1\" startid=\"#d8\">sfp</dynam><dynam staff=\"1\" startid=\"#d9\">sf</dynam></measure><measure n=\"3\"><staff n=\"1\"><layer n=\"1\"><note xml:id=\"d10\" pname=\"c\" oct=\"5\" dur=\"4\"/><note xml:id=\"d11\" pname=\"c\" oct=\"5\" dur=\"4\"/><note xml:id=\"d12\" pname=\"c\" oct=\"5\" dur=\"4\"/><note xml:id=\"d13\" pname=\"c\" oct=\"5\" dur=\"4\"/><note xml:id=\"d14\" pname=\"c\" oct=\"5\" dur=\"4\"/></layer></staff><dynam staff=\"1\" startid=\"#d10\">sfz</dynam><dynam staff=\"1\" startid=\"#d11\">fz</dynam><dynam staff=\"1\" startid=\"#d12\">rf</dynam><dynam staff=\"1\" startid=\"#d13\">rinf</dynam><dynam staff=\"1\" startid=\"#d14\">rfz</dynam></measure></section>"
+    },
+    {
+      "name": "hairpin-one-note",
+      "alt": "A crescendo, a diminuendo and a swell, each under a single whole note",
+      "score": "<scoreDef meter.count=\"4\" meter.unit=\"4\" keysig=\"0\"><staffGrp><staffDef n=\"1\" lines=\"5\" clef.shape=\"G\" clef.line=\"2\"/></staffGrp></scoreDef><section><measure n=\"1\"><staff n=\"1\"><layer n=\"1\"><note xml:id=\"a\" pname=\"c\" oct=\"5\" dur=\"1\"/></layer></staff><hairpin staff=\"1\" form=\"cres\" startid=\"#a\" tstamp2=\"0m+5\"/></measure><measure n=\"2\"><staff n=\"1\"><layer n=\"1\"><note xml:id=\"b\" pname=\"e\" oct=\"5\" dur=\"1\"/></layer></staff><hairpin staff=\"1\" form=\"dim\" startid=\"#b\" tstamp2=\"0m+5\"/></measure><measure n=\"3\"><staff n=\"1\"><layer n=\"1\"><note xml:id=\"c\" pname=\"g\" oct=\"5\" dur=\"1\"/></layer></staff><hairpin staff=\"1\" form=\"cres\" startid=\"#c\" tstamp2=\"0m+3\"/><hairpin staff=\"1\" form=\"dim\" tstamp=\"3\" tstamp2=\"0m+5\"/></measure></section>"
+    },
+    {
+      "name": "hairpin-inside",
+      "alt": "A crescendo that begins on the first note and ends at the middle of a whole note in the next measure",
+      "score": "<scoreDef meter.count=\"4\" meter.unit=\"4\" keysig=\"0\"><staffGrp><staffDef n=\"1\" lines=\"5\" clef.shape=\"G\" clef.line=\"2\"/></staffGrp></scoreDef><section><measure n=\"1\"><staff n=\"1\"><layer n=\"1\"><note xml:id=\"a\" pname=\"c\" oct=\"5\" dur=\"4\"/><note pname=\"d\" oct=\"5\" dur=\"4\"/><note pname=\"e\" oct=\"5\" dur=\"2\"/></layer></staff><hairpin staff=\"1\" form=\"cres\" startid=\"#a\" tstamp2=\"1m+3\"/></measure><measure n=\"2\"><staff n=\"1\"><layer n=\"1\"><note pname=\"g\" oct=\"5\" dur=\"1\"/></layer></staff></measure></section>"
+    },
+    {
+      "name": "pedal-signs",
+      "alt": "Ped. under the first note, a release sign and Ped. under the third, and a release sign under the last",
+      "score": "<scoreDef meter.count=\"4\" meter.unit=\"4\" keysig=\"0\"><staffGrp><staffDef n=\"1\" lines=\"5\" clef.shape=\"F\" clef.line=\"4\"/></staffGrp></scoreDef><section><measure n=\"1\"><staff n=\"1\"><layer n=\"1\"><note xml:id=\"a\" pname=\"c\" oct=\"3\" dur=\"4\"/><note pname=\"g\" oct=\"3\" dur=\"4\"/><note xml:id=\"c\" pname=\"c\" oct=\"3\" dur=\"4\"/><note pname=\"g\" oct=\"3\" dur=\"4\"/></layer></staff><pedal staff=\"1\" startid=\"#a\" dir=\"down\"/><pedal staff=\"1\" startid=\"#c\" dir=\"bounce\"/></measure><measure n=\"2\"><staff n=\"1\"><layer n=\"1\"><note xml:id=\"e\" pname=\"c\" oct=\"3\" dur=\"1\"/></layer></staff><pedal staff=\"1\" startid=\"#e\" dir=\"up\"/></measure></section>"
+    },
+    {
+      "name": "fingers-row",
+      "alt": "Three fingerings stacked over one note, and the same three in a row over the next",
+      "score": "<scoreDef meter.count=\"4\" meter.unit=\"4\" keysig=\"0\"><staffGrp><staffDef n=\"1\" lines=\"5\" clef.shape=\"G\" clef.line=\"2\"/></staffGrp></scoreDef><section><measure n=\"1\"><staff n=\"1\"><layer n=\"1\"><note xml:id=\"a\" pname=\"d\" oct=\"5\" dur=\"2\"/><note xml:id=\"b\" pname=\"c\" oct=\"5\" dur=\"2\"/></layer></staff><fing staff=\"1\" startid=\"#a\" place=\"above\">1</fing><fing staff=\"1\" startid=\"#a\" place=\"above\">3</fing><fing staff=\"1\" startid=\"#a\" place=\"above\">2</fing><fing staff=\"1\" startid=\"#b\" place=\"above\">132</fing></measure></section>"
+    },
+    {
+      "name": "words",
+      "alt": "The tempo word Lento above the staff, dolce below it, and cresc. followed by a dashed line",
+      "score": "<scoreDef meter.count=\"3\" meter.unit=\"4\" keysig=\"0\"><staffGrp><staffDef n=\"1\" lines=\"5\" clef.shape=\"G\" clef.line=\"2\"/></staffGrp></scoreDef><section><measure n=\"1\"><staff n=\"1\"><layer n=\"1\"><note xml:id=\"a\" pname=\"e\" oct=\"5\" dur=\"4\"/><note pname=\"d\" oct=\"5\" dur=\"4\"/><note pname=\"c\" oct=\"5\" dur=\"4\"/></layer></staff><tempo staff=\"1\" startid=\"#a\" place=\"above\">Lento</tempo><dir staff=\"1\" startid=\"#a\" place=\"below\">dolce</dir></measure><measure n=\"2\"><staff n=\"1\"><layer n=\"1\"><note xml:id=\"d\" pname=\"d\" oct=\"5\" dur=\"4\"/><note pname=\"e\" oct=\"5\" dur=\"4\"/><note pname=\"f\" oct=\"5\" dur=\"4\"/></layer></staff><dir staff=\"1\" startid=\"#d\" place=\"below\" extender=\"true\" endid=\"#j\">cresc.</dir></measure><measure n=\"3\"><staff n=\"1\"><layer n=\"1\"><note pname=\"g\" oct=\"5\" dur=\"4\"/><note pname=\"a\" oct=\"5\" dur=\"4\"/><note pname=\"b\" oct=\"5\" dur=\"4\"/></layer></staff></measure><measure n=\"4\"><staff n=\"1\"><layer n=\"1\"><note xml:id=\"j\" pname=\"c\" oct=\"6\" dur=\"2\" dots=\"1\"/></layer></staff></measure></section>"
+    },
+    {
+      "name": "tempo-change",
+      "alt": "A metronome mark, quarter note equals 60, over the first note of the second measure",
+      "score": "<scoreDef meter.count=\"4\" meter.unit=\"4\" keysig=\"0\" midi.bpm=\"120\"><staffGrp><staffDef n=\"1\" lines=\"5\" clef.shape=\"G\" clef.line=\"2\"/></staffGrp></scoreDef><section><measure n=\"1\"><staff n=\"1\"><layer n=\"1\"><note pname=\"g\" oct=\"5\" dur=\"4\"/><note pname=\"f\" oct=\"5\" dur=\"4\"/><note pname=\"e\" oct=\"5\" dur=\"4\"/><note pname=\"d\" oct=\"5\" dur=\"4\"/></layer></staff></measure><measure n=\"2\"><staff n=\"1\"><layer n=\"1\"><note xml:id=\"e\" pname=\"c\" oct=\"5\" dur=\"2\"/><note pname=\"e\" oct=\"5\" dur=\"2\"/></layer></staff><tempo staff=\"1\" startid=\"#e\" place=\"above\" midi.bpm=\"60\"><rend fontfam=\"smufl\" type=\"metronome\"></rend> = 60</tempo></measure><measure n=\"3\"><staff n=\"1\"><layer n=\"1\"><note pname=\"c\" oct=\"5\" dur=\"1\"/></layer></staff></measure></section>"
+    }
+  ]
+}

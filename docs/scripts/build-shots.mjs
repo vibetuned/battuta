@@ -12,6 +12,14 @@
  *
  *   npm run shots
  *
+ * To add a shot without touching the others, name it:
+ *
+ *   npm run shots -- --only=title-boxes,dynamics-grid
+ *
+ * The whole script still runs — each scene leaves the window as the next
+ * one expects it — but only the named pictures are written, and every
+ * other entry of the manifest stays as it is.
+ *
  * Output: public/shots/*.png + public/shots/manifest.json (alt text and
  * CSS display size). Unlike figures, the shots ARE meant to be committed:
  * building the site should not require a browser and a display stack.
@@ -36,6 +44,9 @@ const { chromium } = interop(await import(pathToFileURL(rootRequire.resolve("pla
 
 const SCALE = 2; // devicePixelRatio of the captures
 const manifest = [];
+const onlyArg = process.argv.find((a) => a.startsWith("--only="));
+/** The shots to take, when only some are asked for (see the header). */
+const only = onlyArg ? new Set(onlyArg.slice("--only=".length).split(",").filter(Boolean)) : null;
 
 /**
  * A 16-bit mono WAV of a timemap's top voice — the recording the pitch
@@ -122,11 +133,12 @@ try {
   /** Save a full-viewport or clipped shot and record it in the manifest. */
   const shot = async (name, alt, clip) => {
     const path = join(outDir, `${name}.png`);
-    await page.screenshot({ path, ...(clip ? { clip } : {}) });
+    const taken = !only || only.has(name);
+    if (taken) await page.screenshot({ path, ...(clip ? { clip } : {}) });
     const w = clip ? Math.round(clip.width) : 1280;
     const h = clip ? Math.round(clip.height) : 800;
-    manifest.push({ name, alt, width: w, height: h });
-    console.log(`  ${name}.png  ${w}×${h}`);
+    manifest.push({ name, alt, width: w, height: h, taken });
+    console.log(taken ? `  ${name}.png  ${w}×${h}` : `  ${name}.png  left as it is`);
   };
 
   /** Clip box of an element, padded, clamped to the viewport. */
@@ -140,6 +152,18 @@ try {
       y,
       width: Math.min(1280 - x, box.width + 2 * pad),
       height: Math.min(800 - y, box.height + 2 * pad),
+    };
+  };
+
+  /** The smallest clip that holds every one of the boxes. */
+  const around = (...boxes) => {
+    const x = Math.min(...boxes.map((b) => b.x));
+    const y = Math.min(...boxes.map((b) => b.y));
+    return {
+      x,
+      y,
+      width: Math.max(...boxes.map((b) => b.x + b.width)) - x,
+      height: Math.max(...boxes.map((b) => b.y + b.height)) - y,
     };
   };
 
@@ -175,7 +199,7 @@ try {
   // header, with a dirty star: make a real edit (fermata), undone after
   await page.keyboard.press("h");
   await page.waitForFunction(() => document.querySelector(".tab.active").textContent.includes("*"), null, { timeout: 5000 });
-  await shot("header", "The two-row header: the battuta menu button, the tab strip (the active tab carries the unsaved-changes star), the view toggle and the on-screen keyboard toggle; below them, the score's title and tempo.", await boxOf("header", 6));
+  await shot("header", "The two-row header: the battuta menu button, the tab strip (the active tab carries the unsaved-changes star), the view toggle and the four plugin buttons — on-screen keyboard, folder view, pitch reference, PDF reference; below them, the score's title and tempo buttons and the + that writes a tempo change at the caret.", await boxOf("header", 6));
   await page.keyboard.press("Control+z");
   await page.waitForFunction(() => !document.querySelector(".tab.active").textContent.includes("*"), null, { timeout: 5000 });
 
@@ -187,7 +211,7 @@ try {
     const brand = await boxOf("[data-menu-toggle]", 10);
     const x = Math.min(menu.x, brand.x);
     const y = Math.min(menu.y, brand.y);
-    await shot("menu", "The battuta menu: open (any supported format), save, the exports — playback MIDI, written-score MIDI, SVG pages, Humdrum, Plaine & Easie — and the shortcut editor, performance numbers and id repair.", {
+    await shot("menu", "The battuta menu: open (any supported format), save, the exports — SVG pages, playback MIDI, written-score MIDI, Humdrum, Plaine & Easie, PDF annotations — then the shortcut editor, performance numbers, id repair, the removal of marks that name no note, and about battuta.", {
       x,
       y,
       width: Math.max(menu.x + menu.width, brand.x + brand.width) - x,
@@ -207,12 +231,12 @@ try {
   await shot("vkeys", "The on-screen keyboard: two piano octaves with the octave rail, the alt/shift latches, the digit pad, and one key per action, grouped like the shortcut editor.", await boxOf("[data-vkeys]", 4));
   await page.locator('[data-vk-mod="shift"]').click();
   await page.waitForFunction(() => [...document.querySelectorAll('[data-vk-key="digitPad"]')].some((b) => b.textContent.includes("volta")), null, { timeout: 5000 });
-  await shot("vkeys-shift", "Shift latched: the keys relabel live to what they will do — the digit pad turns into voltas, staccato reads staccatissimo, tie reads tuplet — and the remapped keys are tinted.", await boxOf("[data-vkeys]", 4));
+  await shot("vkeys-shift", "Shift latched: the keys relabel live to what they will do — the digit pad turns into voltas, the input key reads sfz, the sharp key reads slur and double sharp, the flat key double flat — the remapped keys are tinted, and the keys shift does nothing on are dimmed.", await boxOf("[data-vkeys]", 4));
   await page.locator('[data-vk-mod="shift"]').click();
   await page.locator("[data-vk-close]").click();
   await page.waitForFunction(() => !document.querySelector("[data-vkeys]"), null, { timeout: 5000 });
 
-  await shot("statusbar", "The status bar: the INPUT indicator and caret readout on the left; staves, voices, harmony, clef, key, meter, zoom and MIDI on the right.", await boxOf("[data-statusbar]", 0));
+  await shot("statusbar", "The status bar: the INPUT indicator and caret readout on the left; lanes, staves, voices, clef, key, meter, zoom and MIDI on the right.", await boxOf("[data-statusbar]", 0));
 
   // input mode: the indicator goes green and reads the pending duration
   await page.keyboard.press("i");
@@ -279,6 +303,55 @@ try {
 
   // the copy toast must not linger into later shots
   await page.locator("[data-notice-dismiss]").click();
+  await page.waitForFunction(() => document.querySelector("[data-notice]").textContent === "", null, { timeout: 5000 });
+
+  // ---- the boxes of 1.4.0. Each is opened, shot and closed with Esc: none
+  // of them writes anything, so the score is the one the next scenes expect.
+
+  // the score's texts: the title button opens five boxes
+  await page.locator("[data-title-button]").click();
+  await page.waitForSelector("[data-title-edit]");
+  await page.locator("[data-subtitle-input]").fill("from the Album for the Young");
+  await page.locator("[data-dedication-input]").fill("(To my children.)");
+  await page.locator("[data-composer-input]").fill("Robert Schumann");
+  await page.locator("[data-footnote-input]").fill("*) The small notes may be left out.");
+  // back to the title box, where the focus is when the boxes open: a box that is not being typed in shows its text from the start
+  await page.locator("[data-title-input]").focus();
+  await shot("title-boxes", "The five boxes the title button opens, side by side and filled in: the title Melodie, a subtitle, a dedication, the composer and a footnote.", await boxOf("[data-title-edit]", 5));
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => !document.querySelector("[data-title-edit]"), null, { timeout: 5000 });
+
+  // measure 5's first note has a fingering, a slur and a dynamic: the note
+  // for the grid (its p is the framed cell) and for the "which" box
+  const marked = "bt-y083nf7i";
+  await clickEvent(marked);
+  // both are shot from the left edge of the note's measure, so the picture begins at a barline, and from just above its fingerings
+  const corner = await page.evaluate((id) => {
+    const note = document.querySelector(`g[id="${id}"]`);
+    return { x: note.closest(".tile").getBoundingClientRect().left, y: note.getBoundingClientRect().top - 52, width: 1, height: 1 };
+  }, marked);
+  await page.keyboard.press("Alt+p");
+  await page.waitForSelector("[data-dyn-pick]");
+  await shot("dynamics-grid", "The dynamics grid open under a note of the score: a row from pp to fff, a row from fp to rfz, and a row with the three hairpins for one note and the two cells that move a hairpin's end inside the note. The cell of the note's own dynamic, p, is framed.", around(corner, await boxOf("[data-dyn-pick]", 10)));
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => !document.querySelector("[data-dyn-pick]"), null, { timeout: 5000 });
+
+  await page.keyboard.press("k");
+  await page.waitForSelector("[data-flip-pick]");
+  await shot("flip-pick", "The box that asks which mark to turn to the other side of the staff, open under a note that has several: a cell each for its fingering, its dynamic, its slur and its stem, each with an arrow for the side it stands on now, and cancel.", around(corner, await boxOf("[data-flip-pick]", 10)));
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => !document.querySelector("[data-flip-pick]"), null, { timeout: 5000 });
+
+  // a tempo that changes inside the piece: the + beside the tempo button
+  await page.locator("[data-tempo-at-button]").click();
+  await page.waitForSelector("[data-tempo-at-input]");
+  await page.locator("[data-tempo-at-input]").fill("2=66");
+  await shot("tempo-change-box", "The header's second row with the box the + button opens beside the title and tempo buttons, 2=66 typed in it: a half note at 66 from the caret's note on.", around(await boxOf("[data-title-button]", 5), await boxOf("[data-tempo-at-input]", 5)));
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => !document.querySelector("[data-tempo-at-input]"), null, { timeout: 5000 });
+  await clickEvent(firstNote);
+  // the "which one turns?" notice must not linger into later shots
+  await page.locator("[data-notice-dismiss]").click().catch(() => undefined);
   await page.waitForFunction(() => document.querySelector("[data-notice]").textContent === "", null, { timeout: 5000 });
 
   // shortcut editor (lives in the battuta menu now)
@@ -392,10 +465,118 @@ try {
     await page.locator("[data-folder-view] [data-folder-close], [data-folder-toggle]").first().click();
     await page.waitForFunction(() => !document.querySelector("[data-folder-view]"), null, { timeout: 5000 }).catch(() => undefined);
   }
+
+  // ---- the ossia in edit view. The ONE scene that writes to the score: an
+  // ossia is made through the window as a user makes it, shot, and every step
+  // undone — and the script stops unless the document is then the one the
+  // scene began with. It is the LAST scene all the same, and stays last: the
+  // document is back to the byte, the window not quite. The status bar's
+  // voices box is wider afterwards (181 px against 121 with the same
+  // entries), so a later picture with the status bar in it would differ.
+  // Why, measured 2026-12-06: this browser sizes the box when an entry comes
+  // or goes, not when an entry's words change. The ossia's entries come and
+  // go with the caret in m2, where the entries read "(from m2)"; back in m1
+  // only the words change, and the box keeps m2's width. (Until the same day
+  // there was a second reason: the page view took its staff spacing from the
+  // last tiles drawn. Fixed in the editor — src/render/verovioOptions.ts.)
+  {
+    const M = 1; // the second measure: four eighths and two quarters in the right hand
+    const text = () => page.evaluate(() => window.__SESSION__.saveDocument());
+    const events = () => page.evaluate((m) => window.__SESSION__.index.eventsAt(m, 1, 1), M);
+    const said = (part) => page.waitForFunction((p) => document.querySelector("[data-notice]").textContent.includes(p), part, { timeout: 5000 });
+    const quiet = async () => {
+      await page.locator("[data-notice-dismiss]").click().catch(() => undefined);
+      await page.waitForFunction(() => document.querySelector("[data-notice]").textContent === "", null, { timeout: 5000 });
+    };
+    /** The right hand's text of the measure as the file has it: "a4/8 c5/8 …", the ossia's first when there is one. */
+    const written = async () => {
+      const measure = (await text()).split("<measure")[M + 1];
+      const notes = (part) => [...part.matchAll(/<note\b[^>]*>/g)].map(([n]) => `${/pname="(\w)"/.exec(n)[1]}${/oct="(\d)"/.exec(n)[1]}/${/dur="(\d+)"/.exec(n)[1]}`).join(" ");
+      const ossia = /<oStaff[^>]*>([\s\S]*?)<\/oStaff>/.exec(measure);
+      const main = /<staff n="1"[^>]*>([\s\S]*?)<\/staff>/.exec(measure);
+      return { ossia: ossia ? notes(ossia[1]) : null, main: notes(main[1]) };
+    };
+    const untouched = await text();
+    const phraseStart = await page.evaluate(() => window.__SESSION__.index.eventsAt(0, 1, 1)[0]);
+
+    // make it: the voices box, with the caret in the measure
+    await clickEvent((await events())[0]);
+    await page.locator('select:has(option[value="ossia:add"])').selectOption("ossia:add");
+    await said("an ossia, as a copy");
+    await page.waitForSelector(`[data-ossia="${M}/1"] svg`);
+    // change it: a click on the small one swaps it in, and note input writes
+    // two quarters over the four eighths — the plainer version
+    await page.locator(`[data-ossia="${M}/1"]`).click();
+    await said("the ossia is now the measure's text");
+    await page.waitForSelector(`[data-ossia="${M}/1"] svg`);
+    await clickEvent((await events())[0]);
+    await page.keyboard.press("i");
+    await page.waitForFunction(() => document.querySelector("[data-input-indicator]").textContent !== "INPUT (i)", null, { timeout: 5000 });
+    await page.keyboard.press("5");
+    for (const [letter, left] of [["a", 5], ["b", 4]]) {
+      await page.keyboard.press(letter);
+      await page.waitForFunction(([m, n]) => window.__SESSION__.index.eventsAt(m, 1, 1).length === n, [M, left], { timeout: 5000 });
+    }
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => document.querySelector("[data-input-indicator]").textContent === "INPUT (i)", null, { timeout: 5000 });
+    await quiet();
+    // swap back: the print's text is the measure's again, the plainer one the small one
+    await page.locator(`[data-ossia="${M}/1"]`).click();
+    await said("the ossia is now the measure's text");
+    await page.waitForFunction(([m, n]) => window.__SESSION__.index.eventsAt(m, 1, 1).length === n, [M, 6], { timeout: 5000 });
+    await page.waitForSelector(`[data-ossia="${M}/1"] svg`);
+    // what the guide says comes next. Typing in the measure lifted its beams,
+    // the left hand's too: beamed again by the meter. And the swap could not
+    // keep the phrase's slur, which begins in the measure before: entered again.
+    await clickEvent((await events())[0]);
+    await page.keyboard.press("Alt+b");
+    await said("auto-beamed");
+    await clickEvent(phraseStart);
+    const phraseEnd = (await events()).at(-1);
+    await page.locator(`g[id="${phraseEnd}"] use, g[id="${phraseEnd}"]`).first().click({ modifiers: ["Shift"], force: true });
+    await page.waitForFunction(() => [...document.querySelectorAll("style")].some((s) => s.textContent.includes("#d22")), null, { timeout: 5000 });
+    await page.keyboard.press("Shift+S");
+    await said("slur");
+    await page.keyboard.press("Escape");
+    await clickEvent((await events())[0]);
+    await quiet();
+    // the picture says what the alt text says, or there is no picture
+    const now = await written();
+    if (now.ossia !== "a4/4 b4/4 c5/4 g4/4" || now.main !== "a4/8 c5/8 b4/8 d5/8 c5/4 g4/4") throw new Error(`the ossia scene wrote something else: ${JSON.stringify(now)}`);
+    await page.mouse.move(640, 700); // off the small one: its hover border is not part of it
+    await page.waitForFunction((sel) => !document.querySelector(sel)?.matches(":hover"), `[data-ossia="${M}/1"]`, { timeout: 5000 });
+    {
+      const row = await boxOf(".score-row", 4);
+      const next = await boxOf(`.tile[data-index="${M + 1}"]`, 0);
+      await shot("ossia-edit-view", "Edit view, the first three measures of Melodie. At the top of the second measure a small framed staff holds the measure's ossia, four quarter notes; under it the measure's own text, four beamed eighths and two quarters, with the caret on its first note.", {
+        x: row.x,
+        y: row.y,
+        width: next.x + next.width + 4 - row.x,
+        height: row.height,
+      });
+    }
+    // leave nothing behind
+    for (let n = 0; n < 20 && (await page.evaluate(() => document.querySelector(".tab.active").textContent.includes("*"))); n++) {
+      const before = await text();
+      await page.keyboard.press("Control+z");
+      await page.waitForFunction((b) => window.__SESSION__.saveDocument() !== b, before, { timeout: 5000 });
+    }
+    if ((await text()) !== untouched || (await page.locator("[data-ossia]").count()) !== 0) throw new Error("the ossia scene did not leave the score as it found it");
+    await clickEvent(firstNote);
+    await quiet();
+  }
 } finally {
   await browser.close();
   await server.close();
 }
 
-writeFileSync(join(outDir, "manifest.json"), JSON.stringify({ scale: SCALE, shots: manifest }, null, 2) + "\n");
-console.log(`\n${manifest.length} shots → public/shots/`);
+const manifestPath = join(outDir, "manifest.json");
+let shots = manifest.map(({ taken, ...entry }) => entry);
+if (only) {
+  for (const name of only) if (!manifest.some((s) => s.name === name)) throw new Error(`--only: this script takes no shot named "${name}"`);
+  // the shots that were not taken keep the entry they have, in the script's order
+  const kept = new Map(JSON.parse(readFileSync(manifestPath, "utf8")).shots.map((s) => [s.name, s]));
+  shots = manifest.flatMap(({ taken, ...entry }) => (taken ? [entry] : kept.has(entry.name) ? [kept.get(entry.name)] : []));
+}
+writeFileSync(manifestPath, JSON.stringify({ scale: SCALE, shots }, null, 2) + "\n");
+console.log(`\n${only ? `${only.size} of ` : ""}${manifest.length} shots → public/shots/`);

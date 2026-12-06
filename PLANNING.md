@@ -1489,6 +1489,12 @@ built.
 their folder on 2026-12-05 and has none of this round, nor the clef
 after the last note.
 
+*Done, 2026-12-06:* the user put the file's earlier version back in the
+folder, and it has both now — the round's five points, the clef after
+the last note, and the lines the round overturned corrected in place.
+The changelog's *Unreleased* says what was written and how it was
+checked.
+
 ### Exit criteria
 
 The campaign run again — by the user, in its own project. No piece saves

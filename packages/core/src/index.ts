@@ -48,7 +48,7 @@ export type { PastePlan } from "./arrange.js";
 
 export { AutoBeamCommand, UnbeamMeasuresCommand, UnbeamThen, measuresOf, beamGroup } from "./beam.js";
 
-export { resolveContexts, contextHash, inlineClef } from "./context.js";
+export { resolveContexts, withLooseStaffDefs, contextHash, inlineClef } from "./context.js";
 export type { MeasureContext, StaffContext, ClefContext, MeterContext } from "./context.js";
 
 export { synthesizeTile, synthesizeScoreDef, synthesizeRowHeader } from "./tile.js";

@@ -34,7 +34,9 @@ The first row:
 
 The second row belongs to the score itself: the **title** and **tempo**
 buttons are inline editors (each relabels itself to the current value — page
-view prints both), and in page view the row grows the player: **▶ / ⏸**,
+view prints both), the small **+** beside them writes a
+[tempo change](../guide/playback/#a-tempo-that-changes-inside-the-piece) at the
+caret, and in page view the row grows the player: **▶ / ⏸**,
 **⏹**, a playback-speed select, a clickable progress bar and a
 `mm:ss / mm:ss` readout. See [Playback](../guide/playback/).
 
@@ -46,10 +48,12 @@ view prints both), and in page view the row grows the player: **▶ / ⏸**,
 | --- | --- |
 | **open file…** | The system open dialog, starting in the folder you last used. Any [supported format](../guide/files/#formats) converts on open. |
 | **save** | Saves to the score's own path, or opens save-as if it has none. |
-| **export …** | Playback MIDI, written-score MIDI, SVG pages, Humdrum kern, Plaine & Easie — see [Exporting](../guide/files/#exporting). |
+| **export …** | SVG pages, playback MIDI, written-score MIDI, Humdrum kern, Plaine & Easie — see [Exporting](../guide/files/#exporting). **export PDF annotations** saves the systems drawn on a [PDF reference](../guide/pdf-reference/). |
 | **shortcuts** | The shortcut editor: every action, its keys, and the rebinding UI. |
 | **performance numbers** | Shows or hides the render timings (per-tile milliseconds, pool stats). Off by default. |
 | **regenerate ids** | Re-mints every `xml:id` in the document and rewrites all references to follow — the repair for files that accumulated duplicate ids. One undo step. |
+| **remove marks that name no note** | Takes out the marks that point at a note which is not in the file — see [Marks attached to nothing](../guide/files/#marks-attached-to-nothing). One undo step. |
+| **about battuta** | Who made it, Verovio's credit, and the licence of every component the app ships. |
 
 ## The score area
 
@@ -101,9 +105,10 @@ Left side:
 Right side, all showing **the context in force at the caret** and applying
 their change at the caret's measure:
 
+- **lanes** — opens a text lane at the caret: [chord symbols, Roman numerals,
+  lyrics](../guide/harmony/), or [words](../guide/marks/#words-directions-and-tempo).
 - **staves** — the staff count, plus *add staff below* and *remove caret staff*.
 - **voices** — the caret's voice, with switch / add / remove.
-- **harmony** — opens a [chord-symbol or Roman-numeral lane](../guide/harmony/).
 - **clef** — per staff. Stepping onto a tenor-clef staff flips the indicator.
 - **key** and **meter** — score-wide from the caret's measure onward.
 - **zoom** — click for **+ / − / reset**; 50 %–250 % in 25 % steps.

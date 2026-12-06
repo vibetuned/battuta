@@ -36,7 +36,7 @@ const dom: SvgDom = {
   serialize: (root) => new XMLSerializer().serializeToString(root as never),
 };
 
-// The editor's two option sets (src/render/verovioWorker.ts).
+// The editor's two option sets, in short (src/render/verovioOptions.ts has them whole).
 const TILE = { breaks: "none", adjustPageHeight: true, adjustPageWidth: true, header: "none", footer: "none", svgViewBox: true, scale: 40, svgAdditionalAttribute: ["layer@n"] };
 const PAGE = { breaks: "auto", header: "auto", footer: "none", svgViewBox: true, scale: 40, pageHeight: 2970, pageWidth: 2100, adjustPageWidth: false, adjustPageHeight: false };
 

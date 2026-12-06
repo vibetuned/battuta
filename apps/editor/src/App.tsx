@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { synthesizeTile, synthesizeRowHeader, contextHash, caretLeft, caretRight, caretVertical, eventRange, normalizeBlock, fragmentToText, type CaretPosition, type TileHeader, type BlockSelection, type ClipboardFragment, parseTempoMark, tempoMarkText, quarterBpm, type FlipKind } from "@battuta/core";
 import { RenderPool, type TileResult } from "./render/renderPool";
+import { parseStaffGeometry, rowTargets as rowTargetsOf, showsWritten, spacingKey, spacingsFor, staffDefCount, writeSpacings } from "./render/staffGeometry";
 import { keyMatches, type Keymap, type Layout } from "./keymap";
 import { host, useStore, Slot, Panels, SIDE_PANEL_WIDTH, SAFE_TOP, SAFE_BOTTOM, SAFE_LEFT, SAFE_RIGHT, useNarrowScreen, shellPlatform, LaneInput, laneFace, TileOverlays, EndTileOverlays, TileBands, rowBandHeights, confirmDialog, tauriInvoke, onTablet, blockOfEvents, rule, gate, modal, isMod, writtenBy, type ActionStep, type KeyEvent, type Outcome, type OverlayStore, testHooks } from "./host";
 import { ShortcutEditor } from "./ShortcutEditor";
@@ -55,7 +56,7 @@ const rememberDir = (path: string): void => {
 interface TileState {
   /** Content key (context + measure + header variant), spacing-agnostic. */
   baseKey: string;
-  /** Key of the variant currently displayed (baseKey, or baseKey-ssN). */
+  /** Key of the variant currently displayed (baseKey, or baseKey with its written spacings: staffGeometry.ts, spacingKey). */
   displayKey: string;
   svg: string;
   ms: number;
@@ -65,8 +66,8 @@ interface TileState {
   h: number;
   /** Top staff line offset from the viewBox top (baseline alignment). */
   staffTop: number;
-  /** Largest inter-staff gap in this render, in MEI units. */
-  maxGapUnits: number;
+  /** The gaps between one staff and the next in this render, in MEI units (the unwritten render's are the tile's needs). */
+  gaps: number[];
 }
 
 const parseViewBox = (svg: string): { w: number; h: number } => {
@@ -74,46 +75,11 @@ const parseViewBox = (svg: string): { w: number; h: number } => {
   return m ? { w: Number(m[1]), h: Number(m[2]) } : { w: 180, h: 240 };
 };
 
-/**
- * Staff geometry parsed from a tile's SVG (outer viewBox units; staff paths
- * live in Verovio's inner definition-scale space, ×10).
- * - staffTop: first staff line offset from the viewBox top (baseline pin).
- * - maxGapUnits: the largest inter-staff gap in MEI units — feeding the
- *   document-wide maximum back as Verovio's spacingStaff forces every tile
- *   to identical staff geometry (spacingStaff is a MINIMUM, so the max of
- *   all needs is reachable by all tiles).
- */
-const parseStaffGeometry = (svg: string, h: number): { staffTop: number; maxGapUnits: number } => {
-  // Staff paths live in the nested definition-scale space, whose ratio to
-  // the outer viewBox depends on the render scale (1000/scale, i.e. ×25 at
-  // scale 40) — derive it from the two viewBoxes, never assume.
-  const innerTag = svg.match(/<svg[^>]*class="definition-scale"[^>]*>/)?.[0];
-  const innerH = Number(innerTag?.match(/viewBox="0 0 \d+ (\d+)"/)?.[1] ?? NaN);
-  const factor = innerH > 0 && h > 0 ? innerH / h : 10;
-  const tops: number[] = [];
-  let space = 180 / factor * 2.5; // fallback: one staff space
-  for (const m of svg.matchAll(/class="staff"[^>]*>\s*<path d="M\d+ (\d+)[^/]*?\/>\s*<path d="M\d+ (\d+)/g)) {
-    tops.push(Number(m[1]) / factor);
-    space = (Number(m[2]) - Number(m[1])) / factor;
-  }
-  tops.sort((a, b) => a - b);
-  const unit = space / 2; // 1 MEI unit = half staff space
-  let maxGapUnits = 0;
-  for (let i = 1; i < tops.length; i++) {
-    const gap = tops[i]! - tops[i - 1]! - 8 * unit; // minus the staff height
-    maxGapUnits = Math.max(maxGapUnits, gap / unit);
-  }
-  return { staffTop: tops[0] ?? h * 0.4, maxGapUnits: Math.ceil(maxGapUnits) };
-};
-
 const measureTile = (svg: string, baseKey: string, displayKey: string, r: TileResult): TileState => {
   const { w, h } = parseViewBox(svg);
   const geo = parseStaffGeometry(svg, h);
-  return { baseKey, displayKey, svg, ms: r.renderMs, cached: r.cached, w, h, staffTop: geo.staffTop, maxGapUnits: geo.maxGapUnits };
+  return { baseKey, displayKey, svg, ms: r.renderMs, cached: r.cached, w, h, staffTop: geo.staffTop, gaps: geo.gaps };
 };
-
-/** Verovio caps spacingStaff at 48 MEI units; beyond that, adaptive wins. */
-const SPACING_STAFF_MAX = 48;
 
 /**
  * Display zoom: Verovio's units-per-staff are constant across documents, so
@@ -248,19 +214,29 @@ function TileGrid({ session, version, pool, zoom, overlays, onRendered, onSettle
   const [headers, setHeaders] = useState<ReadonlyMap<string, TileState>>(new Map());
   const [visible, setVisible] = useState<ReadonlySet<number>>(new Set());
   const [containerW, setContainerW] = useState(1400);
-  /** Bumped whenever an unforced measurement lands (drives the forced pass). */
+  /** Bumped whenever a measurement lands (drives the row pass). */
   const [measureTick, setMeasureTick] = useState(0);
-  /** Intrinsic inter-staff need per content key — measured on UNFORCED
-   * renders only (a forced render reflects the forced gap, not the need). */
-  const intrinsicGap = useRef(new Map<string, number>());
-  /** Real ink extent above the top staff line per content key (unforced).
-   * Forced renders pad above the first staff too (spacingStaff applies to
-   * every staff); rows pin to this compact extent and crop the padding. */
+  /** Intrinsic inter-staff needs per content key — measured on renders of
+   * the tile AS IT IS only (one with spacings written reflects what was
+   * written, not the need). */
+  const intrinsicGaps = useRef(new Map<string, readonly number[]>());
+  /** The gaps of a tile drawn with spacings written, per written key: the
+   * row pass sees what writing gave before it shows it (staffGeometry.ts,
+   * showsWritten). [] for a drawing that failed. */
+  const writtenGaps = useRef(new Map<string, readonly number[]>());
+  const writtenAsked = useRef(new Set<string>());
+  /** Real ink extent above the top staff line per content key, of the tile
+   * as it is. Rows pin to it. (A written spacing adds nothing above the
+   * first staff; the spacingStaff option, which rows used until 2026-12-06,
+   * did, and the offset in `aligned` cropped it.) */
   const intrinsicTop = useRef(new Map<string, number>());
   const sliceCache = useRef(new Map<number, { key: string; xml: string }>());
   const requestedBase = useRef(new Map<number, string>());
-  const requestedForced = useRef(new Map<number, string>());
+  /** The drawing wanted on show per measure: the tile's key, or its written key. */
+  const requestedShown = useRef(new Map<number, string>());
   const requestedHeaders = useRef(new Set<string>());
+  /** The gaps a header's staves have between them, per header key (counted in its text, once). */
+  const headerGapCounts = useRef(new Map<string, number>());
   const alive = useRef(true);
 
   useEffect(() => {
@@ -284,7 +260,7 @@ function TileGrid({ session, version, pool, zoom, overlays, onRendered, onSettle
   const measureCount = session.score.measures.length;
   const rendered = useMemo(() => [...tiles.values()], [tiles]);
 
-  // Any commit that can move tiles (fresh renders, the forced spacing pass,
+  // Any commit that can move tiles (fresh renders, the row pass,
   // header cells, zoom, container resize) must re-project overlays like the
   // caret — the parent recomputes them from the DOM after this fires.
   // The overlays point's bands (1.2.0): specs that reserve room above the
@@ -328,15 +304,19 @@ function TileGrid({ session, version, pool, zoom, overlays, onRendered, onSettle
   }, [measureCount, hasEnd, tiles, estimateW, zoom, containerW, headerSlices]);
   const rowsSig = rows.map((r) => r.indices[0]).join(",");
 
-  /** A row's forced gap: the max intrinsic need among its measured tiles. */
-  const rowSpacing = (row: { indices: number[] }): number => {
-    let ss = 0;
+  /** What each gap of a row comes to: the largest need among its measured tiles, gap by gap (staffGeometry.ts, rowTargets). */
+  const rowTargets = (row: { indices: number[] }): number[] => {
+    const measured: (readonly number[])[] = [];
     for (const i of row.indices) {
       const base = sliceCache.current.get(i)?.key;
-      const g = base !== undefined ? intrinsicGap.current.get(base) : undefined;
-      if (g !== undefined) ss = Math.max(ss, g);
+      const g = base !== undefined ? intrinsicGaps.current.get(base) : undefined;
+      if (g !== undefined) measured.push(g);
     }
-    return Math.min(ss, SPACING_STAFF_MAX);
+    // The row's staves are its header's. A row that starts with the end tile (1.3.12, its index is measureCount) keeps the last measure's header.
+    const hs = headerSlices[Math.min(row.indices[0]!, measureCount - 1)]!;
+    let gapCount = headerGapCounts.current.get(hs.key);
+    if (gapCount === undefined) headerGapCounts.current.set(hs.key, (gapCount = staffDefCount(hs.xml) - 1));
+    return rowTargetsOf(measured, gapCount);
   };
 
   // Observe placeholders for lazy rendering. Re-runs when the measure count
@@ -361,7 +341,7 @@ function TileGrid({ session, version, pool, zoom, overlays, onRendered, onSettle
     return () => io.disconnect();
   }, [session, measureCount, rowsSig]);
 
-  // --- Pass 1: measurement. Render visible tiles UNFORCED to learn their
+  // --- Pass 1: measurement. Render visible tiles AS THEY ARE to learn their
   // intrinsic inter-staff need; display immediately when content is new
   // (fresh content beats spacing consistency; pass 2 replaces it shortly).
   // No cancellation: in-flight renders are superseded by key checks only.
@@ -397,7 +377,7 @@ function TileGrid({ session, version, pool, zoom, overlays, onRendered, onSettle
           if (!alive.current) return;
           if (requestedBase.current.get(index) !== slice.key) return; // superseded by an edit
           const state = measureTile(r.svg, slice.key, slice.key, r);
-          intrinsicGap.current.set(slice.key, r.error ? 0 : state.maxGapUnits);
+          intrinsicGaps.current.set(slice.key, r.error ? [] : state.gaps);
           intrinsicTop.current.set(slice.key, state.staffTop);
           setTiles((prev) => (prev.get(index)?.baseKey === slice.key ? prev : new Map(prev).set(index, state)));
           setMeasureTick((t) => t + 1);
@@ -414,53 +394,79 @@ function TileGrid({ session, version, pool, zoom, overlays, onRendered, onSettle
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible, version, session, pool]);
 
-  // --- Pass 2: consistency. Each row re-renders its tiles (and header) with
-  // the row's max intrinsic gap forced as spacingStaff, so all staves in the
-  // row share identical geometry — without inflating gap-free rows.
+  // --- Pass 2: consistency. Each gap of a row comes to the largest need of
+  // that gap among the row's tiles, and the tiles that have less (and the
+  // header) are drawn again with it written in their text, so that the staves
+  // of the row stand level — without inflating gap-free rows, and without one
+  // gap's need spreading to the others. The rules, and what falls outside
+  // them, are render/staffGeometry.ts.
   useEffect(() => {
     for (const row of rows) {
-      const ss = rowSpacing(row);
-      const sfx = ss > 0 ? `-ss${ss}` : "";
-      const options = ss > 0 ? { spacingStaff: ss } : undefined;
+      const targets = rowTargets(row);
       // A row that starts with the end tile (1.3.12, its index is measureCount) keeps the last measure's header.
-      const first = Math.min(row.indices[0]!, measureCount - 1);
-      const headerBase = headerSlices[first]!.key;
-      const headerKey = headerBase + sfx;
+      const hs = headerSlices[Math.min(row.indices[0]!, measureCount - 1)]!;
+      // The header is not measured: it gets every target written (it needs no more than a measure does).
+      const headerKey = hs.key + spacingKey(targets);
       if (!requestedHeaders.current.has(headerKey)) {
         requestedHeaders.current.add(headerKey);
-        const hs = headerSlices[first]!;
-        void pool.render(headerKey, hs.xml, options).then((r) => {
+        void pool.render(headerKey, (targets.length ? writeSpacings(hs.xml, targets) : null) ?? hs.xml).then((r) => {
           if (!alive.current || r.error) return;
-          setHeaders((prev) => new Map(prev).set(headerKey, measureTile(r.svg, headerBase, headerKey, r)));
+          setHeaders((prev) => new Map(prev).set(headerKey, measureTile(r.svg, hs.key, headerKey, r)));
         });
       }
       for (const index of row.indices) {
         const base = sliceCache.current.get(index);
         if (!base) continue;
-        const intrinsic = intrinsicGap.current.get(base.key);
-        if (intrinsic === undefined) continue; // not measured yet
-        // The max-need tile's unforced render already has the row geometry;
-        // resolving through the pool makes that case a cache hit while still
-        // restoring the display if it holds a stale forced variant.
-        const desired = ss === 0 || ss === intrinsic ? base.key : base.key + sfx;
-        if (requestedForced.current.get(index) === desired) continue;
-        requestedForced.current.set(index, desired);
-        void pool.render(desired, base.xml, desired === base.key ? undefined : options).then((r) => {
+        const gaps = intrinsicGaps.current.get(base.key);
+        if (gaps === undefined) continue; // not measured yet
+        let desired = base.key;
+        let xml = base.xml;
+        const spacings = spacingsFor(gaps, targets);
+        const wrote = spacings && writeSpacings(base.xml, spacings);
+        if (spacings && wrote) {
+          const writtenKey = base.key + spacingKey(spacings);
+          const got = writtenGaps.current.get(writtenKey);
+          if (got === undefined) {
+            // The pass has to see what writing gives this tile before it
+            // shows it: asked once per written key, and the pass runs again
+            // on the answer. Until then the tile keeps what it shows.
+            if (!writtenAsked.current.has(writtenKey)) {
+              writtenAsked.current.add(writtenKey);
+              void pool.render(writtenKey, wrote).then((r) => {
+                if (!alive.current) return;
+                writtenGaps.current.set(writtenKey, r.error ? [] : parseStaffGeometry(r.svg, parseViewBox(r.svg).h).gaps);
+                setMeasureTick((t) => t + 1);
+              });
+            }
+            continue;
+          }
+          if (showsWritten(gaps, got, targets)) {
+            desired = writtenKey;
+            xml = wrote;
+          }
+        }
+        // A tile shown as first drawn resolves through the pool all the same:
+        // a cache hit, which restores the display if it holds a stale written
+        // variant.
+        if (requestedShown.current.get(index) === desired) continue;
+        requestedShown.current.set(index, desired);
+        void pool.render(desired, xml).then((r) => {
           if (!alive.current || r.error) return;
           if (sliceCache.current.get(index)?.key !== base.key) return; // superseded
-          if (requestedForced.current.get(index) !== desired) return;
+          if (requestedShown.current.get(index) !== desired) return;
           setTiles((prev) => (prev.get(index)?.displayKey === desired ? prev : new Map(prev).set(index, measureTile(r.svg, base.key, desired, r))));
         });
       }
     }
-    // rowSpacing reads refs; rows/measureTick are the real triggers.
+    // rowTargets reads refs; rows/measureTick are the real triggers.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rowsSig, measureTick, headerSlices, pool]);
 
   // Pin a tile's staff to the row baseline inside the row-uniform box.
-  // Offsets can be negative (cropping a forced variant's padding above the
-  // first staff); overflow:hidden keeps the crop, and rowTop covers all real
-  // ink above the line, so no content is ever clipped.
+  // rowTop covers all real ink above the line, so no content is ever
+  // clipped. (An offset could be negative while rows forced their spacing
+  // through an option that also padded above the first staff; overflow:hidden
+  // kept that crop. A written spacing pads nothing there.)
   // The overlays point's lookups, stable per session: a tile's layer
   // re-measures on its layout key, not on every grid render.
   const staffNOf = useCallback((id: string) => session.staffRefById.get(id)?.staffN, [session]);
@@ -478,12 +484,11 @@ function TileGrid({ session, version, pool, zoom, overlays, onRendered, onSettle
   return (
     <div ref={containerRef}>
       {rows.map((row) => {
-        const ss = rowSpacing(row);
-        const header = headers.get(row.headerKey + (ss > 0 ? `-ss${ss}` : ""));
+        const header = headers.get(row.headerKey + spacingKey(rowTargets(row)));
         const members = row.indices.map((i) => tiles.get(i)).filter((t): t is TileState => !!t);
         const withHeader = header ? [header, ...members] : members;
-        // Compact baseline: real ink above the line (intrinsic), not the
-        // forced variants' padding. Bottom extents come from what is shown.
+        // Compact baseline: real ink above the line, of the tiles as they
+        // are. Bottom extents come from what is shown.
         // A row holding only the end tile (1.3.12) takes the row before it, so its staves line up.
         const own = members.length > 0 || !lastGeo;
         const rowTop = own ? members.reduce((m, t) => Math.max(m, intrinsicTop.current.get(t.baseKey) ?? t.staffTop), 60) : lastGeo!.rowTop;
@@ -3656,7 +3661,7 @@ export default function App() {
   // over them, as it did. They were attribute
   // selectors (`g[id="x"] *`) inside the editor's one stylesheet: every shift+→ then had the whole sheet
   // parsed again and every element of the page tested against one selector per selected note, with
-  // nothing to reject them early — measured on the quartet (spikes/measure-long-run.mjs, 2026-11-27):
+  // nothing to reject them early — measured on the quartet that was the longest fixture then (spikes/measure-long-run.mjs, 2026-11-27):
   // a press cost 65 ms with nothing selected and 553 ms with 500 notes, 116 s of style work to select
   // them. The Album campaign's renderer died on whole-piece selections (its bug 13).
   const selectionCss = selection.length

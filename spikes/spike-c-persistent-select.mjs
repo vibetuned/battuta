@@ -23,7 +23,7 @@ import { VerovioToolkit } from "verovio/esm";
 import { parseMei, getMeasures, getScoreDef, synthesizeSlice, TILE_OPTIONS } from "./lib/slice.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const FIXTURES = ["Beethoven_Hymn_to_joy.mei", "Beethoven_StringQuartet_Op18_No1.mei"];
+const FIXTURES = ["Beethoven_Hymn_to_joy.mei", "Borodin_StringTrio_g-minor.mei"];
 const WINDOWS = [1, 4, 8];
 const SAMPLES = 6;
 const ITERS = 8;

@@ -15,6 +15,10 @@ npm run bench:browser  # main thread vs Web Worker (Playwright + Chrome)
 VEROVIO_SRC=<verovio checkout with build/libverovio.so> node spikes/native-bench/run-native.mjs
 ```
 
+2026-12-06: the Beethoven quartet these tables name is no longer in `fixtures/`
+(Borodin's string trio took its place; `fixtures/README.md` says why). The
+numbers below are that quartet's, as measured; the scripts now open the trio.
+
 ## Spike A — slice rendering and xml:id preservation: PASS
 
 A synthesized slice (`scoreDef` + measure window wrapped in a minimal MEI

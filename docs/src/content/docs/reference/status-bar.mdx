@@ -12,7 +12,7 @@ The status bar is battuta's control panel: state on the left, context on the
 right. Every select shows **the value in force at the caret** and applies its
 change **at the caret's measure**.
 
-<Shot name="statusbar" caption="Input state and caret position on the left; staves, voices, harmony, clef, key, meter, zoom and MIDI on the right." />
+<Shot name="statusbar" caption="Input state and caret position on the left; lanes, staves, voices, clef, key, meter, zoom and MIDI on the right." />
 
 ## Left: what state am I in?
 
@@ -44,8 +44,8 @@ to place one.
 <kbd>F6</kbd> focuses the bar; <kbd>←</kbd>/<kbd>→</kbd> move between the
 selects. On the value selects (clef, key, meter) <kbd>↑</kbd>/<kbd>↓</kbd>
 cycle the value and apply it immediately — every step is one undoable
-command, so browsing keys by ear is safe. On the action selects (staves,
-voices, harmony) they open the menu instead. <kbd>esc</kbd> returns to the
+command, so browsing keys by ear is safe. On the action selects (lanes,
+staves, voices) they open the menu instead. <kbd>esc</kbd> returns to the
 score.
 
 ## Right: context and tools
@@ -67,12 +67,14 @@ caret's measure onward). A staff's last voice is refused. The same box makes,
 swaps and removes the [ossia](../../guide/structure/#an-ossia) of the caret's
 measure on its staff.
 
-### harmony
+### lanes
 
-Opens an annotation lane at the caret:
+The first box on the right; it reads **lanes** until a lane is open. Opens a
+text lane at the caret:
 
 - **chord symbols** — above the staff
 - **roman numerals** — below the staff
+- **lyrics** — verse 1, under the staff (also <kbd>l</kbd>)
 - **directions** — words below the staff (*dolce*, *cresc.*)
 - **tempo words** — words above the staff (*Lento*)
 

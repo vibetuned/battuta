@@ -7,7 +7,7 @@ dist/
 !/fixtures/README.md
 !/fixtures/synthetic-context-changes.mei
 !/fixtures/Bach-JS_Ein_feste_Burg.mei
-!/fixtures/Beethoven_StringQuartet_Op18_No1.mei
+!/fixtures/Borodin_StringTrio_g-minor.mei
 !/fixtures/Beethoven_Hymn_to_joy.mei
 !/fixtures/Bach-JS_BrandenburgConcert_No2_I_BWV1047.mei
 # the PDF reference's example: a Verovio engraving and its OMR page annotations

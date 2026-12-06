@@ -34,7 +34,7 @@ const check = (label, ok, detail = "") => {
   if (!ok) failures++;
 };
 
-// The editor's two option sets (src/render/verovioWorker.ts).
+// The editor's two option sets, in short (src/render/verovioOptions.ts has them whole).
 const TILE = { breaks: "none", adjustPageHeight: true, adjustPageWidth: true, header: "none", footer: "none", svgViewBox: true, scale: 40, svgAdditionalAttribute: ["layer@n", "rest@type"] };
 const PAGE = { breaks: "auto", header: "auto", footer: "none", svgViewBox: true, scale: 40, pageHeight: 2970, pageWidth: 2100, adjustPageWidth: false, adjustPageHeight: false };
 const toolkit = new VerovioToolkit(await createVerovioModule());
@@ -44,7 +44,7 @@ const engrave = (mei, options, pages = 2) => {
   return Array.from({ length: Math.min(pages, toolkit.getPageCount()) }, (_, i) => toolkit.renderToSVG(i + 1));
 };
 const fixture = (name) => readFileSync(`${ROOT}/fixtures/${name}`, "utf8").replace(/<!--[\s\S]*?-->\s*(?=<mei)/, "");
-const CORPUS = ["Bach-JS_Ein_feste_Burg.mei", "synthetic-context-changes.mei", "Beethoven_Hymn_to_joy.mei", "Bach-JS_BrandenburgConcert_No2_I_BWV1047.mei", "Beethoven_StringQuartet_Op18_No1.mei"];
+const CORPUS = ["Bach-JS_Ein_feste_Burg.mei", "synthetic-context-changes.mei", "Beethoven_Hymn_to_joy.mei", "Bach-JS_BrandenburgConcert_No2_I_BWV1047.mei", "Borodin_StringTrio_g-minor.mei"];
 
 const CARRIES_MARKUP = `<?xml version="1.0" encoding="UTF-8"?>
 <mei xmlns="http://www.music-encoding.org/ns/mei" meiversion="5.0">

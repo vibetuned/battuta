@@ -9,15 +9,15 @@
     },
     {
       "name": "header",
-      "alt": "The two-row header: the battuta menu button, the tab strip (the active tab carries the unsaved-changes star), the view toggle and the on-screen keyboard toggle; below them, the score's title and tempo.",
+      "alt": "The two-row header: the battuta menu button, the tab strip (the active tab carries the unsaved-changes star), the view toggle and the four plugin buttons — on-screen keyboard, folder view, pitch reference, PDF reference; below them, the score's title and tempo buttons and the + that writes a tempo change at the caret.",
       "width": 1276,
       "height": 87
     },
     {
       "name": "menu",
-      "alt": "The battuta menu: open (any supported format), save, the exports — playback MIDI, written-score MIDI, SVG pages, Humdrum, Plaine & Easie — and the shortcut editor, performance numbers and id repair.",
-      "width": 252,
-      "height": 356
+      "alt": "The battuta menu: open (any supported format), save, the exports — SVG pages, playback MIDI, written-score MIDI, Humdrum, Plaine & Easie, PDF annotations — then the shortcut editor, performance numbers, id repair, the removal of marks that name no note, and about battuta.",
+      "width": 271,
+      "height": 446
     },
     {
       "name": "vkeys",
@@ -27,13 +27,13 @@
     },
     {
       "name": "vkeys-shift",
-      "alt": "Shift latched: the keys relabel live to what they will do — the digit pad turns into voltas, staccato reads staccatissimo, tie reads tuplet — and the remapped keys are tinted.",
+      "alt": "Shift latched: the keys relabel live to what they will do — the digit pad turns into voltas, the input key reads sfz, the sharp key reads slur and double sharp, the flat key double flat — the remapped keys are tinted, and the keys shift does nothing on are dimmed.",
       "width": 1280,
       "height": 134
     },
     {
       "name": "statusbar",
-      "alt": "The status bar: the INPUT indicator and caret readout on the left; staves, voices, harmony, clef, key, meter, zoom and MIDI on the right.",
+      "alt": "The status bar: the INPUT indicator and caret readout on the left; lanes, staves, voices, clef, key, meter, zoom and MIDI on the right.",
       "width": 1280,
       "height": 24
     },
@@ -53,19 +53,43 @@
       "name": "selection-run",
       "alt": "An event run selected in red: shift-click from the caret, or shift+arrows, along one voice.",
       "width": 1248,
-      "height": 245
+      "height": 244
     },
     {
       "name": "selection-block",
       "alt": "A block selection in green: a rectangle of measures × staves, painted by dragging.",
       "width": 1248,
-      "height": 245
+      "height": 244
     },
     {
       "name": "toast",
       "alt": "A toast in the bottom-right corner confirming a copy; the × dismisses it early and the text can be selected.",
       "width": 262,
       "height": 49
+    },
+    {
+      "name": "title-boxes",
+      "alt": "The five boxes the title button opens, side by side and filled in: the title Melodie, a subtitle, a dedication, the composer and a footnote.",
+      "width": 966,
+      "height": 32
+    },
+    {
+      "name": "dynamics-grid",
+      "alt": "The dynamics grid open under a note of the score: a row from pp to fff, a row from fp to rfz, and a row with the three hairpins for one note and the two cells that move a hairpin's end inside the note. The cell of the note's own dynamic, p, is framed.",
+      "width": 636,
+      "height": 247
+    },
+    {
+      "name": "flip-pick",
+      "alt": "The box that asks which mark to turn to the other side of the staff, open under a note that has several: a cell each for its fingering, its dynamic, its slur and its stem, each with an arrow for the side it stands on now, and cancel.",
+      "width": 485,
+      "height": 143
+    },
+    {
+      "name": "tempo-change-box",
+      "alt": "The header's second row with the box the + button opens beside the title and tempo buttons, 2=66 typed in it: a half note at 66 from the caret's note on.",
+      "width": 308,
+      "height": 32
     },
     {
       "name": "shortcut-editor",
@@ -101,13 +125,19 @@
       "name": "pitch-reference-tiles",
       "alt": "The same recording over the measures in edit view: the trace sits on the staff nearest its pitch, fitted through that measure's noteheads, with the written notes as faint bars for their length — a note held short stops early, a sharp one runs above its head.",
       "width": 1248,
-      "height": 245
+      "height": 244
     },
     {
       "name": "folder-view",
       "alt": "The folder view on the left, the score pushed right to make room: the folder's name with + score, + folder and the … button to pick another; sub-folders that open in place — Schumann, expanded and last clicked, is marked with a blue bar as the folder new scores go into — and a row per .mei score, the one under the pointer offering its ✎ to rename.",
       "width": 640,
       "height": 300
+    },
+    {
+      "name": "ossia-edit-view",
+      "alt": "Edit view, the first three measures of Melodie. At the top of the second measure a small framed staff holds the measure's ossia, four quarter notes; under it the measure's own text, four beamed eighths and two quarters, with the caret on its first note.",
+      "width": 501,
+      "height": 244
     }
   ]
 }

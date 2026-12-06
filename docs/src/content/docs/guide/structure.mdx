@@ -8,6 +8,7 @@ sidebar:
 
 import { Aside } from "@astrojs/starlight/components";
 import Figure from "../../../components/Figure.astro";
+import Shot from "../../../components/Shot.astro";
 import KeymapTable from "../../../components/KeymapTable.astro";
 
 Everything on this page changes the shape of the score rather than its notes. All
@@ -52,6 +53,8 @@ anywhere in that measure, press <kbd>alt</kbd> + <kbd>c</kbd>: the rests every
 voice of every staff has in common at the start of the measure are taken out,
 and the measure holds its upbeat and nothing else. An opening pickup is not
 counted — it becomes measure **0** and the others are renumbered, as in print.
+
+<Figure name="pickup" caption="A quarter-note upbeat in 3/4: the first measure holds its one beat and nothing else." />
 
 The same key makes a **short close**: when the voices share no rests at the start
 of the measure, the ones they share at its **end** go — the last bar that
@@ -107,6 +110,8 @@ measure's own three and says why. A note cannot be made longer across it.
 A barline never stands inside a beam or a tuplet: before a beam's or a tuplet's
 first note it goes in front of the whole group, in the middle of a beam the beam
 is cut in two there, and in the middle of a tuplet the key refuses.
+
+<Figure name="barlines" caption="A double barline at the end of the first measure, another inside the second, before its third note, and a final barline at the end." />
 
 <Aside type="note" title="Inserts respect context boundaries">
 Insert or duplicate next to a mid-score meter or key change and the new measures
@@ -172,6 +177,8 @@ can see it, click it and type on it like any rest. <kbd>u</kbd> again shows it.
 What is left of a hidden rest stays hidden: type a shorter note on one, or dot the
 note before it, and the remaining silence is still not drawn.
 
+<Figure name="hidden-rests" caption="The lower voice comes in on the third beat and stops after the next measure's half note: its rests are hidden, and the page shows none." />
+
 A voice that is silent for whole measures is not hidden but taken out of them:
 *remove this voice* from the measure where it stops, and add it again where it
 comes back.
@@ -199,6 +206,10 @@ one, for every voice of that staff together.
   (or pick **swap with the ossia** in the voices box).
 - **Remove it**: **remove the ossia** in the voices box drops the small one. The
   measure's own text is never touched by adding or removing.
+
+<Shot name="ossia-edit-view" caption="Edit view: the ossia is the small framed staff at the top of the second measure — four quarter notes where the measure's own text has four eighths and two quarters. A click on it swaps the two." />
+
+<Figure name="ossia" caption="An ossia over the second measure, as page view draws it: a plainer version on a small staff above the measure's own text." />
 
 The **page view draws the ossia** as the print does, a small staff above the
 measure. Playback and the exports have the measure's text only. In the saved
@@ -249,6 +260,8 @@ it and pick the clef that was in force before. A beam runs across a clef change;
 a note cannot be lengthened or merged across one (remove the change first), a tie
 can cross it. The pen reads its pitches under the clef where it lands.
 
+<Figure name="clef-inside" caption="A bass clef before the third note of the measure: the two notes before it keep the treble clef." />
+
 **A clef before the piece's first note.** Some prints set the staff's clef and
 then, before the first note, another — the staff "is" a bass staff, and the piece
 begins in the treble. With the caret on the **first note of measure 1**, the clef
@@ -257,6 +270,8 @@ written after the staff's own, in front of the first note; both are drawn. Pick
 the staff's own clef in that group to take it away. (The first group still
 changes the staff's own clef, as it always did.) The group is only there with
 the caret on a staff's first note of the piece.
+
+<Figure name="clef-first-note" caption="The lower staff is a bass staff and the piece begins in the treble: the treble clef stands after the staff's own, in front of the first note." />
 
 **A clef after the piece's last note.** The other end, for a piece that goes
 back: when a *da capo* or a *dal segno* returns to music under another clef than
@@ -297,6 +312,8 @@ with, the signs printed.
 **C** and **¢** are 4/4 and 2/2 drawn with the symbol: the measures hold the same
 time, only the sign differs, so going from 4/4 to C never has to refit anything.
 
+<Figure name="meter-symbols" caption="C at the first measure, ¢ at the second: the measures are as long as before, only the sign differs." />
+
 <Aside type="caution" title="A meter change can be refused">
 A new meter is validated against every measure up to the next meter change. If
 one of them no longer fits, battuta refuses and names the first offender —
@@ -330,6 +347,9 @@ Three more boxes follow, written with the same <kbd>Enter</kbd>:
   else: "*) The small notes may be left out." It is the first page's footer in
   the file (`<pgFoot func="first">`). Where a file brings a page footer of
   another make, the box refuses rather than write over it.
+
+<Shot name="title-boxes" caption="The five boxes the title button opens, filled in: title, subtitle, dedication, composer, footnote." />
+<Figure name="score-texts" caption="What they print on a first page: title, subtitle and dedication in the middle, the composer at the right, the footnote at the foot." />
 
 Empty a box to take its text away. A text printed *over the music* — a heading
 between two pieces, a note over a measure — is not one of these: use

@@ -226,8 +226,11 @@ export class ChangeContextCommand implements Command {
       if (spec.clef) {
         // Mid-piece clef changes are INLINE <clef> elements at the end of
         // the PREVIOUS measure's layer — the engraver's position (before
-        // the barline), and the only form Verovio applies in full-document
-        // renders (interleaved staffDef clefs are ignored there).
+        // the barline). In a full-document render Verovio ignores a
+        // staffDef between measures, and draws a clef that stands in a
+        // scoreDef there full size AFTER the barline; a FILE's staffDef
+        // between measures is given to it this way too (context.ts,
+        // `withLooseStaffDefs`).
         const prev = ctx.score.measures[this.measureIndex - 1];
         const staff = prev && childElements(prev).find((c) => c.tag === "staff" && Number(c.attrs["n"] ?? "1") === spec.staffN);
         const layer = staff && childElements(staff).find((c) => c.tag === "layer");

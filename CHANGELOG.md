@@ -11,7 +11,570 @@ below, and changes since the last tag gather under *Unreleased*.
 
 ## Unreleased
 
-Nothing since 1.4.0.
+- **Pictures in the guide for what 1.4.0 added (2026-12-06).** The user:
+  "you did not add screenshots in the docs for all the new capabilities
+  (Ossia, footnote, etc)". What was covered: every bullet under *New* in
+  What's new 1.4.0 now has at least one picture in the guide section it
+  links to; the *Changed* and plugin authors' bullets have none. What is
+  on the paper is a notation figure: 33 new ones, each a score as
+  battuta saved it — made with the session's own commands on a few typed
+  notes, not written by hand — and one of them (`score-texts`) a page
+  with its header and footer, through a per-figure `options`. Their
+  recipes are `docs/scripts/make-editor-figures.mjs` (the user, of the
+  one-off that first made them: "add this with the rest of the
+  scripts"): `npm run figures:editor` bundles the editor's session and
+  the core from source with esbuild, runs the recipes and writes
+  `docs/scripts/editor-figures.json`, committed, which
+  `build-figures.mjs` engraves through a new `saved()` helper. It is
+  not part of the build, as the shots are not; two runs write the same
+  file. What is a box or a view of the window is a screenshot: the five
+  title boxes, the dynamics grid, the "turn which?" box, the tempo **+**
+  box and the ossia as edit view draws it, five scenes in
+  `docs/scripts/build-shots.mjs`, which grew `--only=name,…` — the script
+  runs whole, writes the named pictures and leaves every other file and
+  manifest entry as it is. THE 18 EARLIER SHOTS, of 2026-10-11, were made
+  again with them (the user, the same day: "refresh everything"): 12 of
+  the 18 differ on today's window — a fourth plugin button and the **+**
+  in the header, three more entries in the menu, the keyboard's keys, the
+  shortcut editor's rows. The words beside each were read against its
+  picture. GUIDE AND APP, the guide moved: the status bar's first box
+  reads **lanes** — in the old picture already — and the tour, the
+  status-bar reference and the harmony page called it "harmony" (the
+  reference's heading and its list, which had no lyrics, follow the
+  box); the tour's menu table has the three entries it lacked and its
+  header the **+**; the shift-latched keyboard's caption named keys the
+  picture does not reach. Left as they were, the old pictures no nearer
+  to them than the new: the shortcut editor's caption speaks of an amber
+  key neither shows, and the player's names neither the MIDI box nor the
+  transposition and says "♩= tempo" of a button that reads "tempo".
+  THE OSSIA SCENE is the one scene that writes to the score. It makes the
+  ossia through the window — the voices box, a click on the small one,
+  two quarters typed over four eighths, the click back, then the measure
+  beamed again (typing lifts its measure's beams, both hands', by the
+  session's own policy: counted step by step) and the phrase's slur
+  entered again (a swap cannot keep a slur over the barline, as the
+  guide says) — shoots it, undoes every step and stops unless the
+  document is back to the byte. It is the LAST scene and stays last: the
+  document is back, the window not quite — the status bar's voices box
+  is wider after it (181 px against 121, with the same entries; why is
+  in the entry after next), so a later picture with the status bar in it
+  would differ.
+  WHAT IT FOUND IN THE APP: placed before the page view, it left that
+  picture with wider gaps between the staves, the document identical.
+  That is the next entry, fixed the same day. With the scene last, the 22
+  other pictures were byte for byte those of a run made before the scene
+  existed, and a second run wrote the same 23. What a native list offers
+  (the clef groups, *add an ossia*, the two lanes) is shown by its
+  result: the shots script drives a headless browser, which does not
+  draw an open list. The `fermata` figure went back beside its key; it
+  stood under *Breath marks*. This entry is guide only; the app's code
+  changed in the next.
+- **What the render worker draws depends on the call alone
+  (2026-12-06).** The user, of what the ossia scene found: "yes you can
+  fix that". One toolkit per render worker draws tiles, pages and
+  timemaps in turn; Verovio's `setOptions` merges; a row of tiles is
+  drawn with `spacingStaff` forced; and neither option set named it. The
+  forced value stayed in the toolkit. THE PAGE VIEW was drawn with the
+  gap of the last row its worker drew — in an ordinary session too, not
+  only after the scene — and the SVG pages export is the same call. THE
+  EDIT VIEW had it as well, found while fixing: a tile drawn after a
+  forced one was measured with that spacing still in force, so a row
+  could grow after an edit in it. Measured in the window on the Melodie:
+  a fermata in m1 moved the first row's staves 3.4 px further apart;
+  the same edit in the two other rows moved nothing. THE RULE, now at
+  the head of the new `apps/editor/src/render/verovioOptions.ts`: an
+  option that any call gives a value of its own is named in both sets —
+  at Verovio's default where a set has no value of its own to give. So
+  `spacingStaff: 12` and `expand: ""` in both, and `pageWidth` in the
+  tiles'. The last two are there for the rule: the timemap's `expand`
+  and a phone's page width stayed in the toolkit too, and no drawing
+  differed for it (probed). What only the tile set names and no call
+  changes — the near-proportional spacing, the extra attributes — still
+  reaches the pages, the same from the worker's first call on: left.
+  The two sets and the switch between them moved out of
+  `verovioWorker.ts` into that module, unchanged at first, so that a
+  test can drive them: `test/render-options.test.ts`, on the real
+  toolkit, takes six calls (a tile, a tile with its row's spacing, the
+  pages, the pages of a score with a footnote, the pages on a phone, the
+  timemap of a score that repeats) and holds that each, after each of
+  the six and after all of them in turn, gives the output and leaves the
+  options that it gives as the worker's first. On the sets as they were
+  26 of its cases failed, 8 of them on a drawing. It also holds the
+  neutral values to a new toolkit's — the fix must not move the first
+  call — and the worker to setting no option itself. ON SCREEN: the page
+  view's staves stand closer, at Verovio's default, whatever was drawn
+  before. With the fix the engraved page with the ossia scene before it
+  and without is the same pixel for pixel, and is the page of the
+  in-flight run that had shown the defect. In the probe that had grown a
+  row, no row grows. Three pictures of the guide were made again for
+  it — `page-view`, `player-highlight`, and `ossia-edit-view`, 20 px
+  less tall — the other 20 are byte for byte as they were, and a second
+  run wrote the same 23. (`player-highlight` was one of the six earlier
+  shots the refresh had left as committed: that made 13 of the 18.)
+  Editor tests 444, build, the startup budget
+  where it was (493.3 kB), `verify-render`, `verify-core-tiles`. Not
+  run: the SVG pages export through the window; the tablets.
+  WHAT IT FOUND IN TURN — a row of the edit view was not level, before
+  this fix as after it — is the next entry.
+- **A row of the edit view stands level (2026-12-06).** The user, of
+  what the fix above had found: "please fix the found problems too". On
+  the Melodie some measures' lower staff stood 3.6 to 4 px above its
+  neighbours' (m1; m10, m11, m15; m18, m19), at load, in 1.4.0 as
+  released. A row forces one staff spacing on its tiles, the largest
+  any of them needs, in whole units; two things kept it from level.
+  THE MEASURE: `parseStaffGeometry` divided everything by the ratio of
+  two viewBox heights before rounding up, and for those tiles a gap of
+  exactly 12 units came out as 12.000000000000002, so 13. They set
+  their row's spacing to 13 and, being "the tile with the largest
+  need", were shown as first drawn, at 12, the rest forced to 13. The
+  gaps are now worked out in the drawing's inner space, where the staff
+  lines stand on whole numbers. A FRACTION: a tile that truly needs
+  17.3 sets its row to 18 and was shown as first drawn, 0.7 short (the
+  Soldatenmarsch's m19 and m31, about 3 px; one measure in each row of
+  the chorale fixture, about 2). Such a tile's forced drawing was
+  looked at first and shown only if every gap in it was the row's
+  spacing; otherwise it stayed as first drawn, as before. NOT the cure
+  tried in flight the day it was found, "draw the largest-need tile
+  forced like the others": that looked right on the Melodie, where
+  every need is 12, and would have broken the quartet fixture's rows,
+  where a forced tile can come out far wider than forced: m1 needs 22.9
+  and, forced at 23, has 32.2 (m3: 22.1 and 31.9; m6: 44.1 and, at 45,
+  110); without its slurs it needs 12 and takes 23 exactly. Hence the
+  look first. (This entry said at first that "forcing a spacing does
+  not always give that spacing", the slurs making the need — as if any
+  slur between two staves did. That was wrong: it is that file's slurs,
+  and why is in the next entry, which also replaced the one spacing and
+  the look-first the same day.) Both rules moved out of
+  `App.tsx` into the new `apps/editor/src/render/staffGeometry.ts`, as
+  they were at first, for `test/row-level.test.ts` to drive on the real
+  toolkit with the worker's own options: a drawing forced at each
+  spacing from 12 to 48 measures exactly that; the plan for one tile,
+  case by case; rows of the committed corpus come out level, and the
+  quartet's overshooting tiles stay as drawn. 9 of its 17 cases failed
+  on the code as it was. IN THE WINDOW, each staff's distance from its
+  row's first, across the row's tiles and clef, before and after: the
+  Melodie's three rows from 3.6–3.8 px apart to within half a pixel,
+  and a unit tighter (12, which is all they need); the Soldatenmarsch's
+  from 3.8, 3.3 and 2.7 px to 0.3; the chorale's from 2.3 and 1.7 to
+  0.1 and 0.3; the quartet's first, second and fourth rows to the tenth
+  of a pixel as they were, its third from 7 / 8.2 / 15.3 px to
+  0.1 / 0.3 / 0.4. After an edit the rows stay so and keep their
+  height: on the Melodie, and on the Soldatenmarsch with a fermata put
+  in m19, the measure whose forced drawing is the one shown. The view
+  comes to rest: the renders sent to the workers (194 on the quartet,
+  84 on the Soldatenmarsch, 99 after that fermata) are the same three
+  seconds later. Nine pictures of the guide were made again for it —
+  `window`, `menu`, `folder-view`, `selection-run`, `selection-block`,
+  `pitch-reference-tiles`, `dynamics-grid`, `flip-pick` and
+  `ossia-edit-view`, whose first measure now meets the clef and the
+  second to a device pixel (read off the pixels) — the other 14 are
+  byte for byte as they were, a second run wrote the same 23, and 15 of
+  the 18 earlier shots now differ from the release's. Editor tests 461,
+  build, and 16 of the 17 `spikes/verify-*.mjs` — all but
+  `verify-android`, which wants a device. The startup chunk is 493.9 kB
+  of 500, 0.6 more: the plan is startup code. Not run: the desktop
+  shell; the tablets.
+  FOUND, AND LEFT TO THE NEXT ENTRY: one measure's need spread its
+  whole row, and a row holding a tile that comes out wider than forced
+  was not level. The row's one spacing went to every gap of every tile,
+  so the quartet's first row — one gap of m5 needs 54.8 units — was
+  drawn with 48 between all four staves, 1136 px tall in a 1280 px
+  window, and its tiles' last staves still stood up to 308 px apart
+  (second row: 153). Before this fix as after.
+  THE VOICES BOX, explained and left as it is. Measured in Chromium:
+  the box is sized when an entry comes or goes, not when an entry's
+  words change — 121 px with the caret in m1, still 121 in m2 where
+  the entries grow to "remove this voice (from m2)", 181 once an ossia
+  is added there, still 181 after its undo and back in m1. So its
+  width is that of the entries it had when one last came or went. Not
+  measured in WebKit: the script's WebKit is not installed here. The
+  comment beside it says "the box's width is its longest option's";
+  making that true where it is not would move the boxes left of it by
+  some 60 px each time the caret crosses from m1 to m2. Put to the
+  user.
+- **A measure's need widens its own gap of the row, and no other
+  (2026-12-06).** The user, of what the entry above had left: "fix the
+  last one you found" — read as the quartet's rows; the voices box, the
+  other thing left, had been put to them with the advice to leave it,
+  and is as it was. A row had ONE staff spacing — the largest any of its
+  tiles needs, rounded up to a whole unit, no more than 48 — forced on
+  every gap of every tile through Verovio's `spacingStaff` option. NOW
+  each gap of a row comes to the largest that gap needs in any of the
+  row's tiles, to the drawing's inner unit, and a tile that has less in
+  a gap is drawn again with that spacing written on the staff below the
+  gap: `staffDef@spacing`, in the text that goes to the engraver, never
+  in the document. The header gets every target written. PROBED FIRST on
+  Verovio 6.2.0, and pinned in the test: a written spacing comes out
+  exactly — staff by staff, fractions too, under Verovio's own 12 and
+  over the 48 its option stops at, on one-line, six-line and small
+  staves, and with a slur, a hairpin or low notes between the staves, as
+  long as the measure needs no more. It also adds nothing above the
+  first staff or below the last, where the option added half of itself
+  above and half of what it forced below (at 20: 10 units above for 6, 4
+  more below). So the rounding up is gone, the crop that hid the room
+  above has nothing left to hide, and there is no upper limit: 48 was
+  the option's, and a limit would keep a row lower only where two tiles
+  need that much in different gaps, at the price of both standing off
+  the rest. THE MEASURE had to become true for this. A gap was the
+  distance between two first lines less a five-line staff of the last
+  staff's size: enough while the tiles of a row only had to agree with
+  one another, and wrong for a number that is written (a six-line staff
+  read 14 for 12, a small one 10, a one-line staff was not seen). It is
+  now from one staff's last line to the next one's first. WHY A TILE CAN
+  COME OUT WIDER THAN WRITTEN, which the entry above had put wrongly:
+  what a measure needs is not one number where something in it spans the
+  gap and changes shape with it. Two such things were found. ONE is in
+  the file: a slur or tie that names a staff on which none of its notes
+  in the measure is written. In the quartet fixture 790 of the 1852
+  slurs (in 296 measures) and 233 of the 480 ties name another staff
+  than the one their first note stands in — `staff="4"` on notes of
+  staff 3; no note of the file is written across staves. The Hymn to Joy
+  has 18 ties that run from a note of one staff to a note of another and
+  name both (`staff="8 6"`): its m24 holds the end of one, a note of
+  staff 6, needs 66 units under staff 7 for it, and 12 without it.
+  Verovio draws such a curve as a loop across the staves, alone and in
+  the page view too, and the loop grows with the gaps, with another gap
+  than its own as well. With every such curve put on its note's staff —
+  on the tiles, by the scan's script and in the test; the fixtures are
+  untouched — all 313 measures of the quartet are level to the inner
+  unit and no row of it needs more than 48 anywhere (its first: 12, 12
+  and 44.1), and so are all of the Hymn's and the Brandenburg's. THE
+  OTHER is sound notation: notes written across two staves, whose beams,
+  stems and slurs span the gap. A made-up measure of the test needs
+  12.94 and, written 12.94, comes out at 13.39; a unit further on it is
+  exact again. Such a tile cannot be levelled from here. So the pass
+  takes no written drawing on trust: it draws it, looks at what came
+  out, and shows whichever of the tile's two drawings stands less far
+  off the row — by the farthest any of its staves is from where the row
+  has it. That one rule replaces the look-first of the entry above;
+  where writing gives what was written, which is nearly everywhere, it
+  shows the written drawing, level. WHAT FALLS OUTSIDE: a tile that has
+  not the staves of its row's header (a staff that comes or goes in
+  mid-row), and a staff drawn without lines, which is not seen; such a
+  tile is shown as first drawn and takes no part in the row's targets.
+  `apps/editor/src/render/staffGeometry.ts` holds the rules, `App.tsx`
+  the pass; `test/row-level.test.ts` was written again for them, 40
+  cases on the real toolkit, the first of the rows red on the code as it
+  was: three staves of which one measure needs 19.6 between the upper
+  two came out at 20 and 20, and now at 19.6 and 12. OVER EVERY MEASURE
+  AT HAND, once, by a script outside the repository: the seven scores
+  here and the 93 of the album campaign, read and not changed — 4,707
+  measures in rows of ten, each tile under the old one spacing and under
+  the new targets. No tile falls outside; every header that is drawn
+  stands on its row's targets and none needs more than its row; and no
+  tile is off its row that does not hold one of the two things above.
+  The old spacing left 45 tiles off their row, 43 of them by more than a
+  unit, the farthest by 1,189 px; the new targets leave 31, 12 by more
+  than a unit, the farthest by 87 px. Of the 31, 15 hold such a
+  misplaced curve (13 in the quartet, one in the Hymn, one in the
+  Brandenburg by 0.04 px) and 16, all in the album, notes across staves
+  — one by 8.8 px, the rest under 2. 41 tiles stand nearer their row
+  than they did and 10 further: the quartet's m1, m3 and m9 (below), its
+  m19, m72 and m237, which were level or 3 px off and are 17 to 19 px
+  off, that Brandenburg measure, and three of the album's by 0.6 to 1.8
+  px. IN THE WINDOW, 1280 px wide, before and after. The quartet's first
+  row from 1136 px tall to 754: six of its ten measures and the clef to
+  0.2 px, four still off — m1, m3 and m9 57, 61 and 66 px low, m6 86 px
+  high (before: m1 34, m3 21, m5 308, m6 245 and m9 43 px low). Across
+  the row its second, third and fourth staves stood 43, 43 and 308 px
+  apart and stand 114, 113 and 152: the cello's spread halves, the
+  middle two's grows, m1, m3 and m9 being further off than they were —
+  their loops are longer now that the gap over the cello is the 54.8 m5
+  needs and not 48. Its second row from 640 px to 482, and from 76, 78
+  and 153 px apart to 19.5, 19.7 and 19.7, all of it m19. Its third from
+  400 px to 384, level as it was (0.2, 0.4, 0.5); its fourth as it was.
+  The Melodie is the same to the tenth of a pixel. The Soldatenmarsch's
+  rows and the chorale's are level as they were (0.2 to 0.3 px) and
+  lower — 237, 258 and 264 px to 231, 246 and 250; 333 and 291 to 314
+  and 284 — by the fraction no longer rounded up and the room the option
+  added below. After a fermata put in the Soldatenmarsch's m19 the rows
+  keep their heights and stay level, and the view comes to rest (renders
+  sent: 207 on the quartet, 81 on the Soldatenmarsch, 94 after the
+  fermata, the same three seconds later). With the window narrowed to
+  1000 px and brought back, twice, on the Soldatenmarsch and the
+  chorale: the rows break elsewhere and are level at each width (0.1 to
+  0.4 px), for 3 and 2 new drawings the first time and none after. The
+  guide's 23 pictures were made again and are byte for byte as they
+  were: the Melodie needs 12 everywhere. LEFT IN PLACE: the worker's way
+  in for a tile's own options. Rows were its one user and nothing passes
+  any now; `test/render-options.test.ts` still holds it to the rule of
+  the entry before last, its call renamed. Editor tests 484, build, and
+  16 of the 17 `spikes/verify-*.mjs` — all but `verify-android`, which
+  wants a device. The startup chunk is 494.7 kB of 500, 0.8 more; the
+  ceiling was not touched. Not run: a change of zoom (it breaks the rows
+  anew, as the width does); the desktop shell; the tablets. FOUND ON THE
+  WAY, in 1.4.0 as released, and left: a row of the quartet that starts
+  at m72 or later has no clef cell (in that window, from the row of m73
+  on). The file declares a staff 6 in mid-score (`<staffDef n="6">`,
+  three times, the first before m72) that no measure uses; the contexts
+  hold it from there on, the row header's text gets a `<staff n="6">`
+  its scoreDef does not declare, and Verovio fails on that text ("null
+  function"). That is the core's header, outside this fix. (FIXED the
+  same day: the header holds the staves its scoreDef declares — three
+  entries on.) And React's "Maximum update depth exceeded" is printed
+  once in the dev build while the quartet loads, in the release as here.
+  NOT DONE, put to the user: putting misplaced curves on their notes'
+  staves, when a file is opened or in what goes to the engraver. In the
+  edit view it levels every row of the three fixtures that have them
+  (measured, above); the page view was not looked at with it. It changes
+  what is drawn of a file as it was written, or the file. The album's
+  scores have none (0 of their 2,970 slurs and ties). (ANSWERED the same
+  day: no repair, and the quartet left the corpus — the next entry.)
+- **Borodin's string trio takes the quartet's place among the fixtures
+  (2026-12-06).** The user, told that the misplaced curves of the entry
+  above are the file's and not battuta's (its header says it was
+  transcoded from MusicXML in 2011; battuta never saved it): "you can drop
+  that file and find a clean replacement". So the question that entry left
+  is answered: no repair of such curves, the file goes.
+  `fixtures/Beethoven_StringQuartet_Op18_No1.mei` is out and
+  `fixtures/Borodin_StringTrio_g-minor.mei` is in — same collection, same
+  folder, unchanged (413,568 bytes; the four scores are 2.6 MB, were 5),
+  the same statement in its `<availability>`. HOW IT WAS CHOSEN: all 75
+  scores of the collection's `Complete_examples` were fetched to a scratch
+  folder and read by the core (one has no `<score>`), and in each were
+  counted the slurs and ties that name a staff neither of their notes is
+  written on, the other marks that do, and the staffDefs for a staff no
+  measure uses. No quartet of any length is clean — Schumann's op. 41 no.
+  1 has 991 such curves of 1,844 and declares staves 5 and 6 for nothing,
+  Brahms's op. 51 no. 1 145 of 560 and a staff 6, Haydn's op. 1 no. 1 40
+  of 136 — and the clean scores on four staves are short (Mozart's fugue
+  KV 401, 103 measures; Kirnberger's, 71; Rimsky-Korsakov's quartet, 51;
+  Czerny's, 16). No score in several movements is clean (the Schumann;
+  Vivaldi's op. 8 no. 2, 7 of 51). The trio is the longest clean score for
+  a few staves of strings: 206 measures, two violins and cello, 498 slurs
+  each on its notes' staff, 85 hairpins, 62 tuplet spans, 52 grace notes,
+  and four clef changes of the cello. WHAT WAS CHECKED OF IT: every
+  measure as a tile and a clef cell tried at every measure, 206 of 206
+  drawn each (of the quartet's 313 clef cells, 71: the defect the entry
+  above names). In rows of ten every tile is level; 130 are drawn again
+  with spacings written and each is exactly on its targets. Saved by the
+  core it reads as its source, and saved again it is the same text. The
+  whole file is 7 pages in the engraver. In the window, 1280 px wide: 18
+  rows, at rest 0.9 s after the file is given (as in the release), the
+  curves on their notes — looked at: the top, the rows round m136, the
+  end, the first page. What the engraver says of the whole file, tallied
+  by kind: the doubled `@startid`/`@tstamp` every file of the collection
+  has; 113 notes with `accid.ges` beside an `<accid>` child, on each of
+  which one accidental is drawn, in its tile and on its page (all 113
+  counted); 43 `<staffDef>`s between measures, 42 of them empty. THE 43RD
+  IS A FINDING, battuta's, in 1.4.0 as released, and left: the cello's F
+  clef at m136 is written as `<staffDef n="3">` between m135 and m136. The
+  core reads it — the edit view has the F clef from m136 to m142 — and
+  Verovio alone does not ("Unsupported '<staffDef>' within <section>"), so
+  the PAGE VIEW draws those seven measures of the cello in the G clef: the
+  same notes, hanging under the staff instead of standing over it (read in
+  the app, off the notes' places on their staff, in the release's sources
+  as in these). The core knows this of the engraver for what it writes
+  itself (`context-edit.ts`: a clef change goes in as `<clef>` for that
+  reason); a file that comes written the other way gets no help. (FIXED
+  the same day — the next entry.) The quartet had three such staffDefs,
+  all for the staff 6 no measure uses, and the Hymn's two are empty
+  (CORRECTED the same day: this line said its one repeats its staff's clef
+  — that staffDef is in the incipit of the file's header, not in the
+  music), so nothing showed until now. `context.test.ts` now holds the
+  core's reading of the cello's clefs to what the file writes. WHAT THE
+  CORPUS NO LONGER HAS, and what stands in. A score in several movements
+  (the quartet had four): made up in `context.test.ts` (the first `<mdiv>`
+  is the score, and the count says there are more) and in
+  `source-fidelity.test.ts` (every movement is in the saved file, also
+  after the score was built from it). Four staves and 313 measures: three
+  and 206, so `verify-app.mjs`'s scroll check waits for more than 200
+  tiles, 300 before. A real row with misplaced curves:
+  `row-level.test.ts`'s group is the Hymn's m21 to m30 now. Its m24 holds
+  the end of a tie that names two staves; the row's 65.97 units in that
+  gap are m24's own need, and drawn again for its other gaps it comes out
+  at 67.54 there — 1.58 off its row where the tile as it was is 8.47 off;
+  with the ties on their notes' staves alone the row is level and that gap
+  12. What no kept file shows any more, in rows of ten, is a tile whose
+  written drawing stands FURTHER off than the tile as it was (the
+  quartet's m6); that rule stays in the test's made-up numbers. And the
+  one file that showed the clef-cell defect of the entry above: it stays
+  in the core's row header, and nothing in the corpus shows it now. (FIXED
+  the same day — the entry after the next.) MOVED WITH THE FILE:
+  `.gitignore`, `fixtures/README.md`, `spikes/fetch-fixtures.sh`, the
+  checks that open it (`verify-app`, `verify-core-tiles`,
+  `verify-render`), the measurement scripts (`measure-long-run`,
+  `spike-b-timing`, `spike-c-persistent-select`, `lib/make-slices`,
+  `investigate-cross-tile-slurs`: each run once with the trio), the core's
+  three corpus tests, and the comments that pointed at the quartet
+  (`staffGeometry.ts`, `events.ts`, `App.tsx`). `BENCHMARKS.md` has one
+  dated line: its tables are the quartet's, as measured then, and were not
+  measured again. `PLANNING.md` and the other entries of this file name
+  the quartet as they did. STILL IN THE CORPUS, and put to the user:
+  Brandenburg 2 fails the same count. 60 of its slurs, 11 of its ties and
+  14 of its trills name the staff two below their notes' — 71 of 99
+  curves, in 37 measures — though its rows stand level, one tile 0.04 px
+  off; a clean score of its kind in the collection is Schütz's *Jubilate
+  Deo* (130 measures, nine staves; checked as the trio was, every tile and
+  clef cell drawn and level). (ANSWERED the same day: not another score,
+  the file itself is repaired — three entries on.) The Hymn's 18 ties that
+  name two staves are what the row test now rests on. Core tests 719 (716:
+  one more for the context, two for the saved file), editor 484, API 21,
+  the plugins' 13 suites, the typecheck, the build — the startup chunk is
+  494.7 kB of 500, as it was — and 16 of the 17 `spikes/verify-*.mjs`, all
+  but `verify-android`. Not run: the docs build (no page or picture of the
+  guide uses these files), the desktop shell, the tablets. SEEN ON THE
+  WAY: over a session with two long jumps and the page view, run once on
+  each, React's "Maximum update depth exceeded" is printed four times in
+  the dev build where the release's sources print it once. Not traced; the
+  row pass has one more step for a tile it draws again, which would do it.
+  On opening the file it is once in both, and the view is at rest as soon.
+- **A `<staffDef>` between measures reaches the page view (2026-12-06).**
+  The user, of the finding the entry above left: "yes please fix". MEI
+  lets a `<staffDef>` stand between two measures on its own: from there on
+  the staff has that clef, that key, that meter. The core's resolver has
+  always read one, so the tiles had the change; Verovio ignores one, so
+  everything drawn from the whole score went on as before — the page view,
+  playback's text and what an export is given (`ctx.query.mei()`), all
+  three made by `serializeForPageView`. That text now says what such a
+  staffDef CHANGES in a form the engraver reads: the core's
+  `withLooseStaffDefs` (`context.ts`), around the text as `withClefCopies`
+  and `withOssias` are — the document is changed for the length of the
+  call and put back. THE FORMS, each drawn in Verovio 6.2 before it was
+  chosen. A clef: a `<clef>` ending the staff's voice in the measure
+  before, which is what the editor writes itself for a clef change at a
+  barline, the small sign before the barline. The other form that is read,
+  the staffDef inside a `<scoreDef><staffGrp>`, draws the clef full size
+  after the barline. A key or a meter: that scoreDef form, in the
+  staffDef's place, and inside a `<section>` of its own where the staffDef
+  is a child of `<score>`, in which Verovio reads no scoreDef. The clef
+  stands in the scoreDef too where it cannot end a voice — no measure
+  before, none that holds the staff, or a scoreDef at the same barline
+  that says the staff's clef first. Only what changes is said: for a
+  definition that repeats what is in force Verovio draws the clef or the
+  meter again, or every staff's key signature (drawn). The values are the
+  resolver's, in the attributes a tile's scoreDef has them in, so the two
+  views cannot read one definition two ways. The saved file does not go
+  through it and keeps the staffDef as written. MEASURED. On the trio the
+  text gains one `<clef>`, 26 characters, and the first note of every
+  staff of every measure, 587, sits in the whole-score drawing where its
+  tile has it; seven of the cello's did not (m136 to m142). In the window,
+  thirteen measures round the cello's four clef changes read alike in the
+  two views, and the page has the small F clef ending m135. The text of
+  the other four fixtures, and of the quartet as the release has it, is
+  the same to the character. OUTSIDE IT, ignored by the engraver as
+  before: a staffDef for a staff the score does not have, one after the
+  last measure, a number of staff lines (Verovio takes none in mid-score
+  in either form, drawn), a transposition, a label. One thing the engraver
+  adds: where one staff changes key it prints every staff's signature at
+  that barline, the others the one they had — its way with a staff's key
+  in a scoreDef, whoever wrote it. Playback of a score with repeats builds
+  its own text from the expansion and is as it was; a clef, a key or a
+  meter changes nothing of what sounds. The startup chunk is 497.2 kB of
+  500, 2.5 more, the ceiling not touched: the walk is the resolver's and
+  uses its private parts, and the page view must not wait for the late
+  chunk. TESTS: `staffdefs-between.test.ts` in the core, twelve cases of
+  these rules; `page-text.test.ts` in the editor, five against the real
+  toolkit — the forms drawn, the saved file, and the trio's cello measure
+  by measure (with the call taken out it names m136 to m142). FOUND ON THE
+  WAY, and left: the Hymn's percussion staff (24) is declared
+  `clef.shape="perc"` with no line. The core fills in line 2, as for any
+  clef without one, and a tile says so; the whole-score text says what the
+  file says, and the engraver's own default is another: in the seven
+  measures where that staff has a note (m48 to m52, m57, m58) it sits four
+  half spaces higher in the edit view than on the page. With and without
+  this fix; the lines that make it are the release's.
+- **A row has its clef cell after a staffDef for a staff the score does
+  not have (2026-12-06).** The user, of the defect two entries above had
+  found and left: "yes please fix". A staffDef between measures that names
+  a staff the score never declares stays in the contexts from there on, as
+  the file says; the row header was given a `<staff>` for every staff of
+  its context, its scoreDef — the score's own — declared none for that
+  one, and Verovio trapped on the text. The header holds the staves its
+  scoreDef declares (`synthesizeRowHeader`, `tile.ts`); for every other
+  score its text is what it was, by construction. Nothing else reads the
+  set of staves of a context but `contextHash`, so past such a staffDef a
+  header has another key and is drawn once more, the same drawing. On the
+  quartet as the release has it (read out of the repository's history into
+  a scratch file): a clef cell at every one of its 313 measures, 71
+  before; in the window the rows round m120 have their clefs and key,
+  where every row from m73 on had none. TESTS: two in the core's
+  `tile.test.ts` (the header's staves; their order), one in the editor's
+  `row-level.test.ts` against the real toolkit, which fails with the
+  engraver's trap when the fix is taken out.
+- **Brandenburg 2 is repaired in the fixtures (2026-12-06).** The user, to
+  the question the trio's entry had put to them — keep it, or take the
+  clean score in its place: "use an agent "claude opus 5.5" to fix
+  Brandenburg". So the file is repaired where it stands, and by that agent
+  (every one of its turns ran on that model); what it did was then checked
+  by other scripts than its own. WHAT CHANGED, 91 lines of 19,880, the
+  same number of bytes. 85 values of `staff`: the 60 slurs, 11 ties and 14
+  trills that named the staff two below their notes' (6 for a note of
+  staff 4, 31; 5 for 3, 25; 4 for 2, 29) name their notes' staff. And six
+  values of `endid`, which the count of the trio's entry could not see and
+  the agent found: a tie that names its start's staff and ends on another
+  passed that count. Six ties of staves 5 and 6 (m34, m35, m78, m79, m97,
+  m98) ended on a note two staves above, the one the tie before them ends
+  on. The file itself says where they belong: every note with `tie="i"`
+  has a `<tie>` that starts at it, and exactly six notes with `tie="t"`
+  had none ending at them — the first note of the next measure on each
+  tie's own staff, the same pitch — while exactly six had two. Each of the
+  six now ends on that note; all 52 ties join two notes of one staff, each
+  note that says it ends a tie ends one. The agent stopped at these and
+  asked, as its brief said to; the choice between this and deleting them
+  was made here, not by the user: six lines to undo if they see it
+  otherwise. LEFT AS WRITTEN: the 44 dynamics that name a staff. They have
+  a time and no note, so the file does not say which staff is meant; 33
+  name staves 4 to 6 and the evidence divides (28 fall where both that
+  staff and the one two above start a note, two where only the upper does,
+  none where only the named one does, three where neither; against it, the
+  dynamics without a staff come in groups that would be complete if "5"
+  means 5). CHECKED: line by line against the release's file, every
+  changed line differs in that one value and no other line differs; in
+  rows of ten all 119 measures stand level (m109 was 0.01 units off);
+  saved by the core it reads as its source; 119 tiles and 119 clef cells
+  drawn; the first note of every staff of every measure, 1,003, sits on
+  its page where its tile has it; the 971 gestural accidentals of
+  `accidentals.test.ts` and the twelve units of the row test's nine staves
+  hold. The collection's own file is as it was: `fixtures/README.md` says
+  what differs, and `spikes/fetch-fixtures.sh` that a fresh fetch gives
+  the unrepaired file (its header also said the files are ignored by git,
+  which they have not been since phase 12). The Hymn keeps its 18 ties
+  whose two notes are on two staves: the row test rests on them. GATES for
+  the three entries: core tests 733 (719: twelve and two), editor 490
+  (484: five and one), API 21, the plugins' 13 suites, the typecheck, the
+  build, and 16 of the 17 `spikes/verify-*.mjs`, all but `verify-android`.
+  Not run: the docs build (no page or picture of the guide is drawn from
+  these files or holds a staffDef between measures), the desktop shell,
+  the tablets.
+- **The transcribers' file has the third round and 1.4.0 (2026-12-06).**
+  1.4.0's section left it owed: the file was not in its folder on the
+  day of the release. The user put its earlier version back ("fixes
+  live in the transcriptions I put the old version back"), and it now
+  has what that section listed — the round's five points as its items
+  85–89 and its item 57's "without a notice" — and the clef after the
+  piece's last note as item 90. Where the round overturned a line of
+  the file, the line is corrected in place and dated, as the file does:
+  the slur's end note, the click that was read as an order, the rest at
+  the edge of a hand beam, 𝄪 in the lane, and the question about tuplet
+  ratios, which the round answered (3:2 and 6:4 only: nothing to
+  build). The round's other findings are named there as read and not
+  built; nothing is promised. HOW IT WAS CHECKED, and the file says it
+  the same way: for four of the six items the command behind the key or
+  the pick was run on this tree and what it wrote read in the saved
+  file — the ossia's marks kind by kind, and the 93 files of the round
+  saved (7 change, 11 marks, a second save the same, as the release
+  measured); the cells a slur's end note offers, one and two barlines
+  on; the hand beam over a triplet that opens or ends with a rest; the
+  clef after the last note set, replaced, taken away, refused and
+  undone, beside a second voice, on the lower staff of a brace, and
+  where a voice ends on a rest. No key was pressed and nothing drawn
+  for it; notices and the select's values are read from the code. The
+  other two rest on the app's own gates: the click in a hollow notehead
+  on `verify-phase5.mjs` (not run again), 𝄪 in the lane on
+  `lanes.test.ts` (run). The two places the transcribers logged as "the
+  later note first" (op. 68 Nos. 30 and 32, m20) were NOT run: a slur
+  onto a dotted half and an arpeggio from a whole note, by their logs —
+  open heads both, and the file asks for the ids if either still fails.
+  Three things the file tells a driver that no bullet of 1.4.0 says.
+  Two follow from the slur found from its end: there `k` offers the slur
+  beside the stem, so it opens its box where it turned the stem at once
+  (the rule of one thing or several, read in the key's handler); and a
+  note that ends such a slur and begins another turns both with the one
+  cell, where it turned the one (run). The third: at a staff's last note
+  the clef select holds every clef more than once (the group's values
+  are `last:` and the clef's key). Nothing of the file is in the repo,
+  and no code changed.
 
 ## 1.4.0 — 2026-12-05 (Phase 12 — Hardening, Phase 14 — The Album)
 

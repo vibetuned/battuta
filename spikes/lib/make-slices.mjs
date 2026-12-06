@@ -11,7 +11,7 @@ import { parseMei, getMeasures, getScoreDef, synthesizeSlice } from "./slice.mjs
 const here = dirname(fileURLToPath(import.meta.url));
 const FIXTURES = [
   "Beethoven_Hymn_to_joy.mei", // heavy: orchestral, many staves
-  "Beethoven_StringQuartet_Op18_No1.mei", // typical: 4 staves, long
+  "Borodin_StringTrio_g-minor.mei", // typical: 3 staves, long (until 2026-12-06 the quartet op. 18 no. 1, 4 staves: BENCHMARKS.md's numbers are that file's)
 ];
 const SLICE_SAMPLES = 6;
 const WINDOWS = [1, 4];

@@ -15,7 +15,7 @@ import { fromDom, buildScore, resolveContexts, synthesizeTile, findAll } from ".
 import { TILE_OPTIONS } from "./lib/slice.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const xml = readFileSync(join(here, "../fixtures/Beethoven_StringQuartet_Op18_No1.mei"), "utf8");
+const xml = readFileSync(join(here, "../fixtures/Borodin_StringTrio_g-minor.mei"), "utf8");
 const score = buildScore(fromDom(new DOMParser().parseFromString(xml, "application/xml").documentElement));
 const contexts = resolveContexts(score);
 
@@ -38,7 +38,7 @@ score.measures.forEach((m, i) => {
     }
   }
 });
-console.log(`cross-measure control events in movement 1: ${crossers.length}`);
+console.log(`cross-measure control events in the score: ${crossers.length}`);
 console.log("first examples:", crossers.slice(0, 4));
 
 const VerovioModule = await createVerovioModule();

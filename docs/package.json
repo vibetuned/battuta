@@ -14,6 +14,7 @@
     "preview": "astro preview",
     "assets": "npm run figures && npm run keymap",
     "figures": "node scripts/build-figures.mjs",
+    "figures:editor": "node scripts/make-editor-figures.mjs",
     "keymap": "node scripts/build-keymap.mjs",
     "check": "node scripts/check.mjs",
     "shots": "node scripts/build-shots.mjs"

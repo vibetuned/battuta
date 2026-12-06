@@ -120,8 +120,10 @@ export class RenderPool {
   }
 
   /**
-   * Render a slice. `options` are per-document Verovio overrides (e.g. the
-   * forced spacingStaff); the CALLER must fold them into `key`.
+   * Render a slice. `options` are Verovio overrides for this one drawing;
+   * the CALLER must fold them into `key`. (No caller passes any since
+   * 2026-12-06: a row's staff spacing, the one there was, is written in the
+   * tile's text — staffGeometry.ts — and is part of the key that way.)
    */
   render(key: string, xml: string, options?: Record<string, unknown>): Promise<TileResult> {
     const cached = this.cache.get(key);

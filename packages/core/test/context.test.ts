@@ -141,14 +141,50 @@ describe("real corpus", () => {
     }
   });
 
-  it("resolves the Beethoven quartet's first movement (multi-mdiv, inline clefs)", () => {
-    const xml = readFileSync(join(fixtures, "Beethoven_StringQuartet_Op18_No1.mei"), "utf8");
+  // Until 2026-12-06 this read Beethoven's quartet op. 18 no. 1 (313 measures, four movements). That file is
+  // out of the corpus (its slurs and ties name other staves than their notes'; fixtures/README.md); the trio is
+  // one movement, so a score in several movements is the made-up case under this one.
+  it("resolves Borodin's string trio (clef changes inside measures and as a staffDef between measures)", () => {
+    const xml = readFileSync(join(fixtures, "Borodin_StringTrio_g-minor.mei"), "utf8");
     const { score, contexts } = scoreFrom(xml);
-    expect(score.mdivCount).toBeGreaterThan(1);
-    expect(score.measures.length).toBe(313);
-    expect(contexts.length).toBe(313);
-    // Cello (staff 4) starts in bass clef.
-    expect(contexts[0]!.get(4)!.clef.shape).toBe("F");
+    expect(score.mdivCount).toBe(1);
+    expect(score.measures.length).toBe(206);
+    expect(contexts.length).toBe(206);
+    for (const ctx of contexts) expect([...ctx.keys()]).toEqual([1, 2, 3]); // no staff comes or goes
+    // The violins never leave the G clef. The cello's clef, as THE FILE writes it (read off the file, not off
+    // the resolver): F at the start; a <clef shape="G"> inside m117; <staffDef n="3" clef.shape="F"> between
+    // m135 and m136 — a clef change in the form the engraver alone does not read, and the one staffDef between
+    // measures in the corpus that changes anything; a <clef shape="G"> inside m142; a <clef shape="F"> inside
+    // m145. A clef inside a measure is the context of the measures AFTER it (context.ts).
+    const cello = contexts.map((ctx) => ctx.get(3)!.clef.shape).join("");
+    expect(cello).toBe("F".repeat(117) + "G".repeat(18) + "F".repeat(7) + "G".repeat(3) + "F".repeat(61));
+    for (const ctx of contexts) {
+      expect(ctx.get(1)!.clef.shape).toBe("G");
+      expect(ctx.get(2)!.clef.shape).toBe("G");
+      expect(ctx.get(3)!.keysig).toBe("2f");
+      expect(ctx.get(3)!.meter).toEqual({ count: "2", unit: "4" });
+    }
+  });
+
+  it("a score in several movements: the first <mdiv> is the score, and the count says there are more", () => {
+    const movement = (keysig: string, measures: string) => `<mdiv><score>
+    <scoreDef keysig="${keysig}" meter.count="4" meter.unit="4"><staffGrp>
+      <staffDef n="1" lines="5" clef.shape="G" clef.line="2"/>
+      <staffDef n="2" lines="5" clef.shape="F" clef.line="4"/>
+    </staffGrp></scoreDef>
+    <section>${measures}</section>
+  </score></mdiv>`;
+    const xml = `<?xml version="1.0"?>
+<mei xmlns="http://www.music-encoding.org/ns/mei" meiversion="5.0">
+  <music><body>${movement("2f", `${measure(1)} ${measure(2)}`)}${movement("3s", `${measure(11)} ${measure(12)} ${measure(13)}`)}</body></music></mei>`;
+    const { score, contexts } = scoreFrom(xml);
+    expect(score.mdivCount).toBe(2);
+    expect(score.measures.length).toBe(2); // the first movement's, and not the second's three
+    expect(contexts.length).toBe(2);
+    for (const ctx of contexts) {
+      expect(ctx.get(1)!.keysig).toBe("2f"); // the second movement's three sharps reach nothing
+      expect(ctx.get(2)!.clef.shape).toBe("F");
+    }
   });
 
   it("resolves the transposing staves of the Beethoven Hymn", () => {

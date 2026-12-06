@@ -18,11 +18,12 @@ Two generators run before every build (`npm run assets`), so the guide cannot
 disagree with the application:
 
 **`scripts/build-figures.mjs`** — every notation figure. Verovio (the same
-toolkit the editor renders with) engraves ~45 snippets defined inline in that
+toolkit the editor renders with) engraves ~80 snippets defined inline in that
 file, so a figure can never show notation battuta could not produce. Two of
 them are real excerpts, selected by measure range out of the public-domain
 scores in [`excerpts/`](excerpts/) (Schumann, op. 68, transcribed in battuta
-itself). Output goes to `public/figures/*.svg` plus a `manifest.json` carrying
+itself). The figures for 1.4.0 are scores as battuta saved them: see the next
+script. Output goes to `public/figures/*.svg` plus a `manifest.json` carrying
 each figure's alt text and natural display size.
 
 cairo — `rsvg-convert` from librsvg — rasterises the site icons from
@@ -31,16 +32,34 @@ cairo — `rsvg-convert` from librsvg — rasterises the site icons from
 with ImageMagick. Both tools are optional: if they are missing the figures
 still build and the icon step warns.
 
+**`scripts/make-editor-figures.mjs`** — the figures that are made IN the
+editor (`npm run figures:editor`). Each has a recipe: a few typed notes, then
+the editor's own commands on them — the methods of `DocumentSession`, the ones
+the keys call. The session saves, and the script keeps the `<scoreDef>` and
+`<section>` of each file in `scripts/editor-figures.json`, which
+`build-figures.mjs` engraves with the rest. esbuild bundles the session and
+the core from their source, so nothing has to be built first. Like the shots
+it is not part of `npm run assets`, and its output is committed: run it after
+changing a recipe, or when a command writes another form, then
+`npm run figures`. The same recipes on the same code write the same file.
+
 **`scripts/build-shots.mjs`** — real screenshots of the running editor
 (`npm run shots`). Playwright drives the actual app — the repo root's dev
 server — through a fixed script against the Schumann excerpts, and captures
 each UI shot at 2×: the window, header, status bar (idle and in input mode),
-selections, the shortcut editor, page view and the player. `<Shot>` renders
+selections, the shortcut editor, page view and the player, and what a
+figure cannot show (the score's texts, the dynamics grid, the "turn which?"
+box, the tempo change, the ossia as edit view draws it). One scene writes to
+the score, the ossia's: it undoes every step, stops unless the document is
+back to the byte, and is the last scene — its comment says why it must stay
+last. `<Shot>` renders
 them the way `<Figure>` renders engravings, with alt text from
 `public/shots/manifest.json`. Unlike the other assets the shots ARE
 committed: regenerating them needs the root workspace's node_modules and a
 Chrome, which a docs-only build should not require. Regenerate after UI
-changes; `npm run check` flags a page referencing a shot that does not
+changes — or, to add a shot and leave the others as they are,
+`npm run shots -- --only=name,name`: the script still runs whole, but only
+the named pictures and their manifest entries are written. `npm run check` flags a page referencing a shot that does not
 exist, and shots that exist but go unused.
 
 **`scripts/build-keymap.mjs`** — the keyboard reference. It transpiles

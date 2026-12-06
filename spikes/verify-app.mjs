@@ -2,7 +2,7 @@
  * Headless end-to-end check of the editor app (Vite dev + Playwright/Chrome):
  *  1. context fixture: tile after the key change visibly carries 4 sharps
  *  2. click a notehead -> id-based selection works
- *  3. 313-measure quartet: virtualized scroll renders tiles at the far end
+ *  3. 206-measure trio: virtualized scroll renders tiles at the far end
  *  4. page view toggle streams full Verovio pages
  * Run: node spikes/verify-app.mjs
  */
@@ -125,19 +125,19 @@ for (let i = 0; i < 4; i++) await page.keyboard.press("Control+z");
 await page.waitForFunction(() => window.__SESSION__.stack.undoDepth === 0 && window.__SESSION__.contexts[3].get(1).keysig === "4s", null, { timeout: 10000 });
 check("undo chain restores all context changes", true);
 
-// --- 3. Quartet: virtualized scroll to the end ---
-await openFixture(page, `${ROOT}/fixtures/Beethoven_StringQuartet_Op18_No1.mei`);
-await page.waitForFunction(() => document.querySelectorAll(".tile").length > 300, null, { timeout: 60000 });
+// --- 3. The longest fixture (Borodin's trio, 206 measures): virtualized scroll to the end ---
+await openFixture(page, `${ROOT}/fixtures/Borodin_StringTrio_g-minor.mei`);
+await page.waitForFunction(() => document.querySelectorAll(".tile").length > 200, null, { timeout: 60000 });
 const t0 = Date.now();
 await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
 await page.waitForFunction(() => {
   const tiles = [...document.querySelectorAll(".tile")];
   return tiles.slice(-5).every((t) => t.querySelector("svg"));
 }, null, { timeout: 60000 });
-check(`quartet: last tiles rendered after scroll-to-end (${Date.now() - t0} ms)`, true);
+check(`trio: last tiles rendered after scroll-to-end (${Date.now() - t0} ms)`, true);
 const statusText = await page.locator("header span").first().textContent();
 console.log("  status:", statusText);
-await page.screenshot({ path: `${scratch}/app-quartet-end.png` });
+await page.screenshot({ path: `${scratch}/app-trio-end.png` });
 
 // --- 4. Page view ---
 await openFixture(page, `${ROOT}/fixtures/Bach-JS_Ein_feste_Burg.mei`);

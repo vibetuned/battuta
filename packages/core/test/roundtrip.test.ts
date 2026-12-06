@@ -40,7 +40,7 @@ function parseDocument(xml: string): { root: CoreElement; prologue: CoreElement[
 // The corpus is committed (fixtures/README.md). A checkout without it FAILS
 // here: this sweep once skipped itself wherever the files were missing —
 // CI included — and nobody saw it.
-const CORPUS = ["Bach-JS_Ein_feste_Burg.mei", "Beethoven_StringQuartet_Op18_No1.mei", "Beethoven_Hymn_to_joy.mei", "Bach-JS_BrandenburgConcert_No2_I_BWV1047.mei", "synthetic-context-changes.mei"];
+const CORPUS = ["Bach-JS_Ein_feste_Burg.mei", "Borodin_StringTrio_g-minor.mei", "Beethoven_Hymn_to_joy.mei", "Bach-JS_BrandenburgConcert_No2_I_BWV1047.mei", "synthetic-context-changes.mei"];
 const corpus = readdirSync(fixtures).filter((f) => f.endsWith(".mei"));
 
 describe("corpus round-trip", () => {

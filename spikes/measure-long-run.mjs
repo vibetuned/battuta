@@ -22,7 +22,7 @@ import { fileURLToPath } from "node:url";
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const CHROME = process.env.CHROME ?? "bundled";
 const ROUNDS = Number(process.env.ROUNDS ?? 6);
-const SCORE = process.env.SCORE ?? "Beethoven_StringQuartet_Op18_No1.mei";
+const SCORE = process.env.SCORE ?? "Borodin_StringTrio_g-minor.mei";
 const PRESSES = Number(process.env.PRESSES ?? 600);
 
 const server = await createServer({ configFile: `${ROOT}/apps/editor/vite.config.ts`, root: `${ROOT}/apps/editor`, server: { port: 0 }, logLevel: "warn" });

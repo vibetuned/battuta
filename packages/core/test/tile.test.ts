@@ -85,6 +85,25 @@ describe("synthesizeRowHeader", () => {
     expect(h1.key).not.toBe(h0.key); // context change -> different header
     expect(synthesizeRowHeader(score, contexts, 0).key).toBe(h0.key); // stable
   });
+
+  // 2026-12-06: a file with a stray `<staffDef n="6">` between two measures of a four-staff score. The resolver
+  // keeps the staff, as the file says; the header asked the engraver for a staff its own scoreDef does not declare,
+  // and Verovio trapped on it — no clef cell from that measure to the end of the piece.
+  it("holds the staves its own scoreDef declares, whatever a staffDef between measures names", () => {
+    const { score, contexts } = scoreFrom(mei(`${measure(1)} <staffDef n="6" lines="5" clef.shape="C" clef.line="3"/> ${measure(2)}`));
+    expect([...contexts[1]!.keys()]).toEqual([1, 2, 6]); // what the file says is kept
+    const staves = (xml: string): string[] => [...xml.matchAll(/<staff n="(\d+)">/g)].map((m) => m[1]!);
+    const h0 = synthesizeRowHeader(score, contexts, 0);
+    const h1 = synthesizeRowHeader(score, contexts, 1);
+    expect(staves(h0.xml)).toEqual(["1", "2"]);
+    expect(staves(h1.xml)).toEqual(["1", "2"]);
+    expect(h1.xml).toBe(h0.xml); // nothing of the two staves changed: the same drawing
+  });
+
+  it("keeps its staves in number order, however the scoreDef lists them", () => {
+    const { score, contexts } = scoreFrom(mei(measure(1)).replace(/(<staffDef n="1"[^>]*\/>)\s*(<staffDef n="2"[^>]*\/>)/, "$2$1"));
+    expect([...synthesizeRowHeader(score, contexts, 0).xml.matchAll(/<staff n="(\d+)">/g)].map((m) => m[1])).toEqual(["1", "2"]);
+  });
 });
 
 describe("control-event segmentation at tile boundaries", () => {

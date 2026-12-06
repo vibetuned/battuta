@@ -421,7 +421,7 @@ check("caret follows the inserted measure", await page.evaluate((id) => {
   return ref && ref.measureIndex === 10;
 }, newCaret));
 // the overlay must land on the caret event's glyph even after the row
-// reflow settles (forced spacing pass moves rows without fresh renders)
+// reflow settles (the row pass moves rows without fresh renders)
 await page.waitForFunction((id) => {
   const bar = document.querySelector(".caret");
   const g = document.querySelector(`g[id="${id}"]`);

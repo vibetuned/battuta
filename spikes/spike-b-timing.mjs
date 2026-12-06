@@ -24,7 +24,7 @@ const FIXTURES = [
   "Bach-JS_Ein_feste_Burg.mei",
   "Beethoven_Hymn_to_joy.mei",
   "Bach-JS_BrandenburgConcert_No2_I_BWV1047.mei",
-  "Beethoven_StringQuartet_Op18_No1.mei",
+  "Borodin_StringTrio_g-minor.mei",
 ];
 const N_FULL = 5;
 const N_SLICE = 10;

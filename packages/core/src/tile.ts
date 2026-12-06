@@ -4,7 +4,7 @@
  * resolver), with cosmetic elements that must not appear on every tile
  * (instrument labels, page headers) stripped.
  */
-import { CoreElement, childElements, deepClone, hashString, serialize } from "./xml.js";
+import { CoreElement, childElements, deepClone, findAll, hashString, serialize } from "./xml.js";
 import { CoreScore } from "./score.js";
 import { MeasureContext, contextHash } from "./context.js";
 import { addClefCopies } from "./clefs.js";
@@ -334,8 +334,14 @@ function stubEdgeTies(measures: CoreElement[], beatsPerMeasure: number): void {
 export function synthesizeRowHeader(score: CoreScore, contexts: MeasureContext[], measureIndex: number): TileSlice {
   const ctx = contexts[measureIndex];
   if (!ctx) throw new Error(`no context for measure index ${measureIndex}`);
-  const scoreDefXml = serialize(synthesizeScoreDef(score, ctx, { clef: true, keysig: true, meter: false, symbols: true }));
+  const scoreDef = synthesizeScoreDef(score, ctx, { clef: true, keysig: true, meter: false, symbols: true });
+  const scoreDefXml = serialize(scoreDef);
+  // The staves this scoreDef DECLARES, not every staff the context holds: a staffDef between measures may name a
+  // staff the score does not have, the resolver keeps it as the file says, and the engraver traps on a <staff>
+  // without a definition — which left a score without clef cells from that measure on (2026-12-06).
+  const declared = new Set(findAll(scoreDef, "staffDef").map((d) => Number(d.attrs["n"] ?? "1")));
   const staves = [...ctx.keys()]
+    .filter((n) => declared.has(n))
     .sort((a, b) => a - b)
     .map((n) => `<staff n="${n}"><layer n="1"><mSpace/></layer></staff>`)
     .join("");

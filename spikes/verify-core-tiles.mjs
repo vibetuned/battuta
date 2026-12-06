@@ -87,7 +87,7 @@ writeFileSync(join(outDir, "core-tile-m2.svg"), svg2);
 }
 
 // --- Real corpus: every tile of every fixture loads and renders ---
-for (const name of ["Bach-JS_Ein_feste_Burg.mei", "Beethoven_Hymn_to_joy.mei", "Bach-JS_BrandenburgConcert_No2_I_BWV1047.mei", "Beethoven_StringQuartet_Op18_No1.mei"]) {
+for (const name of ["Bach-JS_Ein_feste_Burg.mei", "Beethoven_Hymn_to_joy.mei", "Bach-JS_BrandenburgConcert_No2_I_BWV1047.mei", "Borodin_StringTrio_g-minor.mei"]) {
   const xml = readFileSync(join(here, "../fixtures", name), "utf8");
   const s = buildScore(fromDom(new DOMParser().parseFromString(xml, "application/xml").documentElement));
   const ctxs = resolveContexts(s);

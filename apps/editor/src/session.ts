@@ -9,7 +9,7 @@ import {
   buildScore, resolveContexts, buildEventIndex, ensureIds, fromDom, serialize, serializeDocument, childElements, findAll, meterCapacity, frac, fAdd, fMul, fCmp, eventDuration,
   CommandStack, TransposeStepCommand, TransposeOctaveCommand, ToggleAccidentalCommand, ChordNoteAccidentalCommand, chordNotes, DeleteToRestsCommand, RegenerateIdsCommand, SetDynamCommand, wordsAt,
   copyBlock, planPasteReplace, PasteReplaceMeasuresCommand, InsertMeasuresCommand, DeleteMeasuresCommand, DuplicateMeasuresCommand, AddVoiceCommand, CycleBarlineCommand, ChangeFingCommand, ToggleSpaceCommand, fingSide, RemoveVoiceCommand, ToggleRepeatCommand, ToggleEndRepeatCommand,   harmTextAt, SetSylCommand, sylAt, type SylValue, CycleStaffGroupCommand, type StaffGroupState, SetTitleCommand, composerOf, dedicationOf, footnoteOf, markAt, SetTempoCommand, fingTextsAt, buildExpansion, SetPitchesCommand, collectPitchEvents, notationFacts, ReplaceEntryCommand,
-  WithGesturalAccidentals, WithNothingStranded, clefInForce, ossiaStaves, withOssias, syncGesturalAccidentals, alterationsBefore, spellMidi, keyFifths, RespellCommand,
+  WithGesturalAccidentals, WithNothingStranded, clefInForce, ossiaStaves, withOssias, withLooseStaffDefs, syncGesturalAccidentals, alterationsBefore, spellMidi, keyFifths, RespellCommand,
   type PitchEvent, type NotationFacts, AddChordNoteCommand, ToggleTieCommand, ChainTieCommand, ToggleSlurCommand, ToggleArticCommand, ToggleDynamCommand, MergeEventsCommand, SplitEventCommand, CycleDynamCommand, CycleHairpinCommand, ChangeDurationCommand, ToggleFingCommand, ToggleMarkCommand, OrnamentCycleCommand, ToggleGraceCommand, TogglePedalCommand, AutoBeamCommand, UnbeamThen, measuresOf, ChangeContextCommand, planContextChange,
   type CoreScore, type MeasureContext, type EventIndex, type Command, type DirtyRegion, type DomLikeElement, type DomLikeNode,
   type BlockSelection, type ClipboardFragment, type PastePlan, type EntrySpec, type MarkKind, type HarmKind, type WordsKind, type CoreElement, type CaretPosition, type ContextChangeSpec, type ClefSpec, type ClefContext, hairpinAloneOf, hairpinInsideAt, tempoMarkOf, tempoMarkText, type TempoUnit, type TempoMark, withClefCopies, type AutoAccidentals, type FlipKind, type Flippable } from "@battuta/core";
@@ -988,7 +988,11 @@ export class DocumentSession {
         `</mdiv></body></music>`,
         `</mei>`,
       ].join("\n");
-    return withClefCopies(this.score.measures, () => (ossias ? withOssias(this.score, text) : text()));
+    // …and with what a `<staffDef>` between measures changes said in a form the engraver reads (core's
+    // `withLooseStaffDefs`, 2026-12-06): Verovio ignores one, so the page drew on in the old clef where the
+    // tiles, which carry the resolved context, had the new one. All three readers of this text are drawings
+    // of the score — the page, playback, an export — so all three get it; a saved file does not.
+    return withLooseStaffDefs(this.score, () => withClefCopies(this.score.measures, () => (ossias ? withOssias(this.score, text) : text())));
   }
 
   /**
