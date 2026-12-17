@@ -103,6 +103,7 @@ the generated projects live in `src-tauri/gen/apple` and `gen/android`):
 
 ```sh
 npm run android -- build --debug --apk --target aarch64   # then: node spikes/verify-android.mjs
+npm run android -- build --apk --target aarch64           # the minified build; then: node spikes/verify-android-release.mjs
 npm run ios -- build --debug --target aarch64 --export-method debugging
 npm run ios -- build --debug --target aarch64-sim         # the simulator (an iPhone)
 ```
@@ -146,7 +147,20 @@ Organizer's **Distribute App → App Store Connect**; in Android Studio,
 upload key, the *universalRelease* variant. (A release build from the
 command line signs with the upload key named in
 `src-tauri/gen/android/keystore.properties` — `keyAlias`, `password`,
-`storeFile`; kept out of git, unsigned without it.) What midi-stroke's
+`storeFile`; kept out of git, unsigned without it.) **Before an upload to
+Google Play the minified build is launched on a tablet**: the debug APK
+that `verify-android.mjs` and the tablet checklist install is not minified,
+and 1.4.0 from the store stopped at launch on every device, on a class R8
+had taken the constructor from (2026-12-17; the rules that keep such
+classes are in `src-tauri/gen/android/app/proguard-rules.pro`).
+`npm run android -- build --apk --target aarch64`, then
+`node spikes/verify-android-release.mjs` with a tablet plugged in: it reads
+what R8 removed from the build's own records, installs that build over the
+app's debug build (signed with the debug key; nothing is uninstalled) and
+starts it. Nothing can drive a release build from outside, so a score
+opened and saved and one stroke of the pen are tried by hand in it. Run again with
+`--no-device` once Android Studio has written the bundle, it says whether
+the bundle is the code that was checked. What midi-stroke's
 release taught, applied here (2026-10-22): the Xcode project's *Build Rust
 Code* step puts Homebrew's `/opt/homebrew/bin` first on its PATH — Xcode
 opened from the Dock or Finder has only macOS's default one ("npm: command

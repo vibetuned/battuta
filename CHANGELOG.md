@@ -11,6 +11,72 @@ below, and changes since the last tag gather under *Unreleased*.
 
 ## Unreleased
 
+- **The build from Google Play stopped at launch (2026-12-17).** A user
+  wrote that battuta from the store would not open on a Galaxy Tab S7
+  (Android 13): a window for a moment, then Android's "has stopped". The
+  same on the Galaxy Tab S6 here (Android 12), while the build Android
+  Studio installs ran. NOT ONE DEVICE, EVERY ONE: the process ends before
+  it has a window, on `Unable to get provider
+  androidx.startup.InitializationProvider … Failed to create an instance of
+  class androidx.work.impl.WorkDatabase`. WorkManager comes with LiteRT
+  (`litert-api` → Play's `ai-delivery` → `asset-delivery` → `work-runtime`
+  2.9.1 → `room-runtime` 2.5.0) and is started with the process; Room
+  creates the generated `WorkDatabase_Impl` by its name, through its
+  no-argument constructor; and R8 had removed that constructor — the
+  release's own `usage.txt` lists it — because Room's rule names the class
+  alone and R8 as AGP 9 runs it no longer keeps the constructor with the
+  class (`android.r8.strictFullModeForKeepRules`, true since AGP 9.0, whose
+  release notes say to write the constructor into the rule; the switch back
+  was not taken — it puts the same work off). Debug builds are not
+  minified, and nothing had ever launched the
+  minified one: `verify-android.mjs` and the tablet checklist install the
+  debug APK. That the build in the store is the one built here: the R8 map
+  id in the tablet's crash trace is that of the signed bundle of
+  2026-12-06, and a build made today from the same code has it too — that
+  one, signed with the debug key and installed over, stops the same way.
+  SINCE WHEN, as far as it can be known here: 1.2.0 was AGP 8.13 without
+  LiteRT; 1.3.0 brought AGP 9.5.1 and LiteRT 2.3.2, minified, and AGP 9.5.1
+  and 9.5.3 carry the same R8 (9.5.29) — so 1.3.0 from the store very
+  probably stopped the same way. No 1.3.0 build is left on this machine to
+  say so for certain. THE FIX is three rules in
+  `gen/android/app/proguard-rules.pro`, each a library's own rule with the
+  constructor said: Room's databases, WorkManager's input mergers and
+  LiteRT's interpreter factory — the last two had lost theirs as well and
+  are created by name too, though not on a path battuta takes today. THE
+  CHECK that was missing is `spikes/verify-android-release.mjs`: from the
+  build's records, no class kept under its own name may have lost its
+  no-argument constructor but nine listed there with the reason each needs
+  none; the signed bundle beside the module is the code that was checked
+  (by R8's map id), or is named as an earlier build; and with a tablet,
+  that build installed over the app, started, running ten seconds later
+  with its window in front and no fatal exception logged. Seen failing: a
+  build with the three rules switched off fails eight of its checks, the
+  crash among them, and carries the store build's map id; with the rules,
+  all pass. It is the 18th `spikes/verify-*.mjs` and the second that wants
+  a device — not one for a run of them all: with a tablet plugged in it
+  stops the app and installs over it. BY HAND in the minified build on the
+  Galaxy Tab S6, since no script reaches a release build: the file dialog
+  opens and closes; a score picked in it (a fixture copied to the tablet's
+  Downloads for the run, and removed) opens and is drawn; a stroke of the
+  pen is read by the model (the chooser came up; nothing was written, in a
+  tab made for it and closed again). NOT RUN: saving — a run on the user's
+  tablet keeps off save, so a score saved from the minified build is still
+  to be seen before an upload; Android 13, the reporter's (the cause does
+  not depend on the version); and the signed four-ABI bundle, which is
+  made in Android Studio with the upload key.
+  [BUILDING.md](BUILDING.md) says to run the check before an upload. THE
+  VERSION is 1.4.1, at the user's word the same day ("yes please bump to
+  1.4.1"): Google Play takes no second build with version code 1004000,
+  and the code comes from the version. Set where 1.3.0 became 1.4.0 — the
+  app, the shell and its mobile plugin, the core, the docs, the two lock
+  files, the iOS project's two files — and nowhere else: the plugins keep
+  their own. The minified 1.4.1 build (version code 1004001) passes the
+  check on the same tablet. The stores' release notes for 1.4.1 are in
+  [`apps/editor/store/listing.md`](apps/editor/store/listing.md): Google
+  Play's says the fix first and then what 1.4 brought, since nobody there
+  could open 1.4.0; the App Store's has the fixes to the drawing alone.
+  Not written: an entry in What's new.
+
 - **Pictures in the guide for what 1.4.0 added (2026-12-06).** The user:
   "you did not add screenshots in the docs for all the new capabilities
   (Ossia, footnote, etc)". What was covered: every bullet under *New* in

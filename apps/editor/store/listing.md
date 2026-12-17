@@ -106,6 +106,37 @@ release → *Release notes*), 500 characters per language, between language
 tags, pasted as is. **App Store** — *What's New in This Version* (4,000
 characters), asked from the second version on.
 
+### 1.4.1 — the build from the store opens
+
+1.4.0 from Google Play stopped at launch on every device (the changelog,
+2026-12-17), so its notes were read by nobody there: Google Play's text
+says the fix first and then what 1.4 brought. The App Store's build
+opened; its text has the fixes to the drawing alone.
+
+Google Play (484 characters):
+
+```
+<en-US>
+This version fixes the fault that kept battuta from opening. Also fixed: the staves of a row stand level, the page view keeps its own spacing, and a clef, key or meter change written between two measures of a file is drawn on the page. New in 1.4: battuta writes a piano book as it is printed, with pickups and short measures, double and final barlines, beams by hand, every dynamic in a grid, marks on either side of the staff, breath marks, an ossia, a composer line and a footnote.
+</en-US>
+```
+
+App Store:
+
+```
+Fixes to how a score is drawn.
+
+• The staves of a row stand level in the edit view, and a row no longer grows after an edit in it.
+
+• In a score of several staves, the space between two staves is as wide as that pair needs: one wide gap no longer widens the others.
+
+• The page view and the SVG pages export keep their own staff spacing.
+
+• A clef, key or meter change that a file writes between two measures is drawn in the page view and reaches the exports, as it already was in the edit view.
+
+• A file that defines a staff the score does not have keeps the clef and key at the start of its rows.
+```
+
 ### 1.4.0 — the Album
 
 Google Play (461 characters):
